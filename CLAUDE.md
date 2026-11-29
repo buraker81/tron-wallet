@@ -1,0 +1,103 @@
+# tron-wallet — project notes
+
+Desktop wallet for experimenting with TRON transaction types (Shasta / Nile testnets, mainnet toggle).
+Started from `init_plan.md` (git-ignored): keys in `keys.json`, `getKey(id)` returning a `Key {id, address, privateKey}`,
+send TRX / USDT, stake, vote, account permissions, see addresses and balances quickly, switch to mainnet, TronGrid as
+the public node. Everything beyond that grew from follow-up requests (see Status).
+
+Repo: https://github.com/buraker81/tron-wallet (kept **private**; it was made public briefly a few times on request).
+
+## Stack and layout
+
+Electron + electron-vite + React + TypeScript, TronWeb 6 (main process only), IBM Plex Mono via @fontsource,
+plain CSS (`src/renderer/src/styles.css`, CSS variables, light/dark themes). No UI library, no test framework yet.
+
+- `src/main/` (Node side, holds all secrets)
+  - `index.ts` window + IPC; every handler wrapped as `{ok, data | error}`
+  - `key.ts` `Key`, `getKey(id)` (keys.json first, then vault), `listKeys()`, `getAddress(id)` (incl. watch-only)
+  - `vault.ts` encrypted vault (scrypt N=2^17 + AES-256-GCM, `vault.json`), HD seeds (BIP39, `m/44'/195'/0'/0/i`),
+    random / imported / watch-only keys, auto-lock
+  - `client.ts` network state + cached TronWeb per node; every provider request goes through `ratelimit.ts`
+  - `nodes.ts` `nodes.json`: built-in TronGrid nodes per network + custom nodes; API key in header or URL
+    (`/<key>` or `{key}` placeholder); pacing policy per node
+  - `ratelimit.ts` per-host queue + retry on 429/403/503 (TronGrid "suspended for N s")
+  - `tron.ts` reads (balances, SRs, permissions, delegations, rewards) and the **`BUILDERS` registry**: one unsigned
+    tx builder per action, shared by send (`runAction`) and fee estimate
+  - `multisig.ts` signing pipeline used by every action: build → note (`raw_data.data`) → extend expiration →
+    one `getSignWeight` → signers (explicit, or **automatic** from the on-chain permission) → sign → broadcast if
+    threshold met else return a pending partially-signed tx; plus sign-tx tools (inspect / sign / broadcast JSON)
+  - `estimate.ts` fee model (bandwidth staked/free/burn, energy via `estimateEnergy`, activation, memo, multisig,
+    permission update fees from `getChainParameters`)
+  - `history.ts`, `historyCache.ts` TronGrid v1 history, SQLite cache (`cache.sqlite`, `node:sqlite`), paged queries
+  - `live.ts` live mode: polls latest block, scans blocks for watched addresses
+- `src/preload/index.ts` exposes `window.api` (channel list must include every new IPC handler)
+- `src/shared/` types + pure logic used by both sides: `types.ts`, `operations.ts` (permission ops bitmask),
+  `signers.ts` (`pickSigners`), `txtypes.ts`, `historyData.ts`
+- `src/renderer/src/` React UI. `App.tsx` (layout, log, runTx, receipts, live), `ui.tsx` (`TxContext`,
+  `TxOptionsInput` = note + signing options under every form), `components/*` one per tab, `mockApi.ts`
+- `scripts/rescue/` standalone script (not part of the app) for moving permissions of a key leaked to a sweeper bot
+
+Local, git-ignored files next to `keys.json`: `nodes.json`, `vault.json`, `cache.sqlite*`. Env overrides:
+`KEYS_FILE`, `NODES_FILE`, `VAULT_FILE`, `TRONGRID_API_KEY`, `SHASTA_USDT`, `NILE_USDT`.
+
+## Conventions
+
+- **All UI text, README, code comments and commit messages in English.** UI chrome is lowercase (buttons, labels,
+  tabs); content (addresses, contract names, messages) keeps its case — don't lowercase anything containing addresses.
+- Design: flat, monospace, hairlines, no shadows / gradients / rounded corners / emoji. Terminal-like.
+- Private keys never leave the main process except explicit "show private key" (password re-entry).
+- New tx action = add a builder to `BUILDERS` in `tron.ts` + `TxAction` type + IPC/preload entry + mock in
+  `mockApi.ts`; forms use `TxOptionsInput` + `toOpts()` + `<FeeEstimate>` so note/signing/estimate come for free.
+- Commit after each feature, end message with the Co-Authored-By line; push to `origin/main`.
+
+## Verifying changes
+
+- `npm run build` runs typecheck (node + web tsconfigs) then builds. Run it before every commit.
+- Electron smoke test: start `npx electron-vite dev` with `KEYS_FILE/NODES_FILE/VAULT_FILE` pointing to scratch files,
+  check the log has no errors, kill it.
+- **UI**: `npm run dev` then open `http://localhost:5173` in a browser — without the preload, `mockApi.ts` provides
+  fake data (vault, multisig pending flow, history, rate-limit error on mainnet #2, moved-owner scenario on #1).
+  Screenshots can't be taken of the Electron window (no screen-recording permission); use the browser preview.
+- Backend: small `npx tsx` scripts importing `src/main/*.ts` against Shasta (genesis account
+  `TXyZjVcYurrbE43b2MfMtN34uA3tJL85zy` has resources and history; build txs without broadcasting). No funded key is
+  available to the assistant, so successful broadcasts can't be tested end to end — the user tests those.
+
+## Gotchas learned the hard way
+
+- Public TronGrid **mainnet without API key**: ~300 credits/s (~3 req/s), then 429/403 and a 5 s suspension.
+  Parallel loading fails without the queue. Testnet TronGrid is far more lenient.
+- Mainnet USDT is `TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t` (a typo here once broke all mainnet USDT). Shasta test USDT
+  `TG3XXyExBkPp9nzdajDZsozEu4BkaSJozs`, Nile `TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf`.
+- TronWeb local alteration (`addUpdateData` / `extendExpiration` with `txLocal`) leaves `signature: undefined`, so the
+  next alteration throws "signed transaction" — delete the empty key (done in `multisig.prepare`).
+- `trx.multiSign` skips its checks when `Permission_id` is already set; signer membership is checked ourselves.
+- Pasted txs are verified with TronWeb `utils.transaction.txCheck` (raw_data vs raw_data_hex / txID).
+- TronGrid's tx builders don't validate everything (undelegate without delegation, lock > max): validate in the UI.
+- `getSignWeight` on an account that doesn't exist → `PERMISSION_ERROR: Account does not exist!` (mapped to a clear
+  "not activated" error). Genesis accounts have no `owner_permission` field at all (defaults apply).
+- `getCanDelegatedMaxSize` returns `{}` when 0; frozenV2 entries without `type` are BANDWIDTH.
+- Chain params: activation 1 TRX + 0.1 TRX bandwidth, memo 1 TRX, multisig 1 TRX, permission update 100 TRX,
+  bandwidth 1000 sun/byte, energy 100 sun (Shasta), max delegate lock 864000 blocks.
+- Windows: "Electron failed to install" = postinstall download didn't run (`node node_modules\electron\install.js`).
+
+## Status (done)
+
+MVP (keys.json, send TRX/USDT, stake 2.0 incl. unstake/withdraw/cancel, vote + claim rewards, permissions with
+operations bitmask editor), nodes (custom nodes, API keys header/URL, Nile), redesign + themes, vault + HD
+generation + fund/activate, delegation (lock, reclaim), multisig + notes + sign-tx tab, automatic signer selection
+(moved owner works), fee estimates + receipts, history v2 (SQLite cache, filters, charts, paging), live mode,
+rate-limit queue, rescue script.
+
+## Goals / open items
+
+1. **End-to-end check on Shasta with funded keys** (user): moved owner send, 2-of-N multisig via sign-tx,
+   delegate/reclaim, claim. Fix whatever the logs show.
+2. Mainnet: user should add a TronGrid API key (nodes → TronGrid Mainnet → edit); keyless works but is slow.
+3. Uncommitted: `vault.ts` auto-lock changed 15 → 90 min (user's edit); README still says 15 minutes.
+4. HD: re-derive a specific index (a removed HD key can't come back via "derive next").
+5. Generic tokens: any TRC20 contract / TRC10, not only USDT.
+6. Custom contract call / raw tx builder for experiments.
+7. Node sanity check: compare genesis block to catch a node added under the wrong network.
+8. Real tests: add vitest for pure logic (`operations`, `signers`, fee model, `ratelimit`, `historyData`);
+   today testing is ad-hoc tsx scripts.
+9. Packaging (electron-builder) for other machines — not set up.
