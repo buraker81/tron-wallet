@@ -2,7 +2,7 @@
 
 A minimal desktop wallet for experimenting with TRON transaction types on **Shasta** / **Nile** testnets (with a Mainnet toggle).
 
-Features: balances & resources, Send TRX, Send USDT (TRC20), Stake 2.0 (stake / unstake / withdraw / cancel unstakes), resource delegation (delegate / reclaim, optional lock), Vote for SRs + claim rewards, fee estimates, tx history, Account Permissions (owner/active, multisig). Every form has an optional `Permission ID` field for multisig tests.
+Features: balances & resources, Send TRX, send any TRC20 / TRC10 token (USDT built in, add your own), Stake 2.0 (stake / unstake / withdraw / cancel unstakes), resource delegation (delegate / reclaim, optional lock), Vote for SRs + claim rewards, fee estimates, tx history, Account Permissions (owner/active, multisig). Every form has an optional `Permission ID` field for multisig tests.
 
 ## Setup
 
@@ -36,7 +36,7 @@ The builds are **not code-signed or notarized**:
   flag: `xattr -dr com.apple.quarantine /Applications/tron-wallet.app`.
 - Windows: SmartScreen warns about an unknown publisher → **More info** → **Run anyway**.
 
-The installed app keeps its files (`keys.json`, `vault.json`, `nodes.json`, `cache.sqlite`) in the per-user data
+The installed app keeps its files (`keys.json`, `vault.json`, `nodes.json`, `tokens.json`, `cache.sqlite`) in the per-user data
 folder instead of the project root; menu **File → Open data folder** opens it:
 
 | OS | Data folder |
@@ -125,7 +125,8 @@ is shown). Each tick fetches the latest block, which contains all its txs, and s
 one range call; long gaps (sleep, offline) trigger a full refresh.
 
 When one of your addresses appears in a block:
-- the log gets a `live` line (`#2 ← received +12.5 trx from …`, USDT amounts decoded from the call data, block, tx link)
+- the log gets a `live` line (`#2 ← received +12.5 trx from …`; amounts of listed TRC20 / TRC10 tokens decoded from
+  the tx, block, tx link)
 - that address's balance is refreshed and its row flashes
 - the history cache syncs ~75 s later, once the tx is confirmed
 
@@ -182,6 +183,27 @@ pauses for the time the server asks for and the request is retried (up to 4 time
 you are on keyless mainnet TronGrid; get a free key at trongrid.io and add it under *nodes* (or set
 `TRONGRID_API_KEY`).
 
+## Tokens
+
+The network's USDT is built in. Use the **tokens** button in the header (or *manage tokens* in the send-token tab)
+to add others on the current network:
+- **TRC20**: paste the contract address. The app checks it is a contract and reads `decimals()`, `symbol()` and
+  `name()` with constant calls; addresses that aren't contracts or don't answer `decimals()` are rejected.
+- **TRC10**: enter the numeric token id (e.g. `1000001`); name, abbreviation and precision come from the chain.
+
+Tokens are saved in `tokens.json` next to `keys.json` (git-ignored; only user-added tokens are stored, USDT always
+comes from `networks.ts`). Listed tokens show up in:
+- **balances**: one row per token in the account panel; the sidebar shows TRX plus up to two non-zero tokens.
+  TRC10 balances come with the account (no extra request); each TRC20 is one `balanceOf` call, paced by the node queue
+  like everything else, so on keyless mainnet a long token list makes loading slower.
+- **send-token tab**: token picker, *max* button, warnings for too many decimals / above balance. TRC20 sends
+  `transfer(address,uint256)` (fee limit 100 TRX), TRC10 sends a `TransferAssetContract`. Amounts are converted
+  with the token's decimals as strings (no float rounding). The fee estimate uses the selected contract and amount
+  (`estimateEnergy`); a transfer that would revert (amount above balance, blocked) shows a warning.
+- **live mode / sign-tx**: amounts of listed TRC20 / TRC10 transfers are decoded with the right symbol and decimals.
+- **history**: TRC20 rows use TronGrid's `token_info` (falls back to the listed token); TRC10 rows of listed tokens
+  show the symbol and decimals. The USDT chart and totals still count only the official USDT contract.
+
 ## Permissions: operations bitmask
 
 Active permissions have an `operations` field: a 32-byte hex mask of allowed contract types. In the Permissions tab you
@@ -196,6 +218,7 @@ and the checkboxes update. Bit `N % 8` of byte `N / 8` enables contract type id 
 | `VAULT_FILE` | Path to a vault file other than `vault.json` next to the keys file |
 | `CACHE_FILE` | Path to the history cache other than `cache.sqlite` next to the keys file |
 | `NODES_FILE` | Path to a nodes file other than `nodes.json` next to the keys file |
+| `TOKENS_FILE` | Path to a token list other than `tokens.json` next to the keys file |
 | `TRONGRID_API_KEY` | Fallback API key for the built-in TronGrid nodes (when none is saved in the app) |
 | `SHASTA_USDT` | Shasta USDT contract (default `TG3XXyExBkPp9nzdajDZsozEu4BkaSJozs`) |
 | `NILE_USDT` | Nile USDT contract (default `TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf`) |
@@ -219,5 +242,7 @@ and the checkboxes update. Bit `N % 8` of byte `N / 8` enables contract type id 
 - `src/main/client.ts`: TronWeb client for the active node / network
 - `src/main/vault.ts`: encrypted vault, HD derivation, key import/export
 - `src/main/nodes.ts`: node list, selection, API keys, connection test
+- `src/main/tokens.ts`: token list (built-in USDT + `tokens.json`), on-chain metadata, lookups by contract / id
+- `src/shared/units.ts`: token amount ↔ raw units (bigint, no float rounding), TRC10 id decoding
 - `src/shared/operations.ts`: operations bitmask encode/decode + contract type list
 - `src/renderer/src/`: React UI

@@ -2,6 +2,8 @@ import { TronWeb } from 'tronweb'
 import { NETWORKS } from './networks'
 import { SUN, getNetwork, setNetwork, toBase58, tw } from './client'
 import { execute } from './multisig'
+import { getToken, tokensFor } from './tokens'
+import { fromRawUnits, toRawUnits } from '../shared/units'
 import type {
   AccountPermissions,
   Balances,
@@ -11,6 +13,8 @@ import type {
   Resource,
   SR,
   RewardInfo,
+  TokenBalance,
+  TokenConfig,
   TxAction,
   TxOptions,
   TxResult
@@ -32,10 +36,10 @@ const withKey = (
 
 // ---------- reads ----------
 
-async function usdtBalance(t: TronWeb, address: string): Promise<number | null> {
+async function trc20Balance(t: TronWeb, token: TokenConfig, address: string): Promise<number | null> {
   try {
     const res: any = await t.transactionBuilder.triggerConstantContract(
-      NETWORKS[getNetwork()].usdt,
+      token.address,
       'balanceOf(address)',
       {},
       [{ type: 'address', value: address }],
@@ -43,7 +47,7 @@ async function usdtBalance(t: TronWeb, address: string): Promise<number | null> 
     )
     const hex = res?.constant_result?.[0]
     if (!hex) return null
-    return Number(BigInt('0x' + hex)) / SUN
+    return fromRawUnits(BigInt('0x' + hex), token.decimals)
   } catch {
     return null
   }
@@ -51,17 +55,28 @@ async function usdtBalance(t: TronWeb, address: string): Promise<number | null> 
 
 export async function balances(address: string): Promise<Balances> {
   const t = tw()
-  const [account, res, usdt]: [any, any, number | null] = await Promise.all([
+  const list = tokensFor()
+  // TRC10 balances come with the account; each TRC20 is one constant call (all paced by the node's queue)
+  const [account, res, ...trc20]: [any, any, ...(number | null)[]] = await Promise.all([
     t.trx.getAccount(address),
     t.trx.getAccountResources(address).catch(() => ({})),
-    usdtBalance(t, address)
+    ...list.map((tok) => (tok.type === 'trc20' ? trc20Balance(t, tok, address) : Promise.resolve(null)))
   ])
+  const assets = new Map<string, number>((account?.assetV2 ?? []).map((a: any) => [String(a.key), Number(a.value ?? 0)]))
+  const tokens: TokenBalance[] = list.map((tok, i) => ({
+    id: tok.id,
+    symbol: tok.symbol,
+    type: tok.type,
+    balance: tok.type === 'trc20' ? trc20[i] : fromRawUnits(BigInt(assets.get(tok.address) ?? 0), tok.decimals)
+  }))
+  const usdt = tokens[list.findIndex((tok) => tok.builtin)]?.balance ?? null
   const activated = !!account && Object.keys(account).length > 0
   return {
     address,
     activated,
     trx: (account?.balance ?? 0) / SUN,
     usdt,
+    tokens,
     energy: { used: res?.EnergyUsed ?? 0, limit: res?.EnergyLimit ?? 0 },
     bandwidth: {
       used: (res?.freeNetUsed ?? 0) + (res?.NetUsed ?? 0),
@@ -166,18 +181,9 @@ const sun = (trx: number) => Math.round(trx * SUN)
  */
 export const BUILDERS: Record<TxAction, (t: TronWeb, from: string, args: any[], o?: TxOptions) => Promise<any>> = {
   sendTrx: (t, from, [to, amount], o) => t.transactionBuilder.sendTrx(to, sun(amount), from, permIdOpt(o)),
-  sendUsdt: async (t, from, [to, amount], o) => {
-    const { transaction } = await t.transactionBuilder.triggerSmartContract(
-      NETWORKS[getNetwork()].usdt,
-      'transfer(address,uint256)',
-      { feeLimit: USDT_FEE_LIMIT_TRX * SUN, ...permIdOpt(o) },
-      [
-        { type: 'address', value: to },
-        { type: 'uint256', value: BigInt(sun(amount)).toString() }
-      ],
-      from
-    )
-    return transaction
+  sendToken: (t, from, [tokenId, to, amount], o) => {
+    const tok = getToken(tokenId)
+    return tok.type === 'trc10' ? buildTrc10(t, from, tok, to, amount, o) : buildTrc20(t, from, tok, to, amount, o)
   },
   stake: (t, from, [amount, resource], o) => t.transactionBuilder.freezeBalanceV2(sun(amount), resource, from, permIdOpt(o)),
   unstake: (t, from, [amount, resource], o) =>
@@ -202,7 +208,31 @@ export const BUILDERS: Record<TxAction, (t: TronWeb, from: string, args: any[], 
     t.transactionBuilder.updateAccountPermissions(from, owner as any, null, actives as any, permIdOpt(o))
 }
 
-export const USDT_FEE_LIMIT_TRX = 100
+/** fee limit (max TRX burned for energy) of token transfers */
+export const TOKEN_FEE_LIMIT_TRX = 100
+
+/** transfer(address,uint256) call parameters, shared by the builder and the energy estimate */
+export const trc20TransferParams = (tok: TokenConfig, to: string, amount: string | number) => [
+  { type: 'address', value: to },
+  { type: 'uint256', value: toRawUnits(amount, tok.decimals).toString() }
+]
+
+async function buildTrc20(t: TronWeb, from: string, tok: TokenConfig, to: string, amount: string, o?: TxOptions) {
+  const { transaction } = await t.transactionBuilder.triggerSmartContract(
+    tok.address,
+    'transfer(address,uint256)',
+    { feeLimit: TOKEN_FEE_LIMIT_TRX * SUN, ...permIdOpt(o) },
+    trc20TransferParams(tok, to, amount),
+    from
+  )
+  return transaction
+}
+
+function buildTrc10(t: TronWeb, from: string, tok: TokenConfig, to: string, amount: string, o?: TxOptions) {
+  const raw = toRawUnits(amount, tok.decimals)
+  if (raw > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('Amount too large')
+  return t.transactionBuilder.sendToken(to, Number(raw), tok.address, from, permIdOpt(o))
+}
 
 export const runAction = (action: TxAction, id: number, args: any[], opts?: TxOptions): Promise<TxResult> => {
   if (!BUILDERS[action]) throw new Error(`Unknown action: ${action}`)
@@ -211,8 +241,8 @@ export const runAction = (action: TxAction, id: number, args: any[], opts?: TxOp
 
 export const sendTrx = (id: number, to: string, amount: number, opts?: TxOptions) =>
   runAction('sendTrx', id, [to, amount], opts)
-export const sendUsdt = (id: number, to: string, amount: number, opts?: TxOptions) =>
-  runAction('sendUsdt', id, [to, amount], opts)
+export const sendToken = (id: number, tokenId: string, to: string, amount: string, opts?: TxOptions) =>
+  runAction('sendToken', id, [tokenId, to, String(amount)], opts)
 export const stake = (id: number, amount: number, resource: Resource, opts?: TxOptions) =>
   runAction('stake', id, [amount, resource], opts)
 export const unstake = (id: number, amount: number, resource: Resource, opts?: TxOptions) =>

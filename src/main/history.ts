@@ -8,6 +8,8 @@ import { activeNode, builtinNode, nodeHeaders, nodePolicy, nodeQueueKey, nodeUrl
 import { checkedFetch, throttled } from './ratelimit'
 import { SUN, getNetwork, toBase58, tw } from './client'
 import { NETWORKS } from './networks'
+import { findTrc10, findTrc20 } from './tokens'
+import { fromRawUnits, trc10Id } from '../shared/units'
 import { ZERO_FEES, typeKey, type FeeSplit } from '../shared/txtypes'
 import type {
   BalanceHistory,
@@ -118,8 +120,11 @@ function fromTx(me: string, d: any, p: FeeParams): HistoryItem {
   let unit: string | undefined
   let amount: string | undefined
   if (type === 'TransferAsset') {
-    value = Number(v.amount ?? 0)
-    unit = 'trc10'
+    const id = trc10Id(v.asset_name)
+    const tok = findTrc10(getNetwork(), id)
+    value = fromRawUnits(BigInt(v.amount ?? 0), tok?.decimals ?? 0)
+    unit = tok ? tok.symbol.toLowerCase() : 'trc10'
+    if (!tok) amount = `${value} trc10 #${id}`
   } else if (v.amount !== undefined) {
     value = sun(v.amount)
     unit = 'trx'
@@ -174,9 +179,11 @@ function fromTx(me: string, d: any, p: FeeParams): HistoryItem {
 }
 
 function fromTrc20(me: string, d: any): HistoryItem {
-  const dec = Number(d.token_info?.decimals ?? 0)
-  const value = Number(BigInt(d.value ?? '0')) / 10 ** dec
-  const symbol = String(d.token_info?.symbol ?? 'TRC20')
+  // TronGrid's token_info, or the listed token's metadata when token_info is missing
+  const listed = findTrc20(getNetwork(), d.token_info?.address)
+  const dec = Number(d.token_info?.decimals ?? listed?.decimals ?? 0)
+  const value = fromRawUnits(BigInt(d.value ?? '0'), dec)
+  const symbol = String(d.token_info?.symbol || listed?.symbol || 'TRC20')
   const direction = dir(me, d.from, d.to)
   return {
     txid: d.transaction_id,

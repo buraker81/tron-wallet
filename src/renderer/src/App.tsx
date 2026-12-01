@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { AccountPermissions, Balances, LiveActivity, LiveStatus, NetworkId, NodeConfig, NodeState, PublicKey, TxReceipt, TxResult, VaultStatus } from '../../shared/types'
+import type { AccountPermissions, Balances, LiveActivity, LiveStatus, NetworkId, NodeConfig, NodeState, PublicKey, TokenState, TxReceipt, TxResult, VaultStatus } from '../../shared/types'
 import { TxContext, fmt, short } from './ui'
-import { SendTrx, SendUsdt } from './components/Send'
+import { SendToken, SendTrx } from './components/Send'
+import { TokensModal } from './components/TokensModal'
 import { Stake } from './components/Stake'
 import { Vote } from './components/Vote'
 import { Delegate } from './components/Delegate'
@@ -13,7 +14,7 @@ import { AccountActions } from './components/AccountActions'
 import { SignTx, type PendingEntry } from './components/SignTx'
 import { History } from './components/History'
 
-const TABS = ['send-trx', 'send-usdt', 'stake', 'delegate', 'vote', 'permissions', 'sign-tx', 'history'] as const
+const TABS = ['send-trx', 'send-token', 'stake', 'delegate', 'vote', 'permissions', 'sign-tx', 'history'] as const
 type Tab = (typeof TABS)[number]
 
 interface LogEntry {
@@ -59,6 +60,8 @@ export default function App() {
   const [nodes, setNodes] = useState<NodeState>()
   const [nodesError, setNodesError] = useState<string>()
   const [showNodes, setShowNodes] = useState(false)
+  const [tokenState, setTokenState] = useState<TokenState>()
+  const [showTokens, setShowTokens] = useState(false)
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     const saved = localStorage.getItem('theme')
     if (saved === 'light' || saved === 'dark') return saved
@@ -179,6 +182,7 @@ export default function App() {
   useEffect(() => {
     window.api.getNetwork().then(setNetwork)
     window.api.listNodes().then(setNodes).catch((e) => setNodesError(e.message))
+    window.api.listTokens().then(setTokenState).catch(() => {})
     loadKeys().then(refresh)
   }, [loadKeys, refresh])
 
@@ -197,6 +201,13 @@ export default function App() {
       refresh(keys)
     }
   }
+
+  /** token list changed: reload balances (they carry one entry per listed token) */
+  const onTokens = (s: TokenState) => {
+    setTokenState(s)
+    refresh(keysRef.current)
+  }
+  const tokens = tokenState?.tokens.filter((t) => t.network === network) ?? []
 
   const nodeOptions = nodes?.nodes.filter((n) => n.network === network) ?? []
 
@@ -334,6 +345,9 @@ export default function App() {
           <span key={liveStatus?.block} className="live-dot" />
           {liveOn ? (liveStatus?.block ? `#${liveStatus.block.toLocaleString('en-US')}` : 'live…') : 'live'}
         </button>
+        <button className="ghost" onClick={() => setShowTokens(true)} disabled={!tokenState}>
+          tokens
+        </button>
         <button className="ghost" onClick={() => setShowNodes(true)} disabled={!nodes}>
           nodes
         </button>
@@ -383,7 +397,10 @@ export default function App() {
                   <div className="addr-bal">
                     {b ? (
                       <>
-                        {fmt(b.trx, 2)} trx{b.usdt ? <> · {fmt(b.usdt, 2)} usdt</> : null}
+                        {fmt(b.trx, 2)} trx
+                        {sidebarTokens(b).map((x) => (
+                          <span key={x.id}> · {fmt(x.balance!, 2)} {x.symbol.toLowerCase()}</span>
+                        ))}
                         {!b.activated && <> · inactive</>}
                       </>
                     ) : balanceErrors[k.address] ? (
@@ -427,7 +444,15 @@ export default function App() {
               </nav>
               <section className="tab-body">
                 {tab === 'send-trx' && <SendTrx from={selected} {...common} />}
-                {tab === 'send-usdt' && <SendUsdt from={selected} {...common} />}
+                {tab === 'send-token' && (
+                  <SendToken
+                    from={selected}
+                    tokens={tokens}
+                    balances={bal}
+                    onManage={() => setShowTokens(true)}
+                    {...common}
+                  />
+                )}
                 {tab === 'stake' && <Stake from={selected} balances={bal} {...common} />}
                 {tab === 'delegate' && (
                   <Delegate from={selected} balances={bal} network={network} {...common} />
@@ -533,6 +558,10 @@ export default function App() {
         <NodesModal state={nodes} network={network} onState={onNodes} onClose={() => setShowNodes(false)} />
       )}
 
+      {showTokens && tokenState && (
+        <TokensModal state={tokenState} network={network} onState={onTokens} onClose={() => setShowTokens(false)} />
+      )}
+
       {confirm && (
         <div className="modal-backdrop">
           <div className="modal confirm">
@@ -569,11 +598,15 @@ export default function App() {
   )
 }
 
+/** Non-zero token balances for the compact sidebar line: at most two, built-in USDT first. */
+const sidebarTokens = (b: Balances) => (b.tokens ?? []).filter((x) => x.balance).slice(0, 2)
+
 /** One log line for a tx seen by live mode. */
 function LiveLine({ h, url, keys }: { h: LiveActivity; url?: string; keys: PublicKey[] }) {
   const k = keys.find((x) => x.address === h.address)
   const other = h.counterparty ? keys.find((x) => x.address === h.counterparty) : undefined
-  const verb = h.type === 'Transfer' || h.unit === 'usdt' ? (h.direction === 'in' ? 'received' : 'sent') : h.type.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()
+  const moves = h.amount !== undefined && ['Transfer', 'TransferAsset', 'TriggerSmart'].includes(h.type)
+  const verb = moves ? (h.direction === 'in' ? 'received' : 'sent') : h.type.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()
   return (
     <>
       <span className="live-tag">live</span>

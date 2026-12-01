@@ -10,6 +10,7 @@ import { estimateTx } from './estimate'
 import * as hist from './history'
 import * as historyCache from './historyCache'
 import * as live from './live'
+import * as tokens from './tokens'
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -30,7 +31,7 @@ function createWindow(): void {
   else win.loadFile(join(__dirname, '../renderer/index.html'))
 }
 
-/** Folder holding keys.json, nodes.json, vault.json, cache.sqlite (userData when packaged). */
+/** Folder holding keys.json, nodes.json, tokens.json, vault.json, cache.sqlite (userData when packaged). */
 function openDataFolder(): void {
   const dir = dirname(keysPath())
   mkdirSync(dir, { recursive: true })
@@ -112,7 +113,10 @@ app.whenReady().then(() => {
   handle('listSRs', tron.listSRs)
   handle('getPermissions', tron.getPermissions)
   handle('sendTrx', tron.sendTrx)
-  handle('sendUsdt', tron.sendUsdt)
+  handle('sendToken', tron.sendToken)
+  handle('listTokens', tokens.listTokens)
+  handle('addToken', tokens.addToken)
+  handle('removeToken', tokens.removeToken)
   handle('stake', tron.stake)
   handle('unstake', tron.unstake)
   handle('withdrawUnfrozen', tron.withdrawUnfrozen)

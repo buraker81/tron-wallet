@@ -19,7 +19,15 @@ export function BalancesPanel({ id, address, balances: b, error, onRetry }: {
       {b ? (
         <dl className="kv">
           <Row k="trx" v={fmt(b.trx)} strong />
-          <Row k="usdt" v={b.usdt === null ? 'n/a' : fmt(b.usdt)} strong />
+          {(b.tokens ?? []).map((x) => (
+            <Row
+              key={x.id}
+              k={x.symbol.toLowerCase()}
+              v={x.balance === null ? 'n/a' : fmt(x.balance)}
+              title={x.type === 'trc10' ? `trc10 #${x.id.split(':')[2]}` : `trc20 ${x.id.split(':')[2]}`}
+              strong
+            />
+          ))}
           <Row k="energy" v={`${fmt(Math.max(0, b.energy.limit - b.energy.used), 0)} / ${fmt(b.energy.limit, 0)}`} />
           <Row
             k="bandwidth"
@@ -66,10 +74,10 @@ const delegText = (d: { energy: number; bandwidth: number }) =>
     .filter(Boolean)
     .join(', ')
 
-function Row({ k, v, strong }: { k: string; v: string; strong?: boolean }) {
+function Row({ k, v, strong, title }: { k: string; v: string; strong?: boolean; title?: string }) {
   return (
     <div className="kv-row">
-      <dt>{k}</dt>
+      <dt title={title}>{k}</dt>
       <dd className={strong ? 'strong' : ''}>{v}</dd>
     </div>
   )

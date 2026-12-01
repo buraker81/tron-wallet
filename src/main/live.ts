@@ -5,14 +5,16 @@
  * any number of addresses costs one request per block. Missed blocks (a slow tick) are fetched in one range call;
  * longer gaps (sleep, offline) are reported as `gap` so the UI can do a full refresh instead.
  *
+ * Amounts are decoded for TRX, and for TRC20 / TRC10 transfers of listed tokens (see tokens.ts).
  * Detected per tx: owner / to / receiver / account addresses (TRX & TRC10 transfers, stake, delegate, vote,
  * permission…), vote targets, and TRC20 transfer(to) / transferFrom(from, to) in contract call data.
  * Not detected: transfers made inside other contracts (internal txs) — the UI refreshes balances periodically.
  */
 import { BrowserWindow } from 'electron'
 import { TronWeb } from 'tronweb'
-import { NETWORKS } from './networks'
 import { SUN, getNetwork, tw } from './client'
+import { findTrc10, findTrc20 } from './tokens'
+import { fromRawUnits, trc10Id } from '../shared/units'
 import type { LiveActivity, LiveStatus, NetworkId } from '../shared/types'
 
 const TICK_MS = 3000
@@ -55,25 +57,29 @@ function scanTx(tx: any, block: number, time: number, network: NetworkId): LiveA
   if (type === 'Transfer') {
     amount = Number(v.amount ?? 0) / SUN
     unit = 'trx'
+  } else if (type === 'TransferAsset') {
+    const id = trc10Id(v.asset_name)
+    const tok = findTrc10(network, id)
+    amount = fromRawUnits(BigInt(v.amount ?? 0), tok?.decimals ?? 0)
+    unit = tok ? tok.symbol.toLowerCase() : `trc10 #${id}`
   }
   // TRC20 transfer(address,uint256) / transferFrom(address,address,uint256)
   const data = typeof v.data === 'string' ? v.data.toLowerCase() : ''
   const contract = String(v.contract_address ?? '').toLowerCase()
-  const isUsdt = contract && contract === toHex(NETWORKS[network].usdt)
+  const token = type === 'TriggerSmart' ? findTrc20(network, contract) : undefined
+  const tokenAmount = (raw: string) => {
+    if (!token) return
+    amount = fromRawUnits(BigInt('0x' + raw), token.decimals)
+    unit = token.symbol.toLowerCase()
+  }
   const word = (i: number) => data.slice(8 + i * 64, 8 + (i + 1) * 64)
   if (type === 'TriggerSmart' && data.startsWith('a9059cbb') && data.length >= 136) {
     parties.push({ hex: '41' + word(0).slice(24), role: 'to' })
-    if (isUsdt) {
-      amount = Number(BigInt('0x' + word(1))) / 1e6
-      unit = 'usdt'
-    }
+    tokenAmount(word(1))
   } else if (type === 'TriggerSmart' && data.startsWith('23b872dd') && data.length >= 200) {
     parties.push({ hex: '41' + word(0).slice(24), role: 'from' })
     parties.push({ hex: '41' + word(1).slice(24), role: 'to' })
-    if (isUsdt) {
-      amount = Number(BigInt('0x' + word(2))) / 1e6
-      unit = 'usdt'
-    }
+    tokenAmount(word(2))
   }
 
   const out: LiveActivity[] = []

@@ -1,5 +1,5 @@
 // Dev-only fake API for previewing the UI in a browser. Never used inside Electron.
-import type { Balances, MnemonicInfo, NetworkId, NodeState, PublicKey, VaultStatus } from '../../shared/types'
+import type { Balances, MnemonicInfo, NetworkId, NodeState, PublicKey, TokenConfig, TokenState, VaultStatus } from '../../shared/types'
 import { DEFAULT_OPS } from '../../shared/operations'
 import { applyFilters, dayKey, dayList, feeBuckets, inRange, kindCounts, mergeFeeds, totals, usdtSeries } from '../../shared/historyData'
 
@@ -27,11 +27,42 @@ const addVaultKey = (k: Omit<PublicKey, 'id'>) => {
   return key
 }
 
+const USDT_BY_NET: Record<NetworkId, string> = {
+  shasta: 'TG3XXyExBkPp9nzdajDZsozEu4BkaSJozs',
+  nile: 'TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf',
+  mainnet: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t'
+}
+let tokenState: TokenState = {
+  path: '/Users/you/projects/tron_wallet/tokens.json',
+  tokens: [
+    ...(Object.keys(USDT_BY_NET) as NetworkId[]).map((n): TokenConfig => ({
+      id: `${n}:trc20:${USDT_BY_NET[n]}`, network: n, type: 'trc20', address: USDT_BY_NET[n], symbol: 'USDT', name: 'Tether USD', decimals: 6, builtin: true
+    })),
+    { id: 'shasta:trc20:TE6doBoThGLMmdQzRXLQaYvikbD5FZ2hti', network: 'shasta', type: 'trc20', address: 'TE6doBoThGLMmdQzRXLQaYvikbD5FZ2hti', symbol: 'KKUSDT', name: 'KKUSDT', decimals: 10 },
+    { id: 'shasta:trc10:1000655', network: 'shasta', type: 'trc10', address: '1000655', symbol: 'JP007plato', name: 'JACKPOT007PLATO', decimals: 6 }
+  ]
+}
+// candidates the mock "reads on chain" when added
+const MOCK_CHAIN: Record<string, Omit<TokenConfig, 'id' | 'network'>> = {
+  TDxz9RnLbKvZL1JwFDKgFEfbRFydMzNTBf: { type: 'trc20', address: 'TDxz9RnLbKvZL1JwFDKgFEfbRFydMzNTBf', symbol: 'MBB', name: 'MakerBB', decimals: 18 },
+  '1000001': { type: 'trc10', address: '1000001', symbol: 'SEED', name: 'SEED', decimals: 0 }
+}
+const tokenBalances = (address: string, usdt: number) =>
+  tokenState.tokens
+    .filter((t) => t.network === network)
+    .map((t) => ({
+      id: t.id, symbol: t.symbol, type: t.type,
+      balance: t.builtin ? usdt : address === fileKeys[0].address ? (t.type === 'trc10' ? 3_000_000 : 10_000) : 0
+    }))
+
 const bal = (address: string, trx: number, usdt: number, active = true): Balances => ({
   address,
   activated: active,
   trx,
   usdt,
+  get tokens() {
+    return tokenBalances(address, usdt)
+  },
   energy: { used: 1200, limit: trx > 1000 ? 52000 : 0 },
   bandwidth: { used: 210, limit: 600 },
   frozen: trx > 1000 ? [{ type: 'ENERGY', amount: 2000 }, { type: 'BANDWIDTH', amount: 500 }] : [],
@@ -258,9 +289,10 @@ export function installMockApi() {
       if (opts?.note) fees.push({ label: 'note (memo)', trx: 1 })
       if ((opts?.signers?.length ?? 0) > 1) fees.push({ label: 'multi-signature', trx: 1 })
       if (action === 'updatePermissions') fees.push({ label: 'permission update', trx: 100 })
-      const energy = action === 'sendUsdt' ? { required: 64895, available: 50800, burnTrx: 1.4095 } : { required: 0, available: 50800, burnTrx: 0 }
+      const trc20 = action === 'sendToken' && tokenState.tokens.find((t) => t.id === args[0])?.type === 'trc20'
+      const energy = trc20 ? { required: 64895, available: 50800, burnTrx: 1.4095 } : { required: 0, available: 50800, burnTrx: 0 }
       const total = energy.burnTrx + fees.reduce((x, f) => x + f.trx, 0)
-      return wait({ bytes: action === 'sendUsdt' ? 345 : 267, bandwidth: { source: 'staked', available: { staked: 390, free: 600 }, burnTrx: 0 }, energy, fees, totalTrx: total, warnings: [] }, 250)
+      return wait({ bytes: trc20 ? 345 : 267, bandwidth: { source: 'staked', available: { staked: 390, free: 600 }, burnTrx: 0 }, energy, fees, totalTrx: total, warnings: [] }, 250)
     },
     rewardInfo: () => wait({ claimable: 12.483921, lastClaim: Date.now() - 3 * 86400e3, nextClaim: Date.now() - 2 * 86400e3 }),
     claimRewards: plainTx,
@@ -312,7 +344,16 @@ export function installMockApi() {
       return wait({ json: j, summary: summarize(j) }, 300)
     },
     broadcastTx: () => wait({ txid: 'f'.repeat(64), ok: true }, 400),
-    sendTrx: tx, sendUsdt: tx, stake: tx, unstake: tx, withdrawUnfrozen: tx, vote: tx, updatePermissions: tx,
+    listTokens: () => wait(tokenState),
+    addToken: (net: NetworkId, ref: string) => {
+      const found = MOCK_CHAIN[ref.trim()]
+      if (!found) return wait(null, 600).then(() => Promise.reject(new Error(/^\d+$/.test(ref) ? `No TRC10 token with id ${ref} on ${net}` : `${ref} is not a contract on ${net}`)))
+      const id = `${net}:${found.type}:${found.address}`
+      if (tokenState.tokens.some((t) => t.id === id)) return Promise.reject(new Error(`${found.symbol} is already listed`))
+      return wait((tokenState = { ...tokenState, tokens: [...tokenState.tokens, { ...found, id, network: net }] }), 600)
+    },
+    removeToken: (id: string) => wait((tokenState = { ...tokenState, tokens: tokenState.tokens.filter((t) => t.id !== id) })),
+    sendTrx: tx, sendToken: tx, stake: tx, unstake: tx, withdrawUnfrozen: tx, vote: tx, updatePermissions: tx,
     explorerUrl: (id: string) => wait(`https://shasta.tronscan.org/#/transaction/${id}`)
   }
 }

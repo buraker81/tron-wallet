@@ -11,7 +11,9 @@ import { TronWeb, utils } from 'tronweb'
 import { getAddress, getKey, listKeys } from './key'
 import { pickSigners } from '../shared/signers'
 import { SUN, getNetwork, nodeMessage, toBase58, tw } from './client'
-import type { TxOptions, TxResult, TxSummary } from '../shared/types'
+import { findTrc10, findTrc20 } from './tokens'
+import { fromRawUnits, trc10Id } from '../shared/units'
+import type { NetworkId, TxOptions, TxResult, TxSummary } from '../shared/types'
 
 const MAX_EXPIRE_MIN = 24 * 60 - 1
 const txCheck: (tx: any) => boolean = (utils as any).transaction.txCheck
@@ -168,17 +170,28 @@ function parseTx(json: string): any {
 const AMOUNT_FIELDS = new Set(['amount', 'balance', 'frozen_balance', 'unfreeze_balance', 'call_value'])
 const isHexAddr = (v: unknown) => typeof v === 'string' && /^41[0-9a-fA-F]{40}$/.test(v)
 
-function describe(value: any): [string, string][] {
+function describe(value: any, network: NetworkId): [string, string][] {
   const out: [string, string][] = []
+  const token = findTrc20(network, value?.contract_address)
   for (const [k, v] of Object.entries(value ?? {})) {
     if (k === 'owner_address') continue
-    if (isHexAddr(v)) out.push([k, toBase58(v as string)])
+    if (isHexAddr(v)) out.push([k, toBase58(v as string) + (k === 'contract_address' && token ? ` (${token.symbol})` : '')])
+    else if (k === 'asset_name' && typeof v === 'string') {
+      const id = trc10Id(v)
+      const tok = findTrc10(network, id)
+      out.push(['token', tok ? `${tok.symbol} (trc10 #${id})` : `trc10 #${id}`])
+      if (tok && typeof value.amount === 'number') out.push(['token amount', `${fromRawUnits(BigInt(value.amount), tok.decimals)} ${tok.symbol}`])
+    } else if (k === 'amount' && typeof v === 'number' && value.asset_name) out.push([k, `${v} (raw units)`])
     else if (AMOUNT_FIELDS.has(k) && typeof v === 'number') out.push([k, `${v / SUN} trx`])
     else if (k === 'data' && typeof v === 'string' && v.startsWith('a9059cbb') && v.length >= 136) {
       // ERC20/TRC20 transfer(address,uint256)
       out.push(['call', 'transfer(address,uint256)'])
       out.push(['token to', toBase58('41' + v.slice(32, 72))])
-      out.push(['token amount', `${BigInt('0x' + v.slice(72, 136)).toString()} (raw units, USDT = /1e6)`])
+      const raw = BigInt('0x' + v.slice(72, 136))
+      out.push([
+        'token amount',
+        token ? `${fromRawUnits(raw, token.decimals)} ${token.symbol}` : `${raw.toString()} (raw units, token not listed)`
+      ])
     } else if (k === 'votes' && Array.isArray(v)) {
       out.push(['votes', v.map((x: any) => `${toBase58(x.vote_address)}: ${x.vote_count}`).join(', ')])
     } else if (typeof v === 'object') out.push([k, JSON.stringify(v).slice(0, 300)])
@@ -197,7 +210,7 @@ async function summarize(t: TronWeb, tx: any): Promise<TxSummary> {
     network: getNetwork(),
     owner: value.owner_address ? toBase58(value.owner_address) : '',
     contractType: c.type,
-    params: describe(value),
+    params: describe(value, getNetwork()),
     permissionId: c.Permission_id ?? 0,
     permissionName: w?.permission?.permission_name ?? '',
     note,

@@ -37,7 +37,10 @@ export interface Balances {
   address: string
   activated: boolean
   trx: number
+  /** the network's built-in USDT (null when unreadable); kept for the USDT chart */
   usdt: number | null
+  /** every listed token (built-in USDT first); balance null when the read failed */
+  tokens: TokenBalance[]
   energy: { used: number; limit: number }
   bandwidth: { used: number; limit: number }
   frozen: { type: Resource; amount: number }[]
@@ -134,7 +137,7 @@ export interface AccountPermissions {
 
 export type TxAction =
   | 'sendTrx'
-  | 'sendUsdt'
+  | 'sendToken'
   | 'stake'
   | 'unstake'
   | 'withdrawUnfrozen'
@@ -268,7 +271,7 @@ export interface LiveActivity {
   address: string
   direction: 'in' | 'out'
   counterparty?: string
-  /** TRX transfers and USDT transfers */
+  /** TRX transfers and transfers of listed tokens */
   amount?: number
   unit?: string
   result?: string
@@ -309,6 +312,34 @@ export interface TxOptions {
   note?: string
   /** tx lifetime in minutes (default ~1). Use more when collecting signatures. Max 1440. */
   expireMinutes?: number
+}
+
+export type TokenType = 'trc20' | 'trc10'
+
+export interface TokenConfig {
+  /** stable id, e.g. "shasta:trc20:TG3X…" */
+  id: string
+  network: NetworkId
+  type: TokenType
+  /** TRC20 contract (base58) or TRC10 token id (digits) */
+  address: string
+  symbol: string
+  name: string
+  decimals: number
+  /** the network's USDT, always listed */
+  builtin?: boolean
+}
+
+export interface TokenState {
+  tokens: TokenConfig[]
+  path: string
+}
+
+export interface TokenBalance {
+  id: string
+  symbol: string
+  type: TokenType
+  balance: number | null
 }
 
 export interface NodeConfig {
@@ -373,7 +404,12 @@ export interface Api {
   listSRs(): Promise<SR[]>
   getPermissions(address: string): Promise<AccountPermissions>
   sendTrx(id: number, to: string, amount: number, opts?: TxOptions): Promise<TxResult>
-  sendUsdt(id: number, to: string, amount: number, opts?: TxOptions): Promise<TxResult>
+  /** amount as a decimal string in token units (converted with the token's decimals, no float rounding) */
+  sendToken(id: number, tokenId: string, to: string, amount: string, opts?: TxOptions): Promise<TxResult>
+  listTokens(): Promise<TokenState>
+  /** add a TRC20 contract address or a TRC10 token id on the given network; metadata is read on chain */
+  addToken(network: NetworkId, ref: string): Promise<TokenState>
+  removeToken(id: string): Promise<TokenState>
   stake(id: number, amount: number, resource: Resource, opts?: TxOptions): Promise<TxResult>
   unstake(id: number, amount: number, resource: Resource, opts?: TxOptions): Promise<TxResult>
   withdrawUnfrozen(id: number, opts?: TxOptions): Promise<TxResult>

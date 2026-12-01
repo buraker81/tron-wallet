@@ -10,10 +10,10 @@
  * - Fixed extras: memo fee, multi-signature fee (> 1 signature), account permission update fee.
  */
 import { getAddress, listKeys } from './key'
-import { NETWORKS } from './networks'
-import { SUN, getNetwork, tw } from './client'
+import { SUN, tw } from './client'
 import { prepare, signersFor } from './multisig'
-import { BUILDERS, USDT_FEE_LIMIT_TRX } from './tron'
+import { BUILDERS, TOKEN_FEE_LIMIT_TRX, trc20TransferParams } from './tron'
+import { getToken } from './tokens'
 import type { FeeEstimate, TxAction, TxOptions } from '../shared/types'
 
 const SIG_BYTES = 67
@@ -40,10 +40,13 @@ export async function estimateTx(action: TxAction, id: number, args: any[], opts
   const warnings: string[] = []
   if (res?.freeNetLimit === undefined) warnings.push('sender account is not activated yet, the tx will fail')
 
-  // new account creation (TRX transfer to an inactive address)
+  const token = action === 'sendToken' ? getToken(args[0]) : undefined
+  const trc20 = token?.type === 'trc20' ? token : undefined
+
+  // new account creation (TRX or TRC10 transfer to an inactive address)
   let createsAccount = false
-  if (action === 'sendTrx') {
-    const to: any = await t.trx.getAccount(args[0]).catch(() => ({}))
+  if (action === 'sendTrx' || token?.type === 'trc10') {
+    const to: any = await t.trx.getAccount(action === 'sendTrx' ? args[0] : args[1]).catch(() => ({}))
     createsAccount = !to || Object.keys(to).length === 0
   }
 
@@ -62,34 +65,35 @@ export async function estimateTx(action: TxAction, id: number, args: any[], opts
 
   // energy: only smart contract calls
   let required = 0
-  if (action === 'sendUsdt') {
-    const call = [
-      NETWORKS[getNetwork()].usdt,
-      'transfer(address,uint256)',
-      {},
-      [
-        { type: 'address', value: args[0] },
-        { type: 'uint256', value: BigInt(Math.round(args[1] * SUN)).toString() }
-      ],
-      owner
-    ] as const
+  if (trc20) {
+    const call = [trc20.address, 'transfer(address,uint256)', {}, trc20TransferParams(trc20, args[1], args[2]), owner] as const
+    const reverts = (m: string) =>
+      warnings.push(
+        `the transfer reverts (${m || 'revert'}): amount above the token balance, or the token blocks it. ` +
+          'The tx would fail and still burn energy'
+      )
     try {
       const e: any = await t.transactionBuilder.estimateEnergy(...(call as any as [string, string, object, any[], string]))
       required = Number(e?.energy_required ?? 0)
-    } catch {
-      // nodes without /wallet/estimateenergy: fall back to a constant call
-      const c: any = await t.transactionBuilder.triggerConstantContract(...(call as any as [string, string, object, any[], string]))
-      required = Number(c?.energy_used ?? 0) + Number(c?.energy_penalty ?? 0)
-      warnings.push('energy from a constant call (node has no estimateenergy), may be low')
-      if (c?.result?.result === false || c?.result?.message) {
-        warnings.push(`contract call would fail: ${Buffer.from(c.result.message ?? '', 'hex').toString('utf8') || 'revert'}`)
+    } catch (err: any) {
+      const msg = String(err?.message ?? err)
+      if (/revert/i.test(msg)) reverts(msg)
+      else {
+        // nodes without /wallet/estimateenergy: fall back to a constant call
+        const c: any = await t.transactionBuilder
+          .triggerConstantContract(...(call as any as [string, string, object, any[], string]))
+          .catch((e2: any) => ({ result: { result: false, message: Buffer.from(String(e2?.message ?? e2)).toString('hex') } }))
+        required = Number(c?.energy_used ?? 0) + Number(c?.energy_penalty ?? 0)
+        if (c?.result?.result === false || c?.result?.message) {
+          reverts(Buffer.from(c.result.message ?? '', 'hex').toString('utf8'))
+        } else warnings.push('energy from a constant call (node has no estimateenergy), may be low')
       }
     }
   }
   const availEnergy = Math.max(0, (res?.EnergyLimit ?? 0) - (res?.EnergyUsed ?? 0))
   const energyBurn = (Math.max(0, required - availEnergy) * p('getEnergyFee', 100)) / SUN
-  if (action === 'sendUsdt' && energyBurn > USDT_FEE_LIMIT_TRX) {
-    warnings.push(`energy cost ${energyBurn.toFixed(2)} trx is above the ${USDT_FEE_LIMIT_TRX} trx fee limit, the tx would fail`)
+  if (trc20 && energyBurn > TOKEN_FEE_LIMIT_TRX) {
+    warnings.push(`energy cost ${energyBurn.toFixed(2)} trx is above the ${TOKEN_FEE_LIMIT_TRX} trx fee limit, the tx would fail`)
   }
 
   if (tx.raw_data.data) fees.push({ label: 'note (memo)', trx: p('getMemoFee') / SUN })

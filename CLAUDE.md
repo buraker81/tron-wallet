@@ -18,6 +18,8 @@ plain CSS (`src/renderer/src/styles.css`, CSS variables, light/dark themes). No 
   - `vault.ts` encrypted vault (scrypt N=2^17 + AES-256-GCM, `vault.json`), HD seeds (BIP39, `m/44'/195'/0'/0/i`),
     random / imported / watch-only keys, auto-lock
   - `client.ts` network state + cached TronWeb per node; every provider request goes through `ratelimit.ts`
+  - `tokens.ts` `tokens.json`: built-in USDT per network + user-added TRC20 (contract) / TRC10 (id) tokens, metadata
+    read on chain when added; `tokensFor(net)`, `findTrc20` / `findTrc10` lookups used by live, history, sign-tx
   - `nodes.ts` `nodes.json`: built-in TronGrid nodes per network + custom nodes; API key in header or URL
     (`/<key>` or `{key}` placeholder); pacing policy per node
   - `ratelimit.ts` per-host queue + retry on 429/403/503 (TronGrid "suspended for N s")
@@ -32,13 +34,13 @@ plain CSS (`src/renderer/src/styles.css`, CSS variables, light/dark themes). No 
   - `live.ts` live mode: polls latest block, scans blocks for watched addresses
 - `src/preload/index.ts` exposes `window.api` (channel list must include every new IPC handler)
 - `src/shared/` types + pure logic used by both sides: `types.ts`, `operations.ts` (permission ops bitmask),
-  `signers.ts` (`pickSigners`), `txtypes.ts`, `historyData.ts`
+  `signers.ts` (`pickSigners`), `txtypes.ts`, `historyData.ts`, `units.ts` (token amounts as bigint, `trc10Id`)
 - `src/renderer/src/` React UI. `App.tsx` (layout, log, runTx, receipts, live), `ui.tsx` (`TxContext`,
   `TxOptionsInput` = note + signing options under every form), `components/*` one per tab, `mockApi.ts`
 - `scripts/rescue/` standalone script (not part of the app) for moving permissions of a key leaked to a sweeper bot
 
-Local, git-ignored files next to `keys.json`: `nodes.json`, `vault.json`, `cache.sqlite*`. Env overrides:
-`KEYS_FILE`, `NODES_FILE`, `VAULT_FILE`, `TRONGRID_API_KEY`, `SHASTA_USDT`, `NILE_USDT`.
+Local, git-ignored files next to `keys.json`: `nodes.json`, `tokens.json`, `vault.json`, `cache.sqlite*`. Env overrides:
+`KEYS_FILE`, `NODES_FILE`, `TOKENS_FILE`, `VAULT_FILE`, `TRONGRID_API_KEY`, `SHASTA_USDT`, `NILE_USDT`.
 
 ## Conventions
 
@@ -84,6 +86,11 @@ File → Open data folder opens it. Not signed / notarized.
 - `getSignWeight` on an account that doesn't exist → `PERMISSION_ERROR: Account does not exist!` (mapped to a clear
   "not activated" error). Genesis accounts have no `owner_permission` field at all (defaults apply).
 - `getCanDelegatedMaxSize` returns `{}` when 0; frozenV2 entries without `type` are BANDWIDTH.
+- TRC10 `asset_name` in txs is the token id hex encoded (`31303030363535` = `1000655`): use `trc10Id()`.
+- Token amounts: pass decimal strings and convert with `toRawUnits` (tokens with 18 decimals break float math).
+  `estimateEnergy` throws `REVERT opcode executed` when the amount is above the balance (shown as a warning).
+- Shasta test tokens on the genesis account: MBB `TDxz9RnLbKvZL1JwFDKgFEfbRFydMzNTBf` (18 dec), KKUSDT
+  `TE6doBoThGLMmdQzRXLQaYvikbD5FZ2hti` (10 dec), TRC10 `1000655`.
 - Chain params: activation 1 TRX + 0.1 TRX bandwidth, memo 1 TRX, multisig 1 TRX, permission update 100 TRX,
   bandwidth 1000 sun/byte, energy 100 sun (Shasta), max delegate lock 864000 blocks.
 - Packaged app needs an ad-hoc signature (`mac.identity: "-"`), otherwise arm64 macOS rejects the modified bundle;
@@ -98,7 +105,8 @@ MVP (keys.json, send TRX/USDT, stake 2.0 incl. unstake/withdraw/cancel, vote + c
 operations bitmask editor), nodes (custom nodes, API keys header/URL, Nile), redesign + themes, vault + HD
 generation + fund/activate, delegation (lock, reclaim), multisig + notes + sign-tx tab, automatic signer selection
 (moved owner works), fee estimates + receipts, history v2 (SQLite cache, filters, charts, paging), live mode,
-rate-limit queue, rescue script, packaging (dmg / nsis / AppImage).
+rate-limit queue, rescue script, packaging (dmg / nsis / AppImage), generic tokens (TRC20 / TRC10 list, balances,
+send-token, live / history labels).
 
 ## Goals / open items
 
@@ -107,7 +115,8 @@ rate-limit queue, rescue script, packaging (dmg / nsis / AppImage).
 2. Mainnet: user should add a TronGrid API key (nodes → TronGrid Mainnet → edit); keyless works but is slow.
 3. Uncommitted: `vault.ts` auto-lock changed 15 → 90 min (user's edit); README still says 15 minutes.
 4. HD: re-derive a specific index (a removed HD key can't come back via "derive next").
-5. Generic tokens: any TRC20 contract / TRC10, not only USDT.
+5. Generic tokens: done; untested end to end with a real broadcast (user). Possible next: per-token balance chart,
+   token history filter by contract.
 6. Custom contract call / raw tx builder for experiments.
 7. Node sanity check: compare genesis block to catch a node added under the wrong network.
 8. Real tests: add vitest for pure logic (`operations`, `signers`, fee model, `ratelimit`, `historyData`);
