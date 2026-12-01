@@ -62,6 +62,14 @@ Local, git-ignored files next to `keys.json`: `nodes.json`, `vault.json`, `cache
   `TXyZjVcYurrbE43b2MfMtN34uA3tJL85zy` has resources and history; build txs without broadcasting). No funded key is
   available to the assistant, so successful broadcasts can't be tested end to end — the user tests those.
 
+## Packaging
+
+`npm run dist` / `dist:mac` / `dist:win` / `dist:linux` (electron-builder, config in `electron-builder.yml`, output
+`dist/`). Only `tronweb` is a runtime dependency; anything imported by the renderer (react, fonts) stays in
+devDependencies because Vite bundles it. A new main-process npm import must go to `dependencies` or the packaged app
+can't find it. Packaged, `keysPath()` is `userData/keys.json` and nodes/vault/cache follow it; menu
+File → Open data folder opens it. Not signed / notarized.
+
 ## Gotchas learned the hard way
 
 - Public TronGrid **mainnet without API key**: ~300 credits/s (~3 req/s), then 429/403 and a 5 s suspension.
@@ -78,6 +86,10 @@ Local, git-ignored files next to `keys.json`: `nodes.json`, `vault.json`, `cache
 - `getCanDelegatedMaxSize` returns `{}` when 0; frozenV2 entries without `type` are BANDWIDTH.
 - Chain params: activation 1 TRX + 0.1 TRX bandwidth, memo 1 TRX, multisig 1 TRX, permission update 100 TRX,
   bandwidth 1000 sun/byte, energy 100 sun (Shasta), max delegate lock 864000 blocks.
+- Packaged app needs an ad-hoc signature (`mac.identity: "-"`), otherwise arm64 macOS rejects the modified bundle;
+  `hardenedRuntime: false` (no notarization). Smoke-test a packaged build with
+  `dist/mac-arm64/tron-wallet.app/Contents/MacOS/tron-wallet --user-data-dir=<scratch>` so the real data folder
+  (shared with `npm run dev`) isn't touched.
 - Windows: "Electron failed to install" = postinstall download didn't run (`node node_modules\electron\install.js`).
 
 ## Status (done)
@@ -86,7 +98,7 @@ MVP (keys.json, send TRX/USDT, stake 2.0 incl. unstake/withdraw/cancel, vote + c
 operations bitmask editor), nodes (custom nodes, API keys header/URL, Nile), redesign + themes, vault + HD
 generation + fund/activate, delegation (lock, reclaim), multisig + notes + sign-tx tab, automatic signer selection
 (moved owner works), fee estimates + receipts, history v2 (SQLite cache, filters, charts, paging), live mode,
-rate-limit queue, rescue script.
+rate-limit queue, rescue script, packaging (dmg / nsis / AppImage).
 
 ## Goals / open items
 
@@ -100,4 +112,3 @@ rate-limit queue, rescue script.
 7. Node sanity check: compare genesis block to catch a node added under the wrong network.
 8. Real tests: add vitest for pure logic (`operations`, `signers`, fee model, `ratelimit`, `historyData`);
    today testing is ad-hoc tsx scripts.
-9. Packaging (electron-builder) for other machines — not set up.

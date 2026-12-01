@@ -15,6 +15,39 @@ npm run dev
 `keys.json` (git-ignored) is an array of `{ "id": number, "address": "T...", "privateKey": "hex" }`.
 Private keys are only read in the Electron main process and never sent to the UI.
 
+## Install / build installers
+
+Installers are built with electron-builder (`electron-builder.yml`) into `dist/` (git-ignored):
+
+```bash
+npm run dist        # current platform
+npm run dist:mac    # dmg, arm64 + x64
+npm run dist:win    # nsis setup, x64
+npm run dist:linux  # AppImage, x64
+```
+
+Each script runs `npm run build` (typecheck + bundle) first. Only `out/**` and the production dependency
+(`tronweb` and its deps) are packaged; React and the font are bundled into the renderer at build time.
+
+The builds are **not code-signed or notarized**:
+
+- macOS: the app is only ad-hoc signed. On first launch right-click the app → **Open** → Open (or
+  System Settings → Privacy & Security → Open Anyway). If macOS says the app "is damaged", remove the quarantine
+  flag: `xattr -dr com.apple.quarantine /Applications/tron-wallet.app`.
+- Windows: SmartScreen warns about an unknown publisher → **More info** → **Run anyway**.
+
+The installed app keeps its files (`keys.json`, `vault.json`, `nodes.json`, `cache.sqlite`) in the per-user data
+folder instead of the project root; menu **File → Open data folder** opens it:
+
+| OS | Data folder |
+|---|---|
+| macOS | `~/Library/Application Support/tron-wallet` |
+| Windows | `%APPDATA%\tron-wallet` |
+| Linux | `~/.config/tron-wallet` |
+
+The env vars below (`KEYS_FILE`, ...) still override these paths. Note that `npm run dev` uses the same folder for
+Electron's own data, but reads the wallet files from the project root.
+
 ## Vault & address generation
 
 Besides `keys.json` you can keep keys in an encrypted **vault** (`vault.json` next to `keys.json`, git-ignored).

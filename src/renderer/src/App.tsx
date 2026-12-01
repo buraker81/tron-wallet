@@ -454,7 +454,7 @@ export default function App() {
             </>
           ) : (
             <div className="empty">
-              {keysError ? 'Add a keys.json file to the project root, then refresh.' : 'Select an address.'}
+              {keysError ? 'Put a keys.json at that path (menu: file > open data folder) or create a vault, then refresh.' : 'Select an address.'}
             </div>
           )}
         </main>

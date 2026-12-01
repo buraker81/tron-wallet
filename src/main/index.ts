@@ -1,6 +1,6 @@
-import { app, BrowserWindow, ipcMain, shell } from 'electron'
-import { join } from 'node:path'
-import { existsSync } from 'node:fs'
+import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron'
+import { dirname, join } from 'node:path'
+import { existsSync, mkdirSync } from 'node:fs'
 import { listKeys, keysPath, loadFileKeys } from './key'
 import * as vault from './vault'
 import * as tron from './tron'
@@ -28,6 +28,33 @@ function createWindow(): void {
   })
   if (process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL)
   else win.loadFile(join(__dirname, '../renderer/index.html'))
+}
+
+/** Folder holding keys.json, nodes.json, vault.json, cache.sqlite (userData when packaged). */
+function openDataFolder(): void {
+  const dir = dirname(keysPath())
+  mkdirSync(dir, { recursive: true })
+  shell.openPath(dir)
+}
+
+function setMenu(): void {
+  const isMac = process.platform === 'darwin'
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      ...(isMac ? [{ role: 'appMenu' as const }] : []),
+      {
+        label: 'File',
+        submenu: [
+          { label: 'Open data folder', click: openDataFolder },
+          { type: 'separator' },
+          isMac ? { role: 'close' } : { role: 'quit' }
+        ]
+      },
+      { role: 'editMenu' },
+      { role: 'viewMenu' },
+      { role: 'windowMenu' }
+    ])
+  )
 }
 
 // Wrap handlers so errors reach the renderer as readable messages.
@@ -111,6 +138,7 @@ app.whenReady().then(() => {
   handle('updatePermissions', tron.updatePermissions)
   handle('explorerUrl', tron.explorerUrl)
 
+  setMenu()
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

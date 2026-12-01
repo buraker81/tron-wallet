@@ -1,0 +1,40 @@
+# Installers: `npm run dist` (current platform), `npm run dist:mac`, `npm run dist:win`, `npm run dist:linux`.
+# No code signing / notarization: macOS needs right-click -> Open on first launch, Windows shows SmartScreen.
+appId: dev.tronwallet.app
+productName: tron-wallet
+copyright: tron-wallet
+directories:
+  output: dist
+  buildResources: build
+# Only the electron-vite output; production node_modules (tronweb + deps) are added automatically.
+files:
+  - out/**
+  - package.json
+  - '!**/*.map'
+asar: true
+mac:
+  category: public.app-category.finance
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+  identity: "-"  # ad-hoc signature: required for arm64 to launch, not a Developer ID
+  hardenedRuntime: false
+dmg:
+  artifactName: ${productName}-${version}-mac-${arch}.${ext}
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  artifactName: ${productName}-${version}-win-${arch}-setup.${ext}
+linux:
+  target:
+    - target: AppImage
+      arch: [x64]
+  category: Finance
+appImage:
+  artifactName: ${productName}-${version}-linux-${arch}.${ext}
+publish: null
