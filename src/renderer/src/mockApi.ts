@@ -502,7 +502,72 @@ export function installMockApi() {
     saveContact: (c: ContactInput) => { try { return wait(saveMockContact(c)) } catch (e) { return Promise.reject(e) } },
     deleteContact: (id: string) => wait((contactState = { ...contactState, contacts: contactState.contacts.filter((c) => c.id !== id) })),
     checkRecipient: (from: string, to: string, kind: 'trx' | 'token' | 'call' | 'delegate') => wait(mockRecipientCheck(from, to, kind), 350),
+    ...pqMock(),
     sendTrx: tx, sendToken: tx, stake: tx, unstake: tx, withdrawUnfrozen: tx, vote: tx, updatePermissions: tx,
     explorerUrl: (id: string) => wait(`https://shasta.tronscan.org/#/transaction/${id}`)
+  }
+}
+
+/** W3 post-quantum mocks: fake audit rows, backup / commitment flow with canned results. */
+function pqMock() {
+  let recipient: { fingerprint: string; createdAt: number } | undefined
+  const commitments: Record<string, any> = {}
+  const mkCommitment = (address: string) => {
+    const created = new Date().toISOString()
+    const hash = 'ab12'.repeat(16)
+    const statement = ['tron-wallet-pq-commitment v1', `address: ${address}`, `mldsa65-publickey-sha256: ${hash}`, `created: ${created}`].join('\n')
+    return {
+      format: 'tron-wallet-pq-commitment', version: 1, statement, address, mldsa65PublicKey: 'bW9jaw==',
+      tronSignature: '0x' + '11'.repeat(65), mldsaSignature: 'bW9jaw==', digest: 'cd34'.repeat(16)
+    }
+  }
+  const status = () => ({
+    unlocked: vault.unlocked,
+    recipient,
+    signer: recipient && { fingerprint: '5e6f7a8b9c0d1e2f', createdAt: recipient.createdAt },
+    commitments: Object.keys(commitments).map((address) => ({ address, createdAt: Date.now(), publicKeySha256: 'ab12'.repeat(16), hasStatement: true }))
+  })
+  const info = (valid: boolean) => ({ version: 1, createdAt: new Date().toISOString(), recipientFingerprint: recipient?.fingerprint ?? '0123456789abcdef', signerFingerprint: '5e6f7a8b9c0d1e2f', signatureValid: valid, signerIsThisVault: valid })
+  return {
+    pqStatus: () => wait(status()),
+    pqAudit: () => {
+      const now = Date.now()
+      return wait([
+        { address: fileKeys[0].address, status: 'exposed', risk: 'high', firstSentAt: now - 90 * 864e5, trx: 12480.5, tokenSymbols: ['USDT'], advice: 'Public key revealed and funds on it. Plan a sweep to a never-used address before quantum attackers are practical, and avoid reusing addresses.' },
+        { address: fileKeys[1].address, status: 'exposed', risk: 'medium', firstSentAt: now - 20 * 864e5, trx: 220, tokenSymbols: [], advice: 'Public key revealed and funds on it.' },
+        { address: 'TT2RHcg9JRU3LFx8sPukc9UizBYF8D44U2', status: 'hash-only', risk: 'low', trx: 50, tokenSymbols: [], advice: 'Never signed: only a hash of the public key is on chain.' },
+        { address: 'TQpzvGQ9Xzn2UfVTn9uvBRV9riqSjvZ1U7', status: 'hash-only', risk: 'none', trx: 0, tokenSymbols: [], advice: 'Never signed and empty.' }
+      ], 700)
+    },
+    pqGenerateRecipient: (pw: string) => {
+      if (pw === 'wrong') return Promise.reject(new Error('Wrong password'))
+      recipient = { fingerprint: Math.random().toString(16).slice(2, 18).padEnd(16, '0'), createdAt: Date.now() }
+      return wait({ fingerprint: recipient.fingerprint, secretText: 'tronpq-sk1:' + 'QUJD'.repeat(120) }, 400)
+    },
+    pqSaveText: () => wait('/Users/you/Downloads/tron-wallet-recipient-secret.txt'),
+    pqExportBackup: (items: any, pw: string) =>
+      pw === 'wrong' ? Promise.reject(new Error('Wrong password')) : wait({ path: '/Users/you/Downloads/tron-wallet-2026-12-09.tronpq.json', mnemonics: items.mnemonicIds.length, keys: items.keyIds.length }, 500),
+    pqPickBackup: () => wait({ path: '/Users/you/Downloads/tron-wallet-2026-12-09.tronpq.json', info: info(true) }),
+    pqTestBackup: (_p: string, secret: string) =>
+      secret.startsWith('tronpq-sk1:') ? wait({ mnemonics: 1, keys: 3 }, 400) : Promise.reject(new Error('Not a recipient secret key (expected "tronpq-sk1:...")')),
+    pqRestoreBackup: (_p: string, secret: string) =>
+      secret.startsWith('tronpq-sk1:')
+        ? wait({ info: info(true), mnemonicsAdded: 0, mnemonicsSkipped: 1, keysAdded: 0, keysSkipped: 3 }, 600)
+        : Promise.reject(new Error('Not a recipient secret key (expected "tronpq-sk1:...")')),
+    pqCreateCommitment: (id: number) => {
+      const k = keys().find((x) => x.id === id)!
+      const c = mkCommitment(k.address)
+      commitments[k.address] = c
+      changed()
+      return wait(c, 400)
+    },
+    pqGetCommitment: (address: string) => wait(commitments[address]),
+    pqDeleteCommitment: (address: string) => (delete commitments[address], changed(), wait(undefined)),
+    pqExportCommitment: (address: string) => wait(`/Users/you/Downloads/commitment-${address}.json`),
+    pqVerifyCommitment: (json: string) => {
+      const c = JSON.parse(json)
+      return wait({ ok: true, tronSignatureValid: true, mldsaSignatureValid: true, keyHashMatches: true, address: c.address, created: new Date().toISOString(), digest: c.digest }, 300)
+    },
+    pqVerifyCommitmentFile: () => wait({ ok: false, tronSignatureValid: true, mldsaSignatureValid: false, keyHashMatches: true, address: fileKeys[0].address, created: '2026-12-01T10:00:00.000Z', digest: 'cd34'.repeat(16) }, 300)
   }
 }

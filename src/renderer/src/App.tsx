@@ -18,9 +18,10 @@ import { Insights } from './components/Insights'
 import { Migrate } from './components/Migrate'
 import { ContactsModal } from './components/ContactsModal'
 import { ReceiveModal } from './components/Receive'
+import { Quantum } from './components/Quantum'
 import { Palette, type RunnableCommand } from './components/Palette'
 
-const TABS = ['send-trx', 'send-token', 'stake', 'delegate', 'vote', 'permissions', 'contract', 'sign-tx', 'history', 'insights', 'migrate'] as const
+const TABS = ['send-trx', 'send-token', 'stake', 'delegate', 'vote', 'permissions', 'contract', 'sign-tx', 'history', 'insights', 'migrate', 'quantum'] as const
 type Tab = (typeof TABS)[number]
 
 interface LogEntry {
@@ -517,6 +518,7 @@ export default function App() {
                     {...common}
                   />
                 )}
+                {tab === 'quantum' && <Quantum from={selected} {...common} />}
                 {tab === 'stake' && <Stake from={selected} balances={bal} {...common} />}
                 {tab === 'delegate' && (
                   <Delegate from={selected} balances={bal} network={network} {...common} />

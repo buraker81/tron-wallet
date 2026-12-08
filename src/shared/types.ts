@@ -535,6 +535,26 @@ export interface Api {
   deleteContact(id: string): Promise<ContactState>
   /** on-chain + local checks of a typed recipient (never blocks, the UI decides) */
   checkRecipient(from: string, to: string, kind: 'trx' | 'token' | 'call' | 'delegate'): Promise<RecipientCheck>
+  // ---- W3 post-quantum readiness (docs/decisions/0003-pqc.md) ----
+  pqStatus(): Promise<PqStatus>
+  /** per key: is the public key exposed on chain (it ever sent a tx) and how much value sits on it */
+  pqAudit(): Promise<ExposureRow[]>
+  /** new recipient keypair (password re-entry); the secret key text is returned once and never stored */
+  pqGenerateRecipient(password: string): Promise<{ fingerprint: string; secretText: string }>
+  /** save text through a dialog; undefined when cancelled */
+  pqSaveText(text: string, defaultName: string): Promise<string | undefined>
+  /** encrypt chosen mnemonics / keys to the recipient, sign with ML-DSA-65, save through a dialog (password re-entry) */
+  pqExportBackup(items: PqBackupItems, password: string): Promise<{ path?: string; mnemonics: number; keys: number }>
+  /** pick a backup file and verify its signature; undefined when cancelled */
+  pqPickBackup(): Promise<{ path: string; info: PqBackupInfo } | undefined>
+  pqTestBackup(path: string, secretText: string): Promise<{ mnemonics: number; keys: number }>
+  pqRestoreBackup(path: string, secretText: string): Promise<PqRestoreResult>
+  pqCreateCommitment(id: number, renew?: boolean): Promise<PqCommitment>
+  pqGetCommitment(address: string): Promise<PqCommitment | undefined>
+  pqDeleteCommitment(address: string): Promise<void>
+  pqExportCommitment(address: string): Promise<string | undefined>
+  pqVerifyCommitment(json: string): Promise<PqCommitmentCheck>
+  pqVerifyCommitmentFile(): Promise<PqCommitmentCheck | undefined>
 }
 
 // ---------- W4: address book + send safety ----------
@@ -583,3 +603,13 @@ export interface RecipientCheck {
   /** true when the sender's history was in the local cache (first-time / lookalike-of-past are reliable) */
   historyKnown: boolean
 }
+
+import type {
+  ExposureRow,
+  PqBackupInfo,
+  PqBackupItems,
+  PqCommitment,
+  PqCommitmentCheck,
+  PqRestoreResult,
+  PqStatus
+} from './pqc'
