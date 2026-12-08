@@ -17,6 +17,7 @@
     "dist:linux": "npm run build && electron-builder --linux"
   },
   "dependencies": {
+    "@noble/post-quantum": "^0.8.0",
     "tronweb": "^6.5.1"
   },
   "devDependencies": {
