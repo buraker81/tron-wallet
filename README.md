@@ -99,21 +99,24 @@ Preview the UI in a normal browser with fake data: run `npm run dev` and open `h
   - the transaction feed is merged with the TRC20 feed (your own TRC20 sends become one row with the token amount
     and the fees)
   - range `30d · 90d · 1y · all` for everything below
-  - **balance chart**: daily TRX balance from the Tronscan API (`account/analysis`, end of day UTC), or USDT balance
-    rebuilt from today's balance using the cached official USDT transfers (a separate, contract-filtered feed, so other
-    tokens can't crowd it out); until those are cached back to the range start, the chart starts at the oldest cached
-    day and says so. Shows start → end and the change
+  - **balance chart**: daily TRX balance from the Tronscan API (`account/analysis`, end of day UTC), or one series per
+    listed token, rebuilt from today's balance using its cached transfers: USDT from a separate, contract-filtered
+    feed (so other tokens can't crowd it out), other TRC20 tokens from the generic TRC20 feed, TRC10 tokens from the
+    transaction feed. Until the feed is cached back to the range start, the chart starts at the oldest cached day and
+    says so. Shows start → end and the change
   - **fees burned** by txs this address sent, by cause:
     - resource shortage: bandwidth / energy burned because staked + free resources did not cover the tx
     - fixed fees: account creation (TRX to a new address: 1 TRX system fee + its 0.1 TRX bandwidth fee, with the
       number of accounts created), memo, multi-signature, permission update, other
     TronGrid only reports total / bandwidth / energy fee per tx; the rest is attributed from the tx (note, signature
     count, contract type, new-account transfer) using the network's current fee parameters
-  - **totals**: energy and bandwidth used, failed txs, TRX and USDT in / out / net
+  - **totals**: energy and bandwidth used, failed txs, TRX and USDT in / out / net; with a token filter, also in /
+    out / net of the selected token (or of each unlisted token)
   - **fees per day** (per week for ranges over 120 days) bar chart
   - **filters**: one chip per tx type with counts (trx transfer, account create, trc20 transfer, contract call,
     stake, unstake, cancel unstakes, withdraw unstaked, delegate, undelegate, vote, claim rewards, permission update,
-    …), direction, result, search (txid, address, note, your key labels);
+    …), direction, result, token (all / one listed token / other tokens = transfers of tokens not in the list),
+    search (txid, address, note, your key labels);
     totals and the fee chart follow the filters
   - tokens using the USDT symbol from another contract are flagged and left out of USDT figures
   - if the active node is not TronGrid, the built-in TronGrid host of the network is used
@@ -204,7 +207,8 @@ comes from `networks.ts`). Listed tokens show up in:
   (`estimateEnergy`); a transfer that would revert (amount above balance, blocked) shows a warning.
 - **live mode / sign-tx**: amounts of listed TRC20 / TRC10 transfers are decoded with the right symbol and decimals.
 - **history**: TRC20 rows use TronGrid's `token_info` (falls back to the listed token); TRC10 rows of listed tokens
-  show the symbol and decimals. The USDT chart and totals still count only the official USDT contract.
+  show the symbol and decimals. Each listed token gets a balance series and a history filter; the USDT chart and
+  totals count only the official USDT contract.
 
 ## Permissions: operations bitmask
 

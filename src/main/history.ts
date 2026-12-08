@@ -119,8 +119,10 @@ function fromTx(me: string, d: any, p: FeeParams): HistoryItem {
   let value: number | undefined
   let unit: string | undefined
   let amount: string | undefined
+  let tokenContract: string | undefined
   if (type === 'TransferAsset') {
     const id = trc10Id(v.asset_name)
+    tokenContract = id
     const tok = findTrc10(getNetwork(), id)
     value = fromRawUnits(BigInt(v.amount ?? 0), tok?.decimals ?? 0)
     unit = tok ? tok.symbol.toLowerCase() : 'trc10'
@@ -166,6 +168,7 @@ function fromTx(me: string, d: any, p: FeeParams): HistoryItem {
     amount,
     value,
     unit,
+    tokenContract,
     sign,
     result: d.ret?.[0]?.contractRet ?? 'SUCCESS',
     paidByMe: owner === me,

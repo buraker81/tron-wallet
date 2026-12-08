@@ -65,6 +65,7 @@ export async function balances(address: string): Promise<Balances> {
   const assets = new Map<string, number>((account?.assetV2 ?? []).map((a: any) => [String(a.key), Number(a.value ?? 0)]))
   const tokens: TokenBalance[] = list.map((tok, i) => ({
     id: tok.id,
+    address: tok.address,
     symbol: tok.symbol,
     type: tok.type,
     balance: tok.type === 'trc20' ? trc20[i] : fromRawUnits(BigInt(assets.get(tok.address) ?? 0), tok.decimals)

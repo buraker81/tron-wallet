@@ -185,7 +185,7 @@ export interface HistoryItem {
   /** numeric amount + unit ("trx", token symbol in lower case, "votes"…) */
   value?: number
   unit?: string
-  /** TRC20 token contract (base58) for token transfers */
+  /** token of a transfer: TRC20 contract (base58) or TRC10 token id (digits) */
   tokenContract?: string
   /** true only for the network's real USDT contract (scam tokens also use the USDT symbol) */
   isUsdt?: boolean
@@ -233,8 +233,8 @@ export interface HistoryQuery {
   filters: Filters
   page: number
   pageSize: number
-  /** current USDT balance (for rebuilding the daily USDT series); null when the network has none */
-  usdtBalance: number | null
+  /** listed tokens with their current balance, for rebuilding a daily balance series per token */
+  tokens: { contract: string; balance: number | null }[]
 }
 
 export interface HistoryQueryResult {
@@ -253,12 +253,22 @@ export interface HistoryQueryResult {
   totals: Totals
   buckets: FeeBucket[]
   weekly: boolean
-  usdt: { points: { day: string; value: number }[]; count: number; cutFrom?: string }
+  /** daily balance per requested token (same order as HistoryQuery.tokens, null balances skipped) */
+  tokens: TokenSeries[]
   status: HistoryFeedStatus[]
   syncing: boolean
   source?: { host: string; fallback: boolean }
   /** sqlite file */
   path: string
+}
+
+export interface TokenSeries {
+  contract: string
+  points: { day: string; value: number }[]
+  /** cached transfers of the token */
+  count: number
+  /** set when the feed the series is rebuilt from isn't loaded back to the start of the range */
+  cutFrom?: string
 }
 
 /** A tx in a new block that touches one of the watched addresses (live mode). */
@@ -339,6 +349,8 @@ export interface TokenState {
 
 export interface TokenBalance {
   id: string
+  /** TRC20 contract (base58) or TRC10 token id */
+  address: string
   symbol: string
   type: TokenType
   balance: number | null

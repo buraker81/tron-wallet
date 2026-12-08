@@ -53,21 +53,41 @@ export interface Filters {
   direction: 'all' | 'in' | 'out'
   result: 'all' | 'success' | 'failed'
   search: string
+  /**
+   * token transfers only: a listed token's contract / TRC10 id, OTHER_TOKENS (tokens not in the list), or
+   * '' / undefined = no token filter
+   */
+  token?: string
 }
 
-export const EMPTY_FILTERS: Filters = { kinds: [], direction: 'all', result: 'all', search: '' }
+/** Token filter value for transfers of tokens that are not listed (airdrops, scam copies…). */
+export const OTHER_TOKENS = 'other'
+
+export const EMPTY_FILTERS: Filters = { kinds: [], direction: 'all', result: 'all', search: '', token: '' }
 
 export function inRange(items: HistoryItem[], days: number, now = Date.now()): HistoryItem[] {
   const from = now - days * DAY
   return items.filter((x) => x.time >= from)
 }
 
-/** labels: extra searchable text per address (your key ids / labels) */
-export function applyFilters(items: HistoryItem[], f: Filters, labels: Map<string, string>): HistoryItem[] {
+/**
+ * labels: extra searchable text per address (your key ids / labels)
+ * listed: contracts / TRC10 ids of the network's listed tokens (for the OTHER_TOKENS filter)
+ */
+export function applyFilters(
+  items: HistoryItem[],
+  f: Filters,
+  labels: Map<string, string>,
+  listed: ReadonlySet<string> = new Set()
+): HistoryItem[] {
   const q = f.search.trim().toLowerCase()
   const kinds = new Set(f.kinds)
   return items.filter((x) => {
     if (kinds.size && !kinds.has(x.kind)) return false
+    if (f.token) {
+      if (!x.tokenContract) return false
+      if (f.token === OTHER_TOKENS ? listed.has(x.tokenContract) : x.tokenContract !== f.token) return false
+    }
     if (f.direction === 'in' && x.direction !== 'in') return false
     if (f.direction === 'out' && x.direction !== 'out') return false
     if (f.result === 'success' && x.result !== 'SUCCESS') return false
@@ -101,7 +121,16 @@ export interface Totals {
   trxOut: number
   usdtIn: number
   usdtOut: number
+  /** in / out per token (contract or TRC10 id), successful transfers only */
+  tokens: TokenFlow[]
   failed: number
+}
+
+export interface TokenFlow {
+  contract: string
+  unit: string
+  in: number
+  out: number
 }
 
 /** Fees and resources count only txs this address sent (it paid for them). Flows count TRX transfers and real USDT. */
@@ -120,8 +149,10 @@ export function totals(items: HistoryItem[]): Totals {
     trxOut: 0,
     usdtIn: 0,
     usdtOut: 0,
+    tokens: [],
     failed: 0
   }
+  const flows = new Map<string, TokenFlow>()
   for (const x of items) {
     if (x.result !== 'SUCCESS') t.failed++
     if (x.paidByMe) {
@@ -144,7 +175,14 @@ export function totals(items: HistoryItem[]): Totals {
       if (x.sign > 0) t.usdtIn += x.value
       if (x.sign < 0) t.usdtOut += x.value
     }
+    if (x.tokenContract && x.sign) {
+      let fl = flows.get(x.tokenContract)
+      if (!fl) flows.set(x.tokenContract, (fl = { contract: x.tokenContract, unit: x.unit ?? '', in: 0, out: 0 }))
+      if (x.sign > 0) fl.in += x.value
+      else fl.out += x.value
+    }
   }
+  t.tokens = [...flows.values()]
   return t
 }
 
@@ -161,14 +199,29 @@ export function dayList(days: number, now = Date.now()): string[] {
 }
 
 /**
- * USDT balance at the end of each day, rebuilt backwards from the current balance:
- * balance(end of D) = current − Σ(signed USDT transfers after D).
+ * Token balance at the end of each day, rebuilt backwards from the current balance:
+ * balance(end of D) = current − Σ(signed transfers of that token after D).
+ * `contract` is the TRC20 contract (or TRC10 id) as in HistoryItem.tokenContract.
  * Exact as long as every transfer in the window is loaded.
  */
+export function tokenSeries(items: HistoryItem[], contract: string, current: number, days: string[]): SeriesPoint[] {
+  return balanceSeries(items, (x) => x.tokenContract === contract, current, days)
+}
+
+/** USDT series: the network's real USDT only (isUsdt); same result as tokenSeries with the USDT contract. */
 export function usdtSeries(items: HistoryItem[], current: number, days: string[]): SeriesPoint[] {
+  return balanceSeries(items, (x) => !!x.isUsdt, current, days)
+}
+
+function balanceSeries(
+  items: HistoryItem[],
+  match: (x: HistoryItem) => boolean,
+  current: number,
+  days: string[]
+): SeriesPoint[] {
   const perDay = new Map<string, number>()
   for (const x of items) {
-    if (!x.isUsdt || x.result !== 'SUCCESS' || !x.value || !x.sign) continue
+    if (!match(x) || x.result !== 'SUCCESS' || !x.value || !x.sign) continue
     const d = dayKey(x.time)
     perDay.set(d, (perDay.get(d) ?? 0) + x.sign * x.value)
   }
@@ -214,3 +267,18 @@ export function feeBuckets(items: HistoryItem[], days: string[]): FeeBucket[] {
 }
 
 const round6 = (n: number) => Math.round(n * 1e6) / 1e6
+
+/**
+ * A rebuilt series is exact only back to the oldest cached row of its feed: when the feed isn't complete and doesn't
+ * reach the start of the range, keep only the days from that point on.
+ */
+export function cutSeries(
+  points: SeriesPoint[],
+  feed: { complete: boolean; oldest?: number },
+  days: string[]
+): { points: SeriesPoint[]; cutFrom?: string } {
+  if (feed.complete || feed.oldest === undefined) return { points }
+  const from = dayKey(feed.oldest)
+  if (from <= days[0]) return { points }
+  return { points: points.filter((p) => p.day >= from), cutFrom: from }
+}

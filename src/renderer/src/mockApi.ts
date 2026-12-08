@@ -1,7 +1,7 @@
 // Dev-only fake API for previewing the UI in a browser. Never used inside Electron.
 import type { Balances, MnemonicInfo, NetworkId, NodeState, PublicKey, TokenConfig, TokenState, VaultStatus } from '../../shared/types'
 import { DEFAULT_OPS } from '../../shared/operations'
-import { applyFilters, dayKey, dayList, feeBuckets, inRange, kindCounts, mergeFeeds, totals, usdtSeries } from '../../shared/historyData'
+import { applyFilters, cutSeries, dayList, feeBuckets, inRange, kindCounts, mergeFeeds, tokenSeries, totals } from '../../shared/historyData'
 
 const fileKeys: PublicKey[] = [
   { id: 1, address: 'TXyZjVcYurrbE43b2MfMtN34uA3tJL85zy', source: 'file', canSign: true },
@@ -58,7 +58,7 @@ const tokenBalances = (address: string, usdt: number) =>
   tokenState.tokens
     .filter((t) => t.network === network)
     .map((t) => ({
-      id: t.id, symbol: t.symbol, type: t.type,
+      id: t.id, address: t.address, symbol: t.symbol, type: t.type,
       balance: t.builtin ? usdt : address === fileKeys[0].address ? (t.type === 'trc10' ? 3_000_000 : 10_000) : 0
     }))
 
@@ -178,6 +178,17 @@ for (let i = 0; i < 140; i++) {
   } else {
     mockAll.push(base({ time, type: 'VoteWitness', kind: 'vote', direction: 'in', counterparty: cp, paidByMe: false, value: 20, unit: 'votes', amount: '20 votes' }))
   }
+}
+// a second listed token (KKUSDT, 10 decimals): ~25 transfers, sends paired with their contract call (fees)
+const KKUSDT = 'TE6doBoThGLMmdQzRXLQaYvikbD5FZ2hti'
+for (let i = 0; i < 25; i++) {
+  const time = Date.now() - Math.floor(rnd() * 95 * 864e5)
+  const out = rnd() < 0.45
+  const v = Math.round(rnd() * 900 * 1e4) / 1e4
+  const cp = others[Math.floor(rnd() * 3)]
+  const txid = Math.floor(rnd() * 1e16).toString(16).padStart(16, '0').repeat(4)
+  mockTrc20.push(base({ txid, time, type: 'KKUSDT transfer', kind: 'trc20', direction: out ? 'out' : 'in', sign: out ? -1 : 1, value: v, unit: 'kkusdt', amount: v + ' kkusdt', counterparty: cp, paidByMe: out, isUsdt: false, tokenContract: KKUSDT, bandwidth: 0 }))
+  if (out) mockAll.push(base({ txid, time, type: 'TriggerSmart', kind: 'contract-call', counterparty: KKUSDT, amount: 'token transfer', feeTrx: 0, energy: 14650, bandwidth: 345 }))
 }
 for (const x of mockAll) if (x.type === 'UnfreezeBalanceV2') x.kind = 'unstake'
 mockAll.sort((a, b) => b.time - a.time)
@@ -315,22 +326,29 @@ export function installMockApi() {
     historyQuery: (_a: string, q: any) => {
       const merged = mergeFeeds(mockAll, mockTrc20)
       const ranged = inRange(merged, q.days)
-      const filtered = applyFilters(ranged, q.filters, new Map())
+      const listed = new Set(tokenState.tokens.filter((t) => t.network === network).map((t) => t.address))
+      const filtered = applyFilters(ranged, q.filters, new Map(), listed)
       const days = dayList(q.days)
       const pages = Math.max(1, Math.ceil(filtered.length / q.pageSize))
       const page = Math.min(q.page, pages - 1)
-      const usdtFrom = dayKey(Date.now() - 40 * 864e5)
-      const pts = q.usdtBalance == null ? [] : usdtSeries(mockTrc20, q.usdtBalance, days)
       const status = (feed: string, list: any[]) => ({
         feed, count: list.length, complete: feed !== 'usdt', syncedAt: Date.now() - 60e3,
         newest: list[0]?.time, oldest: feed === 'usdt' ? Date.now() - 40 * 864e5 : list[list.length - 1]?.time
+      })
+      const feeds = [status('all', mockAll), status('trc20', mockTrc20), status('usdt', mockTrc20.filter((x) => x.isUsdt))]
+      // the USDT feed is "loaded back 40 days" so its series shows the cut note; other tokens use the complete trc20 feed
+      const series = (q.tokens ?? []).filter((t: any) => t.balance != null).map((t: any) => {
+        const feed = feeds.find((f) => f.feed === (t.contract === USDT_BY_NET[network] ? 'usdt' : /^\d+$/.test(t.contract) ? 'all' : 'trc20'))!
+        const items = /^\d+$/.test(t.contract) ? mockAll : mockTrc20
+        const cut = cutSeries(tokenSeries(items, t.contract, t.balance, days), feed, days)
+        return { contract: t.contract, ...cut, count: items.filter((x) => x.tokenContract === t.contract).length }
       })
       return wait({
         rows: filtered.slice(page * q.pageSize, (page + 1) * q.pageSize),
         page, pageSize: q.pageSize, total: filtered.length, rangeTotal: ranged.length, cachedTotal: merged.length,
         counts: [...kindCounts(ranged)], totals: totals(filtered), buckets: feeBuckets(filtered, days), weekly: days.length > 120,
-        usdt: { points: usdtFrom > days[0] ? pts.filter((p) => p.day >= usdtFrom) : pts, count: mockTrc20.filter((x) => x.isUsdt).length, cutFrom: usdtFrom > days[0] ? usdtFrom : undefined },
-        status: [status('all', mockAll), status('trc20', mockTrc20), status('usdt', mockTrc20.filter((x) => x.isUsdt))],
+        tokens: series,
+        status: feeds,
         syncing: false, source: { host: 'api.shasta.trongrid.io', fallback: false }, path: '/Users/you/projects/tron_wallet/cache.sqlite'
       }, 80)
     },

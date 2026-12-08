@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   Balances,
   BalancePoint,
   HistoryItem,
   HistoryKind,
+  HistoryQuery,
   HistoryQueryResult,
   NetworkId,
   PublicKey
@@ -11,7 +12,16 @@ import type {
 import { fmt, short } from '../ui'
 import { Bars, LineChart } from './history/charts'
 import { FEE_PARTS, typeLabel, typeOrder, type FeeSplit } from '../../../shared/txtypes'
-import { EMPTY_FILTERS, RANGES, dayKey, totals, type Filters, type RangeId, type Totals } from '../../../shared/historyData'
+import {
+  EMPTY_FILTERS,
+  OTHER_TOKENS,
+  RANGES,
+  dayKey,
+  totals,
+  type Filters,
+  type RangeId,
+  type Totals
+} from '../../../shared/historyData'
 
 const ARROW: Record<HistoryItem['direction'], string> = { in: '←', out: '→', self: '↺', other: '·' }
 const when = (ms: number) =>
@@ -25,7 +35,11 @@ const EMPTY_TOTALS = totals([])
  * (range + filters + one page + totals / chart data), so the renderer only ever holds one page.
  * After showing the cache it syncs in the background (new txs + older ones) and re-queries as rows arrive.
  */
-function useHistory(address: string, network: NetworkId, query: { days: number; filters: Filters; page: number; usdtBalance: number | null }) {
+function useHistory(
+  address: string,
+  network: NetworkId,
+  query: { days: number; filters: Filters; page: number; tokens: HistoryQuery['tokens'] }
+) {
   const [res, setRes] = useState<HistoryQueryResult>()
   const [syncing, setSyncing] = useState(false)
   const [added, setAdded] = useState({ new: 0, older: 0 })
@@ -137,7 +151,8 @@ export function History({ from, keys, network, balances }: {
   balances?: Balances
 }) {
   const [range, setRange] = useState<RangeId>('90d')
-  const [series, setSeries] = useState<'trx' | 'usdt'>('trx')
+  /** 'trx' or a listed token's contract / TRC10 id */
+  const [seriesSel, setSeries] = useState('trx')
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS)
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(0)
@@ -153,7 +168,14 @@ export function History({ from, keys, network, balances }: {
   // a new range / filter starts at the first page
   useEffect(() => setPage(0), [filters, range, from.address])
 
-  const h = useHistory(from.address, network, { days, filters, page, usdtBalance: balances?.usdt ?? null })
+  // listed tokens of the network with today's balance: each gets a balance series rebuilt from its transfers
+  const tokenList = balances?.tokens ?? []
+  const tokenBalances = useMemo(
+    () => tokenList.map((x) => ({ contract: x.address, balance: x.balance })),
+    [JSON.stringify(tokenList)]
+  )
+  const symbolOf = (contract: string) => tokenList.find((x) => x.address === contract)?.symbol.toLowerCase()
+  const h = useHistory(from.address, network, { days, filters, page, tokens: tokenBalances })
   const res = h.res
   const allStatus = res?.status.find((x) => x.feed === 'all')
   const t: Totals = res?.totals ?? EMPTY_TOTALS
@@ -186,11 +208,16 @@ export function History({ from, keys, network, balances }: {
     [keys]
   )
 
-  // balance series: TRX from Tronscan (cached per day); USDT rebuilt in the main process from cached USDT transfers
-  const usdtPoints = res?.usdt.points ?? []
-  const usdtCount = res?.usdt.count ?? 0
-  const usdtCut = !!res?.usdt.cutFrom
-  const points = series === 'trx' ? (trxDaily?.points.map((p) => ({ day: p.day, value: p.trx })) ?? []) : usdtPoints
+  // balance series: TRX from Tronscan (cached per day); tokens rebuilt in the main process from cached transfers
+  const series = seriesSel === 'trx' || tokenList.some((x) => x.address === seriesSel) ? seriesSel : 'trx'
+  const tok = series === 'trx' ? undefined : tokenList.find((x) => x.address === series)
+  const tokSeries = res?.tokens?.find((x) => x.contract === series)
+  const unit = tok ? tok.symbol.toLowerCase() : 'trx'
+  const points = tok
+    ? (tokSeries?.points ?? [])
+    : (trxDaily?.points.map((p) => ({ day: p.day, value: p.trx })) ?? [])
+  const tokenFilter = filters.token ?? ''
+  const tokenFlows = tokenFilter ? t.tokens : []
   const first = points[0]?.value ?? 0
   const last = points[points.length - 1]?.value ?? 0
   const change = last - first
@@ -252,9 +279,17 @@ export function History({ from, keys, network, balances }: {
         <div className="panel-head">
           <span className="panel-title">balance</span>
           <nav className="seg small-seg">
-            {(['trx', 'usdt'] as const).map((s) => (
-              <button key={s} className={s === series ? 'on' : ''} onClick={() => setSeries(s)}>
-                {s}
+            <button className={series === 'trx' ? 'on' : ''} onClick={() => setSeries('trx')}>
+              trx
+            </button>
+            {tokenList.map((x) => (
+              <button
+                key={x.id}
+                className={x.address === series ? 'on' : ''}
+                onClick={() => setSeries(x.address)}
+                title={`${x.symbol} ${x.type} ${x.address}`}
+              >
+                {x.symbol.toLowerCase()}
               </button>
             ))}
           </nav>
@@ -262,11 +297,11 @@ export function History({ from, keys, network, balances }: {
           {points.length > 1 && (
             <span>
               <span className="muted">
-                {fmt(first, 2)} → {fmt(last, 2)} {series}
+                {fmt(first, 2)} → {fmt(last, 2)} {unit}
               </span>{' '}
               <b className={change > 0 ? 'ok' : change < 0 ? 'error' : ''}>
                 {change >= 0 ? '+' : '−'}
-                {fmt(Math.abs(change), 4)} {series}
+                {fmt(Math.abs(change), 4)} {unit}
                 {first > 0 && ` (${change >= 0 ? '+' : '−'}${fmt(Math.abs((change / first) * 100), 1)}%)`}
               </b>
             </span>
@@ -274,17 +309,17 @@ export function History({ from, keys, network, balances }: {
         </div>
         {series === 'trx' && !trxDaily && <div className="chart-empty muted">loading daily balance from Tronscan…</div>}
         {series === 'trx' && trxDaily?.error && <div className="chart-empty error">{trxDaily.error}</div>}
-        {series === 'usdt' && !res && <div className="chart-empty muted">reading cache…</div>}
-        {series === 'usdt' && res && balances?.usdt == null && (
-          <div className="chart-empty muted">no USDT balance for this network</div>
+        {tok && !res && <div className="chart-empty muted">reading cache…</div>}
+        {tok && res && tok.balance == null && (
+          <div className="chart-empty muted">{unit} balance could not be read, no chart</div>
         )}
-        {points.length > 0 && <LineChart points={points} unit={series} label={`${series} balance per day`} />}
+        {points.length > 0 && <LineChart points={points} unit={unit} label={`${unit} balance per day`} />}
         <div className="muted small">
-          {series === 'trx'
+          {!tok
             ? `daily balance (end of day, UTC) from ${trxDaily?.source || 'Tronscan'}`
-            : usdtCut
-              ? `usdt balance shown from ${res!.usdt.cutFrom}: older usdt transfers are not cached yet${h.syncing ? ' (syncing…)' : ' — use "load older"'}`
-              : `rebuilt from ${fmt(usdtCount, 0)} cached usdt transfers back from today's balance`}
+            : tokSeries?.cutFrom
+              ? `${unit} balance shown from ${tokSeries.cutFrom}: older ${unit} transfers are not cached yet${h.syncing ? ' (syncing…)' : ' — use "load older"'}`
+              : `rebuilt from ${fmt(tokSeries?.count ?? 0, 0)} cached ${unit} transfers back from today's balance`}
         </div>
       </section>
 
@@ -308,6 +343,19 @@ export function History({ from, keys, network, balances }: {
             <Kv k="usdt in" v={`+${fmt(t.usdtIn, 4)}`} />
             <Kv k="usdt out" v={`−${fmt(t.usdtOut, 4)}`} />
             <Kv k="usdt net" v={signed(t.usdtIn - t.usdtOut)} />
+            {tokenFlows.map((f) => {
+              // unlisted tokens often reuse a real symbol (fake usdt): tag them with the start of the contract
+              const u = symbolOf(f.contract) ?? `${f.unit || 'token'} ${f.contract.slice(0, 6)}…`
+              const hint = `${f.unit} ${f.contract}`
+              return (
+                <Fragment key={f.contract}>
+                  <Kv k={`${u} in`} v={`+${fmt(f.in, 4)}`} hint={hint} />
+                  <Kv k={`${u} out`} v={`−${fmt(f.out, 4)}`} hint={hint} />
+                  <Kv k={`${u} net`} v={signed(f.in - f.out)} hint={hint} />
+                </Fragment>
+              )
+            })}
+            {tokenFilter && tokenFlows.length === 0 && <Kv k="token flows" v="none in range" />}
           </dl>
         </div>
       </section>
@@ -374,13 +422,26 @@ export function History({ from, keys, network, balances }: {
               </button>
             ))}
           </nav>
+          <select
+            value={tokenFilter}
+            onChange={(e) => setFilters((f) => ({ ...f, token: e.target.value }))}
+            title="Only transfers of one token"
+          >
+            <option value="">all tokens</option>
+            {tokenList.map((x) => (
+              <option key={x.id} value={x.address}>
+                {x.symbol.toLowerCase()} ({x.type})
+              </option>
+            ))}
+            <option value={OTHER_TOKENS}>other tokens (not listed)</option>
+          </select>
           <input
             className="search"
             placeholder="search txid, address, note, #id…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
-          {(filters.kinds.length > 0 || filters.direction !== 'all' || filters.result !== 'all' || search) && (
+          {(filters.kinds.length > 0 || filters.direction !== 'all' || filters.result !== 'all' || tokenFilter || search) && (
             <button
               className="link"
               onClick={() => {

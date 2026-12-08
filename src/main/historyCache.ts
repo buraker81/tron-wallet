@@ -17,8 +17,27 @@ import { keysPath } from './key'
 import { getNetwork } from './client'
 import { balanceHistory as fetchBalanceHistory, fetchRaw, processRows, rowTime, rowUid, type Feed } from './history'
 import { listKeys } from './key'
-import { applyFilters, dayList, feeBuckets, inRange, kindCounts, mergeFeeds, totals, usdtSeries } from '../shared/historyData'
-import type { BalanceHistory, HistoryFeedStatus, HistoryItem, HistoryQuery, HistoryQueryResult } from '../shared/types'
+import { NETWORKS } from './networks'
+import { tokensFor } from './tokens'
+import {
+  applyFilters,
+  cutSeries,
+  dayList,
+  feeBuckets,
+  inRange,
+  kindCounts,
+  mergeFeeds,
+  tokenSeries,
+  totals
+} from '../shared/historyData'
+import type {
+  BalanceHistory,
+  HistoryFeedStatus,
+  HistoryItem,
+  HistoryQuery,
+  HistoryQueryResult,
+  TokenSeries
+} from '../shared/types'
 
 const FEEDS: Feed[] = ['all', 'trc20', 'usdt']
 /** rows fetched per backfill run and feed (the USDT feed gets more: the USDT chart needs its whole range) */
@@ -271,29 +290,29 @@ export async function historyQuery(address: string, q: HistoryQuery): Promise<Hi
   const acc = await account(network, address)
   acc.merged ??= mergeFeeds([...acc.all.values()], [...acc.tokens.values()])
   const ranged = inRange(acc.merged, q.days)
-  const filtered = applyFilters(ranged, q.filters, keyLabels())
+  const listed = new Set(tokensFor(network).map((t) => t.address))
+  const filtered = applyFilters(ranged, q.filters, keyLabels(), listed)
   const days = dayList(q.days)
   const pageSize = Math.max(10, Math.min(500, Math.floor(q.pageSize) || 100))
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize))
   const page = Math.max(0, Math.min(pages - 1, Math.floor(q.page) || 0))
 
-  // USDT balance per day, rebuilt from cached USDT transfers; exact only back to the oldest cached one
+  // balance per day for each listed token, rebuilt from its cached transfers back from today's balance.
+  // Exact only back to the oldest cached row of the feed it comes from: the dedicated feed for USDT, the generic
+  // TRC20 feed for other TRC20 tokens, the "all" feed for TRC10 (TransferAsset txs).
   const status = FEEDS.map((f) => state(network, address, f))
-  const usdtStatus = status.find((x) => x.feed === 'usdt')!
-  let usdtPoints: { day: string; value: number }[] = []
-  let cutFrom: string | undefined
-  let usdtCount = 0
-  if (q.usdtBalance != null) {
-    const tokens = [...acc.tokens.values()]
-    usdtCount = tokens.reduce((n, x) => n + (x.isUsdt ? 1 : 0), 0)
-    usdtPoints = usdtSeries(tokens, q.usdtBalance, days)
-    if (!usdtStatus.complete && usdtStatus.oldest !== undefined) {
-      const from = dayKey(usdtStatus.oldest)
-      if (from > days[0]) {
-        cutFrom = from
-        usdtPoints = usdtPoints.filter((p) => p.day >= from)
-      }
-    }
+  const usdt = NETWORKS[network].usdt
+  const tokenItems = [...acc.tokens.values()]
+  const allItems = [...acc.all.values()]
+  const series: TokenSeries[] = []
+  for (const { contract, balance } of q.tokens ?? []) {
+    if (balance == null) continue
+    const trc10 = /^\d+$/.test(contract)
+    const items = trc10 ? allItems : tokenItems
+    const feed: Feed = contract === usdt ? 'usdt' : trc10 ? 'all' : 'trc20'
+    const cut = cutSeries(tokenSeries(items, contract, balance, days), status.find((x) => x.feed === feed)!, days)
+    const count = items.reduce((n, x) => n + (x.tokenContract === contract ? 1 : 0), 0)
+    series.push({ contract, points: cut.points, count, cutFrom: cut.cutFrom })
   }
 
   return {
@@ -307,7 +326,7 @@ export async function historyQuery(address: string, q: HistoryQuery): Promise<Hi
     totals: totals(filtered),
     buckets: feeBuckets(filtered, days),
     weekly: days.length > 120,
-    usdt: { points: usdtPoints, count: usdtCount, cutFrom },
+    tokens: series,
     status,
     syncing: running.has(`${network}:${address}`),
     source: lastSource,
