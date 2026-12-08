@@ -12,6 +12,7 @@ merge. Agents working in parallel do **not** edit this file (they report back; t
 | Vault auto-lock 90 min (README + mock updated) | 246288b |
 | G5 HD derive a specific index (vault.deriveAt, gaps shown per seed) | e2e2621 |
 | G4 vitest: 57 tests (units, operations, signers, historyData, feeModel, ratelimit, hd); fee math in feeModel.ts | 2eae520, 54570b0 |
+| G8 token extras: balance series per token (TRC20 + TRC10), history token filter, per-token flows | a030a1f, 052ceb0 |
 
 ## In progress (background agents, steerable via SendMessage)
 
@@ -19,7 +20,6 @@ merge. Agents working in parallel do **not** edit this file (they report back; t
 |---|---|---|
 | G6 custom contract call / raw tx builder | contract-call | running |
 | G7 node sanity check (genesis block per network) | node-check | running |
-| G8 token extras: per-token balance chart, history filter by contract | token-extras | running |
 
 ## Needs the user
 
