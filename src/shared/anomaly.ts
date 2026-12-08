@@ -247,11 +247,12 @@ export function detectAnomalies(
         if (hours[h] / sends < p.oddHourShare) add(x, 'odd-hour', 'low', `sent at ${String(h).padStart(2, '0')}:00 UTC, an hour this account rarely uses`)
       }
       // sweep: most of a recent arrival of the same unit leaves quickly to an untrusted address
+      const sent = x.value
       const hit = arrivals.find(
-        (a) => a.unit === unit && x.time - a.time <= p.sweepSeconds * 1000 && x.value >= p.sweepRatio * a.value
+        (a) => a.unit === unit && x.time - a.time <= p.sweepSeconds * 1000 && sent >= p.sweepRatio * a.value
       )
       if (hit && cp && !own.has(cp)) {
-        add(x, 'sweep', 'high', `${fmt(x.value)} ${unit} left ${Math.round((x.time - hit.time) / 1000)} s after ${fmt(hit.value)} ${unit} arrived`)
+        add(x, 'sweep', 'high', `${fmt(sent)} ${unit} left ${Math.round((x.time - hit.time) / 1000)} s after ${fmt(hit.value)} ${unit} arrived`)
       }
       prev.push(x.value)
       outValues.set(unit, prev)
