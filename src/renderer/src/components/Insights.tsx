@@ -1,0 +1,313 @@
+import { useEffect, useMemo, useState } from 'react'
+import type { AdviceResult, NetworkId, PublicKey } from '../../../shared/types'
+import {
+  ANOMALY_RULES,
+  DEFAULT_ANOMALY_PARAMS,
+  severityCounts,
+  type Anomaly,
+  type AnomalyParams,
+  type Severity
+} from '../../../shared/anomaly'
+import { RANGES, type RangeId } from '../../../shared/historyData'
+import { loadAnomalyParams, saveAnomalyParams } from '../anomalyParams'
+import { fmt, short } from '../ui'
+
+const PARAM_INFO: { key: keyof AnomalyParams; label: string }[] = [
+  { key: 'poisonPrefix', label: 'lookalike: leading chars' },
+  { key: 'poisonSuffix', label: 'lookalike: trailing chars' },
+  { key: 'dustTrx', label: 'dust below (trx)' },
+  { key: 'dustToken', label: 'dust below (token)' },
+  { key: 'largeFactor', label: 'large: × median' },
+  { key: 'largeMin', label: 'large: at least' },
+  { key: 'burstCount', label: 'burst: sends' },
+  { key: 'burstMinutes', label: 'burst: within min' },
+  { key: 'sweepSeconds', label: 'sweep: within s' },
+  { key: 'sweepRatio', label: 'sweep: share left' },
+  { key: 'highFeeTrx', label: 'high fee: at least trx' },
+  { key: 'oddHourShare', label: 'odd hour: share below' },
+  { key: 'minHistory', label: 'needs sends before' }
+]
+
+const KIND_LABEL = { warn: 'warn', action: 'to do', save: 'save', info: 'info' } as const
+
+const when = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ')
+
+export function Insights({
+  from,
+  keys,
+  network,
+  onTab
+}: {
+  from?: PublicKey
+  keys: PublicKey[]
+  network: NetworkId
+  onTab: (tab: string) => void
+}) {
+  const [range, setRange] = useState<RangeId>('90d')
+  const [sev, setSev] = useState<Severity | 'all'>('all')
+  const [params, setParams] = useState<AnomalyParams>(loadAnomalyParams)
+  const [anoms, setAnoms] = useState<Anomaly[]>()
+  const [advice, setAdvice] = useState<AdviceResult>()
+  const [error, setError] = useState<string>()
+  const [adviceError, setAdviceError] = useState<string>()
+  const [syncing, setSyncing] = useState(false)
+  const [explorer, setExplorer] = useState('')
+  const address = from?.address ?? ''
+  const days = RANGES.find((r) => r.id === range)!.days
+  const labels = useMemo(() => new Map(keys.map((k) => [k.address, `#${k.id}${k.label ? ` ${k.label}` : ''}`])), [keys])
+
+  useEffect(() => {
+    window.api.explorerUrl('').then(setExplorer)
+  }, [network])
+
+  const loadAnoms = async () => {
+    if (!address) return
+    try {
+      setError(undefined)
+      setAnoms(await window.api.historyAnomalies(address, days, params))
+    } catch (e: any) {
+      setError(e.message)
+    }
+  }
+  const loadAdvice = async () => {
+    if (!address) return
+    setAdvice(undefined)
+    setAdviceError(undefined)
+    try {
+      setAdvice(await window.api.advice(address))
+    } catch (e: any) {
+      setAdviceError(e.message)
+    }
+  }
+
+  useEffect(() => {
+    setAnoms(undefined)
+    void loadAnoms()
+  }, [address, network, days, params])
+  useEffect(() => {
+    void loadAdvice()
+  }, [address, network])
+
+  const sync = async () => {
+    setSyncing(true)
+    try {
+      await window.api.historySync(address)
+    } catch (e: any) {
+      setError(e.message)
+    } finally {
+      setSyncing(false)
+      void loadAnoms()
+      void loadAdvice()
+    }
+  }
+
+  if (!from) return <div className="muted">Select an address.</div>
+
+  const counts = severityCounts(anoms ?? [])
+  const shown = (anoms ?? []).filter((a) => sev === 'all' || a.severity === sev)
+  const ruleLabel = (r: string) => ANOMALY_RULES.find((x) => x.rule === r)?.label ?? r
+  const inc = advice?.window.incoming
+
+  return (
+    <div className="insights">
+      <div className="row" style={{ alignItems: 'center' }}>
+        <span className="panel-title">insights</span>
+        <span className="mono muted">{from.address}</span>
+        <span className="spacer" />
+        <button className="ghost" disabled={syncing} onClick={sync} title="fetch new txs and incoming receipts">
+          {syncing ? 'syncing…' : 'sync history'}
+        </button>
+      </div>
+      <div className="muted small">
+        Computed locally from the cached history (history tab) and the account state. Sync first for a new address.
+      </div>
+
+      {/* suggestions */}
+      <div className="panel">
+        <div className="panel-head">
+          <span className="panel-title">optimization</span>
+          {advice && advice.suggestions.some((s) => s.saveTrx) && (
+            <span className="big">
+              ~{fmt(advice.suggestions.reduce((s, x) => s + (x.saveTrx ?? 0), 0), 2)} trx / 30d
+            </span>
+          )}
+          <span className="spacer" />
+          <span className="muted small">last {advice?.windowDays ?? 30} days</span>
+        </div>
+        {adviceError && <div className="error">{adviceError}</div>}
+        {!advice && !adviceError && <div className="muted">Loading…</div>}
+        {advice && advice.suggestions.length === 0 && <div className="muted">Nothing to optimize right now.</div>}
+        {advice?.suggestions.map((s) => (
+          <div key={s.id} className={`suggestion ${s.kind}`}>
+            <span className={`tag ${s.kind}`}>{KIND_LABEL[s.kind]}</span>
+            <div className="suggestion-body">
+              <b>{s.title}</b>
+              <div className="muted small">{s.detail}</div>
+            </div>
+            {s.saveTrx ? <span className="ok nowrap">−{fmt(s.saveTrx, 2)} trx</span> : <span />}
+            {s.tab ? (
+              <button className="link" onClick={() => onTab(s.tab!)}>
+                {s.tab} →
+              </button>
+            ) : (
+              <span />
+            )}
+          </div>
+        ))}
+        {advice && (
+          <div className="muted small">
+            prices: {fmt(advice.prices.energySun, 0)} sun / energy · {fmt(advice.prices.bandwidthSun, 0)} sun / byte · 1 staked
+            trx ≈ {fmt(advice.prices.energyPerTrx, 2)} energy / {fmt(advice.prices.bandwidthPerTrx, 2)} bandwidth per day
+          </div>
+        )}
+      </div>
+
+      {/* incoming fees */}
+      {inc && (
+        <div className="panel">
+          <div className="panel-head">
+            <span className="panel-title">incoming txs · fees burned by senders</span>
+            <span className="big">{fmt(inc.fee, 4)} trx</span>
+            <span className="spacer" />
+            <span className="muted small">last {advice!.windowDays} days</span>
+          </div>
+          <div className="kv">
+            <div className="kv-row">
+              <dt>txs with known fee</dt>
+              <dd>{fmt(inc.txs, 0)}</dd>
+            </div>
+            <div className="kv-row">
+              <dt>energy burned / used</dt>
+              <dd>
+                {fmt(inc.fees.energy, 4)} trx · {fmt(inc.energy, 0)} energy
+              </dd>
+            </div>
+            <div className="kv-row">
+              <dt>bandwidth burned / used</dt>
+              <dd>
+                {fmt(inc.fees.bandwidth, 4)} trx · {fmt(inc.bandwidth, 0)} bytes
+              </dd>
+            </div>
+            <div className="kv-row">
+              <dt>activation of this account</dt>
+              <dd>{inc.activations ? `${fmt(inc.fees.activation, 2)} trx (paid by the sender)` : '—'}</dd>
+            </div>
+            {inc.unknown > 0 && (
+              <div className="kv-row">
+                <dt>receipts pending</dt>
+                <dd className="warn">{fmt(inc.unknown, 0)} token transfers (loaded in the background after sync)</dd>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* anomalies */}
+      <div className="panel">
+        <div className="panel-head">
+          <span className="panel-title">anomalies</span>
+          <span className="flag high">!! {counts.high}</span>
+          <span className="flag medium">! {counts.medium}</span>
+          <span className="flag low">· {counts.low}</span>
+          <span className="spacer" />
+          <nav className="seg small-seg">
+            {(['all', 'high', 'medium', 'low'] as const).map((s) => (
+              <button key={s} className={sev === s ? 'on' : ''} onClick={() => setSev(s)}>
+                {s}
+              </button>
+            ))}
+          </nav>
+          <nav className="seg small-seg">
+            {RANGES.map((r) => (
+              <button key={r.id} className={range === r.id ? 'on' : ''} onClick={() => setRange(r.id)}>
+                {r.label}
+              </button>
+            ))}
+          </nav>
+        </div>
+        {error && <div className="error">{error}</div>}
+        {!anoms && !error && <div className="muted">Loading…</div>}
+        {anoms && shown.length === 0 && <div className="muted">No anomalies in this range.</div>}
+        {shown.length > 0 && (
+          <div className="table-scroll">
+            <table className="nodes hist">
+              <thead>
+                <tr>
+                  <th>time</th>
+                  <th>severity</th>
+                  <th>rule</th>
+                  <th>detail</th>
+                  <th>counterparty</th>
+                  <th>tx</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.slice(0, 300).map((a, i) => (
+                  <tr key={a.txid + a.rule + i}>
+                    <td className="nowrap muted">{when(a.time)}</td>
+                    <td>
+                      <span className={`flag ${a.severity}`}>{a.severity}</span>
+                    </td>
+                    <td className="nowrap" title={ANOMALY_RULES.find((x) => x.rule === a.rule)?.hint}>
+                      {ruleLabel(a.rule)}
+                    </td>
+                    <td className="small">{a.message}</td>
+                    <td className="nowrap" title={a.counterparty}>
+                      {a.counterparty ? short(a.counterparty) : ''}{' '}
+                      <span className="muted">{a.counterparty ? labels.get(a.counterparty) : ''}</span>
+                    </td>
+                    <td>
+                      <a href={explorer + a.txid} target="_blank" rel="noreferrer" className="mono">
+                        {a.txid.slice(0, 8)}
+                      </a>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {shown.length > 300 && <div className="muted small">showing the newest 300 of {fmt(shown.length, 0)}</div>}
+          </div>
+        )}
+        <details className="params">
+          <summary>detection parameters</summary>
+          <div className="param-grid">
+            {PARAM_INFO.map((p) => (
+              <label key={p.key} className="small">
+                <span className="muted">{p.label}</span>
+                <input
+                  className="mono"
+                  type="number"
+                  step="any"
+                  value={params[p.key]}
+                  onChange={(e) => {
+                    const v = Number(e.target.value)
+                    if (!Number.isFinite(v) || v < 0) return
+                    const next = { ...params, [p.key]: v }
+                    setParams(next)
+                    saveAnomalyParams(next)
+                  }}
+                />
+              </label>
+            ))}
+          </div>
+          <button
+            className="ghost"
+            onClick={() => {
+              saveAnomalyParams(undefined)
+              setParams({ ...DEFAULT_ANOMALY_PARAMS })
+            }}
+          >
+            reset to defaults
+          </button>
+          <ul className="muted small rules">
+            {ANOMALY_RULES.map((r) => (
+              <li key={r.rule}>
+                <b>{r.label}</b>: {r.hint}
+              </li>
+            ))}
+          </ul>
+        </details>
+      </div>
+    </div>
+  )
+}

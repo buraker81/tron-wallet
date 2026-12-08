@@ -151,6 +151,19 @@ function fromTx(me: string, d: any, p: FeeParams): HistoryItem {
     // the TRC20 feed enriches this row with the decoded token amount (merged by txid in the UI)
     if (typeof v.data === 'string' && v.data.startsWith('a9059cbb')) amount = 'token transfer'
   }
+  let method: string | undefined
+  let approval: HistoryItem['approval']
+  if (type === 'TriggerSmart' && typeof v.data === 'string' && v.data.length >= 8) {
+    method = v.data.slice(0, 8).toLowerCase()
+    if (method === '095ea7b3' && v.data.length >= 136) {
+      // approve(address spender, uint256 amount)
+      const spender = toBase58('41' + v.data.slice(32, 72))
+      const raw = BigInt('0x' + v.data.slice(72, 136))
+      approval = { spender, unlimited: raw >= 2n ** 128n, amount: raw.toString() }
+      tokenContract = to
+      amount = approval.unlimited ? 'approve unlimited' : 'approve'
+    }
+  }
   if (amount === undefined && value !== undefined) amount = `${value} ${unit}`
 
   // txs started by someone else that list this address (votes for an SR, delegations to us…) count as incoming
@@ -177,7 +190,9 @@ function fromTx(me: string, d: any, p: FeeParams): HistoryItem {
     createdAccount,
     energy: Number(d.energy_usage_total ?? 0),
     bandwidth: Number(d.net_usage ?? 0),
-    note: utf8(d.raw_data?.data)
+    note: utf8(d.raw_data?.data),
+    method,
+    approval
   }
 }
 

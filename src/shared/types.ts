@@ -1,6 +1,15 @@
 import type { FeeSplit } from './txtypes'
 import type { FeeBucket, Filters, Totals } from './historyData'
 import type { ContractCallInput } from './abi'
+import type { Anomaly, AnomalyParams, AnomalyRule, Severity } from './anomaly'
+import type { ResourcePrices, Suggestion } from './advisor'
+
+export interface AdviceResult {
+  suggestions: Suggestion[]
+  windowDays: number
+  window: Totals
+  prices: ResourcePrices
+}
 
 export type { ContractCallInput }
 
@@ -258,11 +267,17 @@ export interface HistoryQuery {
   pageSize: number
   /** listed tokens with their current balance, for rebuilding a daily balance series per token */
   tokens: { contract: string; balance: number | null }[]
+  /** anomaly thresholds (defaults when omitted) */
+  anomaly?: Partial<AnomalyParams>
 }
 
 export interface HistoryQueryResult {
   /** the requested page of the filtered rows, newest first */
   rows: HistoryItem[]
+  /** anomaly flags of the rows on this page, by txid */
+  flags: Record<string, { rule: AnomalyRule; severity: Severity; message: string }[]>
+  /** anomalies in the range per severity */
+  anomalyCounts: Record<Severity, number>
   page: number
   pageSize: number
   /** rows matching range + filters */
@@ -325,7 +340,7 @@ export interface LiveStatus {
 export interface HistoryProgress {
   address: string
   network: NetworkId
-  feed: 'all' | 'trc20' | 'usdt'
+  feed: 'all' | 'trc20' | 'usdt' | 'receipts'
   added: number
   phase: 'new' | 'older'
 }
@@ -487,6 +502,10 @@ export interface Api {
   onLiveGap(cb: (g: { network: NetworkId; from: number; to: number }) => void): () => void
   balanceHistory(address: string, days: number): Promise<BalanceHistory>
   txReceipt(txid: string): Promise<TxReceipt>
+  /** anomalies over the cached history in the last `days` days, newest first */
+  historyAnomalies(address: string, days: number, params?: Partial<AnomalyParams>): Promise<Anomaly[]>
+  /** optimization suggestions (account state + last 30 days of cached history + resource prices) */
+  advice(address: string): Promise<AdviceResult>
   inspectTx(json: string): Promise<TxSummary>
   signTx(json: string, signerIds: number[]): Promise<{ json: string; summary: TxSummary }>
   broadcastTx(json: string): Promise<TxResult>

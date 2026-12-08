@@ -124,6 +124,21 @@ export interface Totals {
   /** in / out per token (contract or TRC10 id), successful transfers only */
   tokens: TokenFlow[]
   failed: number
+  /** fees burned by the senders of incoming txs (they paid, not this address) */
+  incoming: IncomingFees
+}
+
+export interface IncomingFees {
+  /** incoming txs with known fees (counted once per txid) */
+  txs: number
+  fee: number
+  fees: FeeSplit
+  energy: number
+  bandwidth: number
+  /** senders that created this account (activation paid by them) */
+  activations: number
+  /** incoming token transfers whose receipt isn't loaded yet (fees unknown) */
+  unknown: number
 }
 
 export interface TokenFlow {
@@ -150,10 +165,25 @@ export function totals(items: HistoryItem[]): Totals {
     usdtIn: 0,
     usdtOut: 0,
     tokens: [],
-    failed: 0
+    failed: 0,
+    incoming: { txs: 0, fee: 0, fees: { ...ZERO_FEES }, energy: 0, bandwidth: 0, activations: 0, unknown: 0 }
   }
   const flows = new Map<string, TokenFlow>()
+  const seenIn = new Set<string>()
   for (const x of items) {
+    if (!x.paidByMe && x.direction === 'in' && !seenIn.has(x.txid)) {
+      seenIn.add(x.txid)
+      const inc = t.incoming
+      if (x.kind === 'trc20' && !x.receipt) inc.unknown++
+      else {
+        inc.txs++
+        inc.fee += x.feeTrx
+        for (const k of Object.keys(x.fees) as (keyof FeeSplit)[]) inc.fees[k] += x.fees[k]
+        inc.energy += x.energy
+        inc.bandwidth += x.bandwidth
+        if (x.createdAccount) inc.activations++
+      }
+    }
     if (x.result !== 'SUCCESS') t.failed++
     if (x.paidByMe) {
       t.paid++

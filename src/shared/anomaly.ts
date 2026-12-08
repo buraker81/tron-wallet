@@ -190,7 +190,7 @@ export function detectAnomalies(
       if (real && real !== x.tokenContract && !x.isUsdt) add(x, 'fake-token', 'high', `"${x.unit}" from contract ${x.tokenContract}, not the listed ${real}`)
     }
 
-    if (ok && x.sign > 0 && x.value && cp && !trusted.has(cp)) {
+    if (ok && x.sign > 0 && x.value && cp && !((firstSent.get(cp) ?? Infinity) < x.time)) {
       const limit = x.unit === 'trx' ? p.dustTrx : p.dustToken
       if (x.value < limit) add(x, 'dust', 'low', `${fmt(x.value)} ${x.unit} from an address you never sent to`)
     }

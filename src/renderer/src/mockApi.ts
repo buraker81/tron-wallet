@@ -1,6 +1,8 @@
 // Dev-only fake API for previewing the UI in a browser. Never used inside Electron.
 import type { Balances, MnemonicInfo, NetworkCheck, NetworkId, NodeConfig, NodeState, PublicKey, TokenConfig, TokenState, VaultStatus } from '../../shared/types'
 import { DEFAULT_OPS } from '../../shared/operations'
+import { DEFAULT_ANOMALY_PARAMS, detectAnomalies, severityCounts } from '../../shared/anomaly'
+import { advise } from '../../shared/advisor'
 import { applyFilters, cutSeries, dayList, feeBuckets, inRange, kindCounts, mergeFeeds, tokenSeries, totals } from '../../shared/historyData'
 
 const fileKeys: PublicKey[] = [
@@ -208,7 +210,25 @@ for (let i = 0; i < 25; i++) {
   if (out) mockAll.push(base({ txid, time, type: 'TriggerSmart', kind: 'contract-call', counterparty: KKUSDT, amount: 'token transfer', feeTrx: 0, energy: 14650, bandwidth: 345 }))
 }
 for (const x of mockAll) if (x.type === 'UnfreezeBalanceV2') x.kind = 'unstake'
+// anomaly showcase: a lookalike of others[0] (poisoning), a sweep right after an arrival, an unlimited approval,
+// incoming USDT transfers whose sender fees are known (receipt)
+{
+  const t = Date.now() - 3 * 864e5
+  const fake = others[0].slice(0, 4) + 'Zz9QxWv8Rk2Lm5Np7Bt3Hj6Cd' + others[0].slice(-4)
+  mockAll.push(base({ time: t, type: 'Transfer', kind: 'transfer', direction: 'in', sign: 1, value: 0.000001, unit: 'trx', amount: '0.000001 trx', counterparty: fake, paidByMe: false, feeTrx: 0.268, fees: { bandwidth: 0.268 } }))
+  mockAll.push(base({ time: t + 3600e3, type: 'Transfer', kind: 'transfer', direction: 'out', sign: -1, value: 250, unit: 'trx', amount: '250 trx', counterparty: fake }))
+  mockAll.push(base({ time: t - 864e5, type: 'Transfer', kind: 'transfer', direction: 'in', sign: 1, value: 500, unit: 'trx', amount: '500 trx', counterparty: others[2], paidByMe: false }))
+  mockAll.push(base({ time: t - 864e5 + 40e3, type: 'Transfer', kind: 'transfer', direction: 'out', sign: -1, value: 499, unit: 'trx', amount: '499 trx', counterparty: 'TSweepBotXXXXXXXXXXXXXXXXXXXXXXXXx' }))
+  mockAll.push(base({ time: t - 2 * 864e5, type: 'TriggerSmart', kind: 'contract-call', counterparty: USDT, amount: 'approve unlimited', method: '095ea7b3', tokenContract: USDT, approval: { spender: 'TSpenderUnknown1111111111111111111x', unlimited: true, amount: '115792089237316195423570985008687907853269984665640564039457584007913129639935' }, feeTrx: 0, energy: 22000, bandwidth: 313 }))
+  for (const x of mockTrc20) if (x.direction === 'in' && rnd() < 0.7) Object.assign(x, { receipt: true, feeTrx: 13.39, fees: { ...x.fees, energy: 13.0455, bandwidth: 0.345 }, energy: 64285, bandwidth: 345 })
+}
 mockAll.sort((a, b) => b.time - a.time)
+const mockAnomalies = (params?: any) =>
+  detectAnomalies(
+    mergeFeeds(mockAll, mockTrc20),
+    { own: [...fileKeys, ...vaultKeys].map((k) => k.address), listed: [{ contract: USDT, symbol: 'USDT' }] },
+    { ...DEFAULT_ANOMALY_PARAMS, ...params }
+  )
 mockTrc20.sort((a, b) => b.time - a.time)
 // daily TRX balance for ~1000 days ending at the current mock balance
 const mockDaily: { day: string; trx: number }[] = []
@@ -372,12 +392,27 @@ export function installMockApi() {
       })
       return wait({
         rows: filtered.slice(page * q.pageSize, (page + 1) * q.pageSize),
+        flags: Object.fromEntries(
+          Object.entries(
+            mockAnomalies(q.anomaly).reduce((m: Record<string, any[]>, x) => ((m[x.txid] ??= []).push(x), m), {})
+          )
+        ),
+        anomalyCounts: severityCounts(mockAnomalies(q.anomaly).filter((x) => x.time >= Date.now() - q.days * 864e5)),
         page, pageSize: q.pageSize, total: filtered.length, rangeTotal: ranged.length, cachedTotal: merged.length,
         counts: [...kindCounts(ranged)], totals: totals(filtered), buckets: feeBuckets(filtered, days), weekly: days.length > 120,
         tokens: series,
         status: feeds,
         syncing: false, source: { host: 'api.shasta.trongrid.io', fallback: false }, path: '/Users/you/projects/tron_wallet/cache.sqlite'
       }, 80)
+    },
+    historyAnomalies: (_a: string, days: number, params: any) =>
+      wait(mockAnomalies(params).filter((a) => a.time >= Date.now() - days * 864e5), 120),
+    advice: (a: string) => {
+      const b: Balances = balances[a] ?? bal(a, 0, 0, false)
+      const window = totals(inRange(mergeFeeds(mockAll, mockTrc20), 30))
+      const prices = { energySun: 100, bandwidthSun: 1000, energyPerTrx: 9.52, bandwidthPerTrx: 1.36 }
+      const rewards = { claimable: 12.483921, lastClaim: Date.now() - 3 * 86400e3, nextClaim: Date.now() - 2 * 86400e3 }
+      return wait({ suggestions: advise({ balances: b, rewards, window, windowDays: 30, prices }), windowDays: 30, window, prices }, 300)
     },
     historySync: () => wait([], 1200),
     historyStop: () => wait(undefined),

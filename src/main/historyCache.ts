@@ -14,7 +14,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { BrowserWindow } from 'electron'
 import { dirname, join } from 'node:path'
 import { keysPath } from './key'
-import { getNetwork } from './client'
+import { getNetwork, tw } from './client'
 import { balanceHistory as fetchBalanceHistory, fetchRaw, processRows, rowTime, rowUid, type Feed } from './history'
 import { listKeys } from './key'
 import { NETWORKS } from './networks'
@@ -30,12 +30,15 @@ import {
   tokenSeries,
   totals
 } from '../shared/historyData'
+import { ZERO_FEES } from '../shared/txtypes'
+import { DEFAULT_ANOMALY_PARAMS, detectAnomalies, severityCounts, type Anomaly, type AnomalyParams } from '../shared/anomaly'
 import type {
   BalanceHistory,
   HistoryFeedStatus,
   HistoryItem,
   HistoryQuery,
   HistoryQueryResult,
+  NetworkId,
   TokenSeries
 } from '../shared/types'
 
@@ -67,6 +70,11 @@ function open(): DatabaseSync {
     CREATE TABLE IF NOT EXISTS balance_days (
       network TEXT NOT NULL, address TEXT NOT NULL, day TEXT NOT NULL, trx REAL NOT NULL,
       PRIMARY KEY (network, address, day)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS receipts (
+      network TEXT NOT NULL, txid TEXT NOT NULL, fee INTEGER NOT NULL, net_fee INTEGER NOT NULL,
+      energy_fee INTEGER NOT NULL, energy INTEGER NOT NULL, bandwidth INTEGER NOT NULL,
+      PRIMARY KEY (network, txid)
     ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS balance_sync (
       network TEXT NOT NULL, address TEXT NOT NULL, from_day TEXT NOT NULL, source TEXT,
@@ -139,7 +147,7 @@ function insert(
 const running = new Map<string, { stop: boolean; done: Promise<HistoryFeedStatus[]> }>()
 let lastSource: { host: string; fallback: boolean } | undefined
 
-function progress(address: string, network: string, feed: Feed, added: number, phase: 'new' | 'older'): void {
+function progress(address: string, network: string, feed: Feed | 'receipts', added: number, phase: 'new' | 'older'): void {
   for (const w of BrowserWindow?.getAllWindows?.() ?? []) {
     w.webContents.send('history-progress', { address, network, feed, added, phase })
   }
@@ -200,6 +208,7 @@ export function syncHistory(address: string): Promise<HistoryFeedStatus[]> {
         if (job.stop) break
         await syncFeed(network, address, feed, job)
       }
+      if (!job.stop) await enrichIncoming(network, address, job).catch(() => undefined)
       return FEEDS.map((f) => state(network, address, f))
     } finally {
       running.delete(key)
@@ -226,6 +235,8 @@ interface Account {
   tokens: Map<string, HistoryItem>
   /** merged + sorted view, rebuilt lazily after changes */
   merged?: HistoryItem[]
+  anomalies?: Anomaly[]
+  anomalyKey?: string
 }
 const MAX_ACCOUNTS = 3
 const accounts = new Map<string, Account>()
@@ -254,6 +265,11 @@ async function account(network: string, address: string): Promise<Account> {
       const items = await processRows(address, feed, rows.map((r) => JSON.parse(r.raw)))
       rows.forEach((r, i) => acc.tokens.set(r.uid, items[i]))
     }
+    const rec = new Map((d.prepare('SELECT * FROM receipts WHERE network=?').all(network) as any[]).map((r) => [String(r.txid), r]))
+    for (const x of acc.tokens.values()) {
+      const r = isIncoming(x) ? rec.get(x.txid) : undefined
+      if (r) applyReceipt(x, r)
+    }
     accounts.set(key, acc)
     while (accounts.size > MAX_ACCOUNTS) accounts.delete(accounts.keys().next().value!)
     return acc
@@ -274,6 +290,99 @@ async function addToAccount(network: string, address: string, feed: Feed, rows: 
   const target = feed === 'all' ? acc.all : acc.tokens
   rows.forEach((r, i) => target.set(rowUid(feed, r), items[i]))
   acc.merged = undefined
+  acc.anomalies = undefined
+}
+
+// ---------- incoming fees (receipts) ----------
+
+/** receipts fetched per sync run (keyless mainnet TronGrid does ~3 req/s) */
+const RECEIPT_BUDGET = 300
+const SUN = 1_000_000
+
+/** An incoming token transfer started by someone else: its fees are only known from the tx receipt. */
+const isIncoming = (x: HistoryItem) => !x.paidByMe && x.direction === 'in' && x.kind === 'trc20'
+
+interface ReceiptRow {
+  fee: number
+  net_fee: number
+  energy_fee: number
+  energy: number
+  bandwidth: number
+}
+
+function applyReceipt(x: HistoryItem, r: ReceiptRow): void {
+  const fee = Number(r.fee) / SUN
+  const bandwidth = Number(r.net_fee) / SUN
+  const energy = Number(r.energy_fee) / SUN
+  x.feeTrx = fee
+  x.fees = { ...ZERO_FEES, bandwidth, energy, other: Math.max(0, Math.round((fee - bandwidth - energy) * 1e6) / 1e6) }
+  x.energy = Number(r.energy)
+  x.bandwidth = Number(r.bandwidth)
+  x.receipt = true
+}
+
+/**
+ * Read the receipts of incoming token transfers (newest first, budgeted) so the fees their senders burned are known.
+ * Stored per network; applied to the in-memory account as they arrive.
+ */
+async function enrichIncoming(network: string, address: string, job: { stop: boolean }): Promise<void> {
+  const acc = await account(network, address)
+  const todo: string[] = []
+  const seen = new Set<string>()
+  for (const x of [...acc.tokens.values()].sort((a, b) => b.time - a.time)) {
+    if (!isIncoming(x) || x.receipt || seen.has(x.txid)) continue
+    seen.add(x.txid)
+    todo.push(x.txid)
+    if (todo.length >= RECEIPT_BUDGET) break
+  }
+  const ins = open().prepare(
+    'INSERT OR REPLACE INTO receipts (network, txid, fee, net_fee, energy_fee, energy, bandwidth) VALUES (?, ?, ?, ?, ?, ?, ?)'
+  )
+  let done = 0
+  for (const txid of todo) {
+    if (job.stop || getNetwork() !== network) break
+    const info: any = await tw().trx.getTransactionInfo(txid)
+    if (!info?.id) continue // not found on this node: try again next run
+    const r: ReceiptRow = {
+      fee: Number(info.fee ?? 0),
+      net_fee: Number(info.receipt?.net_fee ?? 0),
+      energy_fee: Number(info.receipt?.energy_fee ?? 0),
+      energy: Number(info.receipt?.energy_usage_total ?? 0),
+      bandwidth: Number(info.receipt?.net_usage ?? 0)
+    }
+    ins.run(network, txid, r.fee, r.net_fee, r.energy_fee, r.energy, r.bandwidth)
+    for (const x of acc.tokens.values()) if (x.txid === txid && isIncoming(x)) applyReceipt(x, r)
+    acc.merged = undefined
+    acc.anomalies = undefined
+    done++
+    if (done % 10 === 0) progress(address, network, 'receipts', done, 'older')
+  }
+  if (done) progress(address, network, 'receipts', done, 'older')
+}
+
+/** Anomalies over the whole cached history (cached per account until rows change or params differ). */
+function accountAnomalies(network: string, acc: Account, params: AnomalyParams): Anomaly[] {
+  const key = JSON.stringify(params)
+  if (acc.anomalies && acc.anomalyKey === key) return acc.anomalies
+  acc.merged ??= mergeFeeds([...acc.all.values()], [...acc.tokens.values()])
+  let own: string[] = []
+  try {
+    own = listKeys().map((k) => k.address)
+  } catch {
+    // keys file unreadable: no own addresses
+  }
+  const listed = tokensFor(network as NetworkId).map((t) => ({ contract: t.address, symbol: t.symbol }))
+  acc.anomalies = detectAnomalies(acc.merged, { own, listed }, params)
+  acc.anomalyKey = key
+  return acc.anomalies
+}
+
+/** Anomalies in the last `days` days, newest first. */
+export async function historyAnomalies(address: string, days: number, params?: Partial<AnomalyParams>): Promise<Anomaly[]> {
+  const network = getNetwork()
+  const acc = await account(network, address)
+  const from = Date.now() - days * 86_400_000
+  return accountAnomalies(network, acc, { ...DEFAULT_ANOMALY_PARAMS, ...params }).filter((a) => a.time >= from)
 }
 
 function keyLabels(): Map<string, string> {
@@ -315,8 +424,19 @@ export async function historyQuery(address: string, q: HistoryQuery): Promise<Hi
     series.push({ contract, points: cut.points, count, cutFrom: cut.cutFrom })
   }
 
+  const rows = filtered.slice(page * pageSize, (page + 1) * pageSize)
+  const anomalies = accountAnomalies(network, acc, { ...DEFAULT_ANOMALY_PARAMS, ...q.anomaly })
+  const onPage = new Set(rows.map((r) => r.txid))
+  const flags: HistoryQueryResult['flags'] = {}
+  for (const a of anomalies) {
+    if (onPage.has(a.txid)) (flags[a.txid] ??= []).push({ rule: a.rule, severity: a.severity, message: a.message })
+  }
+  const fromMs = Date.now() - q.days * 86_400_000
+
   return {
-    rows: filtered.slice(page * pageSize, (page + 1) * pageSize),
+    rows,
+    flags,
+    anomalyCounts: severityCounts(anomalies.filter((a) => a.time >= fromMs)),
     page,
     pageSize,
     total: filtered.length,
@@ -381,4 +501,11 @@ export async function balanceHistoryCached(address: string, days: number): Promi
     .prepare('SELECT day, trx FROM balance_days WHERE network=? AND address=? AND day >= ? ORDER BY day')
     .all(network, address, from) as any[]).map((r) => ({ day: String(r.day), trx: Number(r.trx) }))
   return { points, source: fresh?.source ?? sync?.source ?? 'cache' }
+}
+
+/** Totals of the last `days` days over the whole cached history (no filters); used by the advisor. */
+export async function windowTotals(address: string, days: number): Promise<ReturnType<typeof totals>> {
+  const acc = await account(getNetwork(), address)
+  acc.merged ??= mergeFeeds([...acc.all.values()], [...acc.tokens.values()])
+  return totals(inRange(acc.merged, days))
 }

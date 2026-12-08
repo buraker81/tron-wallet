@@ -1,3 +1,5 @@
+import { ANOMALY_RULES, SEVERITY_ORDER, type AnomalyRule, type Severity } from '../../../shared/anomaly'
+import { loadAnomalyParams } from '../anomalyParams'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   Balances,
@@ -53,7 +55,7 @@ function useHistory(
     const key = `${network}:${address}`
     const q = queryRef.current
     try {
-      const r = await window.api.historyQuery(address, { ...q, pageSize: PAGE_SIZE })
+      const r = await window.api.historyQuery(address, { ...q, pageSize: PAGE_SIZE, anomaly: loadAnomalyParams() })
       if (current.current === key) setRes(r)
     } catch (e: any) {
       if (current.current === key) setError(e.message)
@@ -482,6 +484,7 @@ export function History({ from, keys, network, balances }: {
                   <td className="nowrap muted">{when(x.time)}</td>
                   <td>
                     <span title={x.type}>{x.kind === 'trc20' ? x.type : typeLabel(x.kind)}</span>
+                    {res.flags?.[x.txid] && <Flags list={res.flags[x.txid]} />}
                     {x.unit && x.kind === 'token' && !x.isUsdt && x.tokenContract && (
                       <span className="warn small" title={x.tokenContract}>
                         {' '}
@@ -508,10 +511,14 @@ export function History({ from, keys, network, balances }: {
                     title={
                       x.paidByMe
                         ? feeLines(x.fees).map(([l, v]) => `${l} ${fmt(v, 6)} trx`).join(' · ') || 'no TRX burned'
-                        : 'paid by the sender'
+                        : x.feeTrx
+                          ? `paid by the sender: ${feeLines(x.fees).map(([l, v]) => `${l} ${fmt(v, 6)} trx`).join(' · ')}`
+                          : x.kind === 'trc20' && !x.receipt
+                            ? 'paid by the sender (receipt not loaded yet)'
+                            : 'paid by the sender'
                     }
                   >
-                    {x.paidByMe ? (x.feeTrx ? `${fmt(x.feeTrx, 4)} trx` : '0') : '—'} · {fmt(x.energy, 0)} · {fmt(x.bandwidth, 0)}
+                    {x.paidByMe ? (x.feeTrx ? `${fmt(x.feeTrx, 4)} trx` : '0') : x.feeTrx ? <span className="sender-fee">{fmt(x.feeTrx, 4)} trx</span> : '—'} · {fmt(x.energy, 0)} · {fmt(x.bandwidth, 0)}
                   </td>
                   <td className={x.result === 'SUCCESS' ? 'ok' : 'error'}>{x.result.toLowerCase()}</td>
                   <td>
@@ -546,6 +553,21 @@ export function History({ from, keys, network, balances }: {
         </div>
       )}
     </div>
+  )
+}
+
+const SEV_MARK: Record<Severity, string> = { high: '!!', medium: '!', low: '·' }
+
+/** Anomaly marker on a history row; the tooltip lists the rules that matched. */
+export function Flags({ list }: { list: { rule: AnomalyRule; severity: Severity; message: string }[] }) {
+  const worst = [...list].sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity])[0]
+  const label = (r: AnomalyRule) => ANOMALY_RULES.find((x) => x.rule === r)?.label ?? r
+  return (
+    <span className={`flag ${worst.severity}`} title={list.map((a) => `${label(a.rule)}: ${a.message}`).join('\n')}>
+      {' '}
+      {SEV_MARK[worst.severity]} {label(worst.rule)}
+      {list.length > 1 ? ` +${list.length - 1}` : ''}
+    </span>
   )
 }
 
@@ -611,6 +633,27 @@ function FeesPanel({ t }: { t: Totals }) {
         <span className="muted small">{fmt(t.fee - shortage, 4)} trx</span>
       </div>
       {fixed.filter((k) => k !== 'other' || t.fees.other > 0).map((k) => row(k, true))}
+      {t.incoming && (t.incoming.txs > 0 || t.incoming.unknown > 0) && (
+        <>
+          <div className="fee-group" title="TRX the senders of incoming txs burned (not your cost)">
+            <span className="fee-group-title">burned by senders of incoming txs</span>
+            <span className="muted small">
+              {fmt(t.incoming.fee, 4)} trx · {fmt(t.incoming.txs, 0)} txs
+              {t.incoming.unknown > 0 && ` · ${fmt(t.incoming.unknown, 0)} token transfers without receipt yet`}
+            </span>
+          </div>
+          {feeLines(t.incoming.fees).map(([l, v]) => (
+            <div key={l} className="fee-row indent">
+              <span className="fee-label">{l}</span>
+              <span className="fee-value">{fmt(v, 4)} trx</span>
+              <span className="fee-count muted">
+                {l === 'account creation' && t.incoming.activations > 0 ? 'this account was activated by its sender' : ''}
+              </span>
+              <span />
+            </div>
+          ))}
+        </>
+      )}
     </div>
   )
 }

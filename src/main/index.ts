@@ -9,6 +9,7 @@ import * as multisig from './multisig'
 import { estimateTx } from './estimate'
 import * as hist from './history'
 import * as historyCache from './historyCache'
+import * as insights from './insights'
 import * as live from './live'
 import * as tokens from './tokens'
 import { contractRead } from './contract'
@@ -132,6 +133,8 @@ app.whenReady().then(() => {
   handle('claimRewards', tron.claimRewards)
   handle('liveSet', live.setLive)
   handle('historyQuery', historyCache.historyQuery)
+  handle('historyAnomalies', historyCache.historyAnomalies)
+  handle('advice', insights.advice)
   handle('historySync', historyCache.syncHistory)
   handle('historyStop', historyCache.stopHistorySync)
   handle('historyClear', historyCache.clearHistory)
