@@ -13,13 +13,13 @@ merge. Agents working in parallel do **not** edit this file (they report back; t
 | G5 HD derive a specific index (vault.deriveAt, gaps shown per seed) | e2e2621 |
 | G4 vitest: 57 tests (units, operations, signers, historyData, feeModel, ratelimit, hd); fee math in feeModel.ts | 2eae520, 54570b0 |
 | G8 token extras: balance series per token (TRC20 + TRC10), history token filter, per-token flows | a030a1f, 052ceb0 |
+| G7 node network check: genesis block per network on test / save / active node, mismatch notice | e9c0680 |
 
 ## In progress (background agents, steerable via SendMessage)
 
 | Goal | Agent | Status |
 |---|---|---|
 | G6 custom contract call / raw tx builder | contract-call | running |
-| G7 node sanity check (genesis block per network) | node-check | running |
 
 ## Needs the user
 
