@@ -33,17 +33,22 @@ plain CSS (`src/renderer/src/styles.css`, CSS variables, light/dark themes). No 
     permission update fees from `getChainParameters`); the pure cost math lives in `feeModel.ts`
   - `history.ts`, `historyCache.ts` TronGrid v1 history, SQLite cache (`cache.sqlite`, `node:sqlite`), paged queries
   - `live.ts` live mode: polls latest block, scans blocks for watched addresses
+  - `insights.ts` advisor inputs (balances, rewards, delegations, 30-day totals, resource prices) → `shared/advisor.ts`
+  - `contacts.ts` `contacts.json` address book; `safety.ts` `checkRecipient` (on-chain facts + past recipients)
   - `contract.ts` contract tab: `callArgs` (TronWeb args, shared by the `contractCall` builder and estimate),
     `contractRead` (constant call + decode), `callRevertReason` (raw constant call, TronWeb drops the revert data)
 - `src/preload/index.ts` exposes `window.api` (channel list must include every new IPC handler)
 - `src/shared/` types + pure logic used by both sides: `types.ts`, `operations.ts` (permission ops bitmask),
   `signers.ts` (`pickSigners`), `txtypes.ts`, `historyData.ts`, `units.ts` (token amounts as bigint, `trc10Id`),
-  `abi.ts` (contract call signature / param parsing, `prepareCall`, `revertReason`)
+  `abi.ts` (contract call signature / param parsing, `prepareCall`, `revertReason`), `anomaly.ts` (anomaly rules +
+  `isLookalike`), `advisor.ts` (optimization suggestions), `migration.ts` (sweep / rotate plans), `sendSafety.ts`
+  (recipient checks), `palette.ts` (command palette matching)
 - `src/renderer/src/` React UI. `App.tsx` (layout, log, runTx, receipts, live), `ui.tsx` (`TxContext`,
   `TxOptionsInput` = note + signing options under every form), `components/*` one per tab, `mockApi.ts`
 - `scripts/rescue/` standalone script (not part of the app) for moving permissions of a key leaked to a sweeper bot
 
-Local, git-ignored files next to `keys.json`: `nodes.json`, `tokens.json`, `vault.json`, `cache.sqlite*`. Env overrides:
+Local, git-ignored files next to `keys.json`: `nodes.json`, `tokens.json`, `contacts.json`, `vault.json`, `cache.sqlite*`.
+`docs/decisions/` holds the ADRs (decide first, then build); `docs/log/` is git-ignored (conversation notes, never commit). Env overrides:
 `KEYS_FILE`, `NODES_FILE`, `TOKENS_FILE`, `VAULT_FILE`, `TRONGRID_API_KEY`, `SHASTA_USDT`, `NILE_USDT`.
 
 ## Conventions
@@ -78,6 +83,12 @@ Local, git-ignored files next to `keys.json`: `nodes.json`, `tokens.json`, `vaul
 devDependencies because Vite bundles it. A new main-process npm import must go to `dependencies` or the packaged app
 can't find it. Packaged, `keysPath()` is `userData/keys.json` and nodes/vault/cache follow it; menu
 File → Open data folder opens it. Not signed / notarized.
+
+## Parallel work
+
+Big work: write the decisions first (`docs/decisions/NNNN-*.md`), then run independent workstreams as Sonnet agents in
+git worktrees (branch per workstream). Agents never push to `main` nor edit CLAUDE.md / STATE.md; the coordinating
+session merges, rebuilds, tests and updates these files. Hot shared files take append-only edits.
 
 ## Gotchas learned the hard way
 
@@ -117,7 +128,9 @@ generation + fund/activate, delegation (lock, reclaim), multisig + notes + sign-
 rate-limit queue, rescue script, packaging (dmg / nsis / AppImage), generic tokens (TRC20 / TRC10 list, balances,
 send-token, live / history labels, per-token balance chart + history token filter), HD derive at a specific index
 (`vault.deriveAt`, missing indexes shown per seed, helpers in `src/shared/hd.ts`), vitest unit tests, node network
-check (genesis block per network), contract tab (custom contract read / send).
+check (genesis block per network), contract tab (custom contract read / send), insights tab (anomaly detection with
+tunable thresholds, fees burned by senders of incoming txs via background receipts, optimization advisor), migrate tab
+(sweep to a new address / rotate keys), contacts + recipient safety guards + receive QR + command palette (Cmd/Ctrl+K).
 
 ## Goals / open items
 
