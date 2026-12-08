@@ -15,8 +15,9 @@ import { SignTx, type PendingEntry } from './components/SignTx'
 import { History } from './components/History'
 import { Contract } from './components/Contract'
 import { Insights } from './components/Insights'
+import { Migrate } from './components/Migrate'
 
-const TABS = ['send-trx', 'send-token', 'stake', 'delegate', 'vote', 'permissions', 'contract', 'sign-tx', 'history', 'insights'] as const
+const TABS = ['send-trx', 'send-token', 'stake', 'delegate', 'vote', 'permissions', 'contract', 'sign-tx', 'history', 'insights', 'migrate'] as const
 type Tab = (typeof TABS)[number]
 
 interface LogEntry {
@@ -512,6 +513,7 @@ export default function App() {
                   <Insights from={selected} keys={keys} network={network} onTab={(t) => setTab(t as Tab)} />
                 )}
                 {tab === 'permissions' && <Permissions from={selected} network={network} {...common} />}
+                {tab === 'migrate' && <Migrate from={selected} tokens={tokens} network={network} {...common} />}
               </section>
             </>
           ) : (
