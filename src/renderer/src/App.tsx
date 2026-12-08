@@ -14,8 +14,9 @@ import { AccountActions } from './components/AccountActions'
 import { SignTx, type PendingEntry } from './components/SignTx'
 import { History } from './components/History'
 import { Contract } from './components/Contract'
+import { Migrate } from './components/Migrate'
 
-const TABS = ['send-trx', 'send-token', 'stake', 'delegate', 'vote', 'permissions', 'contract', 'sign-tx', 'history'] as const
+const TABS = ['send-trx', 'send-token', 'stake', 'delegate', 'vote', 'permissions', 'contract', 'sign-tx', 'history', 'migrate'] as const
 type Tab = (typeof TABS)[number]
 
 interface LogEntry {
@@ -508,6 +509,7 @@ export default function App() {
                 )}
                 {tab === 'history' && <History from={selected} keys={keys} network={network} balances={bal} />}
                 {tab === 'permissions' && <Permissions from={selected} network={network} {...common} />}
+                {tab === 'migrate' && <Migrate from={selected} tokens={tokens} network={network} {...common} />}
               </section>
             </>
           ) : (
