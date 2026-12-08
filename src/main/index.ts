@@ -11,6 +11,7 @@ import * as hist from './history'
 import * as historyCache from './historyCache'
 import * as live from './live'
 import * as tokens from './tokens'
+import { contractRead } from './contract'
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -143,6 +144,8 @@ app.whenReady().then(() => {
   handle('undelegate', tron.undelegate)
   handle('updatePermissions', tron.updatePermissions)
   handle('explorerUrl', tron.explorerUrl)
+  handle('contractRead', contractRead)
+  handle('contractCall', tron.contractCall)
 
   setMenu()
   createWindow()

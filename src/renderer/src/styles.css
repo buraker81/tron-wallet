@@ -382,3 +382,9 @@ input.search { width: 280px; }
 /* ---------- history pager ---------- */
 .pager { display: flex; align-items: center; gap: 10px; justify-content: flex-end; }
 .pager .muted { font-variant-numeric: tabular-nums; }
+
+/* contract tab */
+.params { display: flex; flex-direction: column; gap: 6px; }
+.param-row { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.param-row > .warn { grid-column: 2 / -1; }
+.estimate .mono-wrap { word-break: break-all; }

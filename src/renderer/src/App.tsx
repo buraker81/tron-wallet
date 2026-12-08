@@ -13,8 +13,9 @@ import { CreateVaultModal, UnlockModal, VaultBar, VaultModal } from './component
 import { AccountActions } from './components/AccountActions'
 import { SignTx, type PendingEntry } from './components/SignTx'
 import { History } from './components/History'
+import { Contract } from './components/Contract'
 
-const TABS = ['send-trx', 'send-token', 'stake', 'delegate', 'vote', 'permissions', 'sign-tx', 'history'] as const
+const TABS = ['send-trx', 'send-token', 'stake', 'delegate', 'vote', 'permissions', 'contract', 'sign-tx', 'history'] as const
 type Tab = (typeof TABS)[number]
 
 interface LogEntry {
@@ -489,6 +490,7 @@ export default function App() {
                   <Delegate from={selected} balances={bal} network={network} {...common} />
                 )}
                 {tab === 'vote' && <Vote from={selected} balances={bal} network={network} {...common} />}
+                {tab === 'contract' && <Contract from={selected} tokens={tokens} {...common} />}
                 {tab === 'sign-tx' && (
                   <SignTx
                     keys={keys}

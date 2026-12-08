@@ -342,7 +342,7 @@ export function installMockApi() {
       if (opts?.note) fees.push({ label: 'note (memo)', trx: 1 })
       if ((opts?.signers?.length ?? 0) > 1) fees.push({ label: 'multi-signature', trx: 1 })
       if (action === 'updatePermissions') fees.push({ label: 'permission update', trx: 100 })
-      const trc20 = action === 'sendToken' && tokenState.tokens.find((t) => t.id === args[0])?.type === 'trc20'
+      const trc20 = (action === 'sendToken' && tokenState.tokens.find((t) => t.id === args[0])?.type === 'trc20') || action === 'contractCall'
       const energy = trc20 ? { required: 64895, available: 50800, burnTrx: 1.4095 } : { required: 0, available: 50800, burnTrx: 0 }
       const total = energy.burnTrx + fees.reduce((x, f) => x + f.trx, 0)
       return wait({ bytes: trc20 ? 345 : 267, bandwidth: { source: 'staked', available: { staked: 390, free: 600 }, burnTrx: 0 }, energy, fees, totalTrx: total, warnings: [] }, 250)
@@ -413,6 +413,23 @@ export function installMockApi() {
       return wait((tokenState = { ...tokenState, tokens: [...tokenState.tokens, { ...found, id, network: net }] }), 600)
     },
     removeToken: (id: string) => wait((tokenState = { ...tokenState, tokens: tokenState.tokens.filter((t) => t.id !== id) })),
+    contractRead: (call: any, _caller: string, outputs?: string) => {
+      const sig = String(call.signature).replace(/\s+/g, '')
+      if (sig.startsWith('transfer(') && /^9{6,}/.test(call.values?.[1] ?? '')) {
+        return wait({ ok: false, energyUsed: 821, raw: '08c379a0', error: 'SafeMath: subtraction overflow' }, 300)
+      }
+      const known: Record<string, [string, string]> = {
+        'balanceOf(address)': ['0000000000000000000000000000000000000000000000000000000001ba8140', '29000000'],
+        'decimals()': ['0000000000000000000000000000000000000000000000000000000000000006', '6'],
+        'totalSupply()': ['00000000000000000000000000000000000000000000000000038d7ea4c68000', '1000000000000000'],
+        'name()': ['0000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000b546574686572546f6b656e000000000000000000000000000000000000000000', 'TetherToken'],
+        'symbol()': ['000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000045553445400000000000000000000000000000000000000000000000000000000', 'USDT']
+      }
+      const [raw, value] = known[sig] ?? ['0000000000000000000000000000000000000000000000000000000000000001', '1']
+      const types = (outputs ?? '').split(',').map((x) => x.trim()).filter(Boolean)
+      return wait({ ok: true, energyUsed: 541, raw, decoded: types.length ? [{ type: types[0], value }] : undefined }, 300)
+    },
+    contractCall: tx,
     sendTrx: tx, sendToken: tx, stake: tx, unstake: tx, withdrawUnfrozen: tx, vote: tx, updatePermissions: tx,
     explorerUrl: (id: string) => wait(`https://shasta.tronscan.org/#/transaction/${id}`)
   }

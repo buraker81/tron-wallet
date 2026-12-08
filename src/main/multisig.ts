@@ -170,6 +170,19 @@ function parseTx(json: string): any {
 const AMOUNT_FIELDS = new Set(['amount', 'balance', 'frozen_balance', 'unfreeze_balance', 'call_value'])
 const isHexAddr = (v: unknown) => typeof v === 'string' && /^41[0-9a-fA-F]{40}$/.test(v)
 
+/** 4-byte selectors of common token functions (keccak256 of the signature) */
+const KNOWN_SELECTORS: Record<string, string> = {
+  a9059cbb: 'transfer(address,uint256)',
+  '095ea7b3': 'approve(address,uint256)',
+  '23b872dd': 'transferFrom(address,address,uint256)',
+  '70a08231': 'balanceOf(address)',
+  dd62ed3e: 'allowance(address,address)',
+  '40c10f19': 'mint(address,uint256)',
+  '42966c68': 'burn(uint256)',
+  d0e30db0: 'deposit()',
+  '2e1a7d4d': 'withdraw(uint256)'
+}
+
 function describe(value: any, network: NetworkId): [string, string][] {
   const out: [string, string][] = []
   const token = findTrc20(network, value?.contract_address)
@@ -192,6 +205,12 @@ function describe(value: any, network: NetworkId): [string, string][] {
         'token amount',
         token ? `${fromRawUnits(raw, token.decimals)} ${token.symbol}` : `${raw.toString()} (raw units, token not listed)`
       ])
+    } else if (k === 'data' && typeof v === 'string' && /^[0-9a-fA-F]{8}/.test(v) && value?.contract_address) {
+      // any other contract call: selector (named when well known) + raw 32-byte argument words
+      const sel = v.slice(0, 8).toLowerCase()
+      out.push(['call', KNOWN_SELECTORS[sel] ? `${KNOWN_SELECTORS[sel]} (0x${sel})` : `selector 0x${sel}`])
+      const words = v.slice(8).match(/.{1,64}/g) ?? []
+      if (words.length) out.push(['call args', words.map((w, i) => `${i}: ${w}`).join(' ').slice(0, 2000)])
     } else if (k === 'votes' && Array.isArray(v)) {
       out.push(['votes', v.map((x: any) => `${toBase58(x.vote_address)}: ${x.vote_count}`).join(', ')])
     } else if (typeof v === 'object') out.push([k, JSON.stringify(v).slice(0, 300)])

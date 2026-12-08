@@ -217,6 +217,23 @@ comes from `networks.ts`). Listed tokens show up in:
   show the symbol and decimals. Each listed token gets a balance series and a history filter; the USDT chart and
   totals count only the official USDT contract.
 
+## Contract calls
+
+The **contract** tab calls any smart contract function, for experiments:
+- **contract** address (or pick a listed TRC20 token), **function signature** like `transfer(address,uint256)`
+  (spaces and `uint` / `int` aliases are normalized), and one value row per parameter type. Supported types:
+  `address`, `bool`, `string`, `bytes`, `bytes1`..`bytes32`, `uint8`..`uint256`, `int8`..`int256`, and one array
+  level (`address[]`, `uint256[3]`, ...: comma-separated or a JSON array; `string[]` needs JSON). Integers can be
+  decimal or `0x` hex and are kept as strings (range-checked, no float). *examples* fills common token calls.
+- **read**: constant call (`triggerconstantcontract`) as the selected address, nothing is signed. Shows energy used,
+  the result decoded with the optional **output types** (e.g. `uint256,string`; addresses as base58), else raw hex.
+  A revert shows the `Error(string)` reason.
+- **send**: a `TriggerSmartContract` through the normal signing pipeline (note, permission id, signers, multisig
+  pending flow), with **call value** (TRX sent to a payable function) and **fee limit** (TRX, default 100). The fee
+  estimate runs `estimateEnergy` on the exact call; a call that would revert is shown as a warning with its reason.
+- sign-tx / live describe other contract calls by selector (common token functions are named) plus the raw
+  32-byte argument words.
+
 ## Permissions: operations bitmask
 
 Active permissions have an `operations` field: a 32-byte hex mask of allowed contract types. In the Permissions tab you
@@ -256,6 +273,8 @@ and the checkboxes update. Bit `N % 8` of byte `N / 8` enables contract type id 
 - `src/main/vault.ts`: encrypted vault, HD derivation, key import/export
 - `src/main/nodes.ts`: node list, selection, API keys, connection test
 - `src/main/tokens.ts`: token list (built-in USDT + `tokens.json`), on-chain metadata, lookups by contract / id
+- `src/main/contract.ts`: contract tab reads (constant call, output decoding, revert reasons)
+- `src/shared/abi.ts`: signature / parameter parsing and validation for contract calls
 - `src/shared/units.ts`: token amount ↔ raw units (bigint, no float rounding), TRC10 id decoding
 - `src/shared/operations.ts`: operations bitmask encode/decode + contract type list
 - `src/renderer/src/`: React UI

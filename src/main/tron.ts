@@ -4,6 +4,8 @@ import { SUN, getNetwork, setNetwork, toBase58, tw } from './client'
 import { execute } from './multisig'
 import { getToken, tokensFor } from './tokens'
 import { fromRawUnits, toRawUnits } from '../shared/units'
+import { callArgs } from './contract'
+import type { ContractCallInput } from '../shared/abi'
 import type {
   AccountPermissions,
   Balances,
@@ -206,7 +208,19 @@ export const BUILDERS: Record<TxAction, (t: TronWeb, from: string, args: any[], 
   vote: (t, from, [votes], o) => t.transactionBuilder.vote(votes, from, permIdOpt(o)),
   claimRewards: (t, from, _a, o) => t.transactionBuilder.withdrawBlockRewards(from, permIdOpt(o)),
   updatePermissions: (t, from, [owner, actives], o) =>
-    t.transactionBuilder.updateAccountPermissions(from, owner as any, null, actives as any, permIdOpt(o))
+    t.transactionBuilder.updateAccountPermissions(from, owner as any, null, actives as any, permIdOpt(o)),
+  contractCall: async (t, from, [call], o) => {
+    const { prepared: p, args } = callArgs(call, from)
+    const { transaction, result } = await t.transactionBuilder.triggerSmartContract(
+      args[0],
+      args[1],
+      { callValue: p.callValueSun, feeLimit: p.feeLimitSun, ...permIdOpt(o) },
+      p.params as any[],
+      from
+    )
+    if (!transaction || result?.result === false) throw new Error(result?.message ?? 'contract call could not be built')
+    return transaction
+  }
 }
 
 /** fee limit (max TRX burned for energy) of token transfers */
@@ -262,6 +276,8 @@ export const undelegate = (id: number, receiver: string, amount: number, resourc
   runAction('undelegate', id, [receiver, amount, resource], opts)
 export const vote = (id: number, votes: Record<string, number>, opts?: TxOptions) => runAction('vote', id, [votes], opts)
 export const claimRewards = (id: number, opts?: TxOptions) => runAction('claimRewards', id, [], opts)
+export const contractCall = (id: number, call: ContractCallInput, opts?: TxOptions) =>
+  runAction('contractCall', id, [call], opts)
 export const updatePermissions = (id: number, owner: Permission, actives: Permission[], opts?: TxOptions) =>
   runAction('updatePermissions', id, [owner, actives], opts)
 

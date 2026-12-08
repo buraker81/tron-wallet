@@ -1,5 +1,8 @@
 import type { FeeSplit } from './txtypes'
 import type { FeeBucket, Filters, Totals } from './historyData'
+import type { ContractCallInput } from './abi'
+
+export type { ContractCallInput }
 
 export type NetworkId = 'shasta' | 'nile' | 'mainnet'
 export type Resource = 'ENERGY' | 'BANDWIDTH'
@@ -149,6 +152,20 @@ export type TxAction =
   | 'vote'
   | 'claimRewards'
   | 'updatePermissions'
+  | 'contractCall'
+
+/** result of a constant (read-only) contract call */
+export interface ContractReadResult {
+  ok: boolean
+  energyUsed: number
+  /** constant_result hex (no 0x) */
+  raw: string
+  /** decoded with the given output types */
+  decoded?: { type: string; value: string }[]
+  decodeError?: string
+  /** revert reason when !ok */
+  error?: string
+}
 
 export interface RewardInfo {
   /** TRX */
@@ -483,4 +500,8 @@ export interface Api {
     actives: Permission[],
     opts?: TxOptions
   ): Promise<TxResult>
+  /** constant call (no signing); `outputs` = return types to decode, e.g. "uint256,string" */
+  contractRead(call: ContractCallInput, caller: string, outputs?: string): Promise<ContractReadResult>
+  /** signed TriggerSmartContract through the signing pipeline */
+  contractCall(id: number, call: ContractCallInput, opts?: TxOptions): Promise<TxResult>
 }

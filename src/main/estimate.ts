@@ -14,6 +14,8 @@ import { SUN, tw } from './client'
 import { prepare, signersFor } from './multisig'
 import { BUILDERS, TOKEN_FEE_LIMIT_TRX, trc20TransferParams } from './tron'
 import { getToken } from './tokens'
+import { callArgs, callRevertReason } from './contract'
+import { revertReason } from '../shared/abi'
 import type { FeeEstimate, TxAction, TxOptions } from '../shared/types'
 import { bandwidthCost, energyBurnTrx, txBytes } from './feeModel'
 
@@ -60,21 +62,30 @@ export async function estimateTx(action: TxAction, id: number, args: any[], opts
     fees.push({ label: 'activate new account', trx: p('getCreateNewAccountFeeInSystemContract', 1_000_000) / SUN })
   }
 
-  // energy: only smart contract calls
+  // energy: only smart contract calls (token transfer, or a custom call from the contract tab)
   let required = 0
+  let call: readonly [string, string, object, any[], string] | undefined
+  let feeLimitTrx = TOKEN_FEE_LIMIT_TRX
+  let what = 'the transfer'
+  let why = 'amount above the token balance, or the token blocks it'
   if (trc20) {
-    const call = [trc20.address, 'transfer(address,uint256)', {}, trc20TransferParams(trc20, args[1], args[2]), owner] as const
+    call = [trc20.address, 'transfer(address,uint256)', {}, trc20TransferParams(trc20, args[1], args[2]), owner]
+  } else if (action === 'contractCall') {
+    const c = callArgs(args[0], owner)
+    call = c.args as any
+    feeLimitTrx = c.prepared.feeLimitSun / SUN
+    what = 'the call'
+    why = 'require() failed, wrong parameters, or call value sent to a non-payable function'
+  }
+  if (call) {
     const reverts = (m: string) =>
-      warnings.push(
-        `the transfer reverts (${m || 'revert'}): amount above the token balance, or the token blocks it. ` +
-          'The tx would fail and still burn energy'
-      )
+      warnings.push(`${what} reverts (${m || 'revert'}): ${why}. The tx would fail and still burn energy`)
     try {
       const e: any = await t.transactionBuilder.estimateEnergy(...(call as any as [string, string, object, any[], string]))
       required = Number(e?.energy_required ?? 0)
     } catch (err: any) {
       const msg = String(err?.message ?? err)
-      if (/revert/i.test(msg)) reverts(msg)
+      if (/revert/i.test(msg)) reverts((await callRevertReason(t, call)) || msg)
       else {
         // nodes without /wallet/estimateenergy: fall back to a constant call
         const c: any = await t.transactionBuilder
@@ -82,15 +93,15 @@ export async function estimateTx(action: TxAction, id: number, args: any[], opts
           .catch((e2: any) => ({ result: { result: false, message: Buffer.from(String(e2?.message ?? e2)).toString('hex') } }))
         required = Number(c?.energy_used ?? 0) + Number(c?.energy_penalty ?? 0)
         if (c?.result?.result === false || c?.result?.message) {
-          reverts(Buffer.from(c.result.message ?? '', 'hex').toString('utf8'))
+          reverts(revertReason(c?.constant_result?.[0], c.result.message))
         } else warnings.push('energy from a constant call (node has no estimateenergy), may be low')
       }
     }
   }
   const availEnergy = Math.max(0, (res?.EnergyLimit ?? 0) - (res?.EnergyUsed ?? 0))
   const energyBurn = energyBurnTrx(required, availEnergy, p('getEnergyFee', 100))
-  if (trc20 && energyBurn > TOKEN_FEE_LIMIT_TRX) {
-    warnings.push(`energy cost ${energyBurn.toFixed(2)} trx is above the ${TOKEN_FEE_LIMIT_TRX} trx fee limit, the tx would fail`)
+  if (call && energyBurn > feeLimitTrx) {
+    warnings.push(`energy cost ${energyBurn.toFixed(2)} trx is above the ${feeLimitTrx} trx fee limit, the tx would fail`)
   }
 
   if (tx.raw_data.data) fees.push({ label: 'note (memo)', trx: p('getMemoFee') / SUN })

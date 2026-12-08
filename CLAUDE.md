@@ -33,9 +33,12 @@ plain CSS (`src/renderer/src/styles.css`, CSS variables, light/dark themes). No 
     permission update fees from `getChainParameters`); the pure cost math lives in `feeModel.ts`
   - `history.ts`, `historyCache.ts` TronGrid v1 history, SQLite cache (`cache.sqlite`, `node:sqlite`), paged queries
   - `live.ts` live mode: polls latest block, scans blocks for watched addresses
+  - `contract.ts` contract tab: `callArgs` (TronWeb args, shared by the `contractCall` builder and estimate),
+    `contractRead` (constant call + decode), `callRevertReason` (raw constant call, TronWeb drops the revert data)
 - `src/preload/index.ts` exposes `window.api` (channel list must include every new IPC handler)
 - `src/shared/` types + pure logic used by both sides: `types.ts`, `operations.ts` (permission ops bitmask),
-  `signers.ts` (`pickSigners`), `txtypes.ts`, `historyData.ts`, `units.ts` (token amounts as bigint, `trc10Id`)
+  `signers.ts` (`pickSigners`), `txtypes.ts`, `historyData.ts`, `units.ts` (token amounts as bigint, `trc10Id`),
+  `abi.ts` (contract call signature / param parsing, `prepareCall`, `revertReason`)
 - `src/renderer/src/` React UI. `App.tsx` (layout, log, runTx, receipts, live), `ui.tsx` (`TxContext`,
   `TxOptionsInput` = note + signing options under every form), `components/*` one per tab, `mockApi.ts`
 - `scripts/rescue/` standalone script (not part of the app) for moving permissions of a key leaked to a sweeper bot
@@ -91,6 +94,8 @@ File → Open data folder opens it. Not signed / notarized.
   "not activated" error). Genesis accounts have no `owner_permission` field at all (defaults apply).
 - `getCanDelegatedMaxSize` returns `{}` when 0; frozenV2 entries without `type` are BANDWIDTH.
 - TRC10 `asset_name` in txs is the token id hex encoded (`31303030363535` = `1000655`): use `trc10Id()`.
+- `triggerConstantContract` throws on revert and drops `constant_result`: `contract.ts` re-posts the encoded data to
+  `wallet/triggerconstantcontract` to read the `Error(string)` reason.
 - Token amounts: pass decimal strings and convert with `toRawUnits` (tokens with 18 decimals break float math).
   `estimateEnergy` throws `REVERT opcode executed` when the amount is above the balance (shown as a warning).
 - Shasta test tokens on the genesis account: MBB `TDxz9RnLbKvZL1JwFDKgFEfbRFydMzNTBf` (18 dec), KKUSDT
@@ -112,7 +117,7 @@ generation + fund/activate, delegation (lock, reclaim), multisig + notes + sign-
 rate-limit queue, rescue script, packaging (dmg / nsis / AppImage), generic tokens (TRC20 / TRC10 list, balances,
 send-token, live / history labels, per-token balance chart + history token filter), HD derive at a specific index
 (`vault.deriveAt`, missing indexes shown per seed, helpers in `src/shared/hd.ts`), vitest unit tests, node network
-check (genesis block per network).
+check (genesis block per network), contract tab (custom contract read / send).
 
 ## Goals / open items
 
@@ -122,6 +127,7 @@ check (genesis block per network).
 3. Uncommitted: `vault.ts` auto-lock changed 15 → 90 min (user's edit); README still says 15 minutes.
 5. Generic tokens: done, incl. per-token balance chart, history token filter (listed / other) and per-token flows;
    untested end to end with a real broadcast (user).
-6. Custom contract call / raw tx builder for experiments.
+6. ~~Custom contract call~~ done: contract tab (read with decoding / send via `contractCall` builder). Not done:
+   tuples / nested arrays, ABI fetch from chain, raw tx JSON builder; send untested with a real broadcast (user).
 7. ~~Node sanity check~~ done: genesis block compared on test / save / active node (`networks.ts` `genesis`).
 8. ~~Real tests~~ done: vitest for pure logic (`npm test`). Backend calls against Shasta are still ad-hoc tsx scripts.
