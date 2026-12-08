@@ -3,6 +3,7 @@ import type { FeeBucket, Filters, Totals } from './historyData'
 import type { ContractCallInput } from './abi'
 import type { Anomaly, AnomalyParams, AnomalyRule, Severity } from './anomaly'
 import type { ResourcePrices, Suggestion } from './advisor'
+import type { LiveAlert, LiveAlertSettings } from './liveAlerts'
 
 export interface AdviceResult {
   suggestions: Suggestion[]
@@ -325,6 +326,12 @@ export interface LiveActivity {
   amount?: number
   unit?: string
   result?: string
+  /** tx initiator (base58); differs from `address` when someone else started a tx touching it */
+  owner?: string
+  /** TRC20 contract of a token transfer, listed or not */
+  tokenContract?: string
+  /** a decoded TRC20 amount that is exactly 0 (also for unlisted tokens) */
+  zero?: boolean
 }
 
 export interface LiveStatus {
@@ -500,6 +507,13 @@ export interface Api {
   onLiveStatus(cb: (s: LiveStatus) => void): () => void
   onLiveActivity(cb: (hits: LiveActivity[]) => void): () => void
   onLiveGap(cb: (g: { network: NetworkId; from: number; to: number }) => void): () => void
+  /** W6: alert settings from the renderer (rules, quiet mode) */
+  alertsConfigure(settings: LiveAlertSettings): Promise<void>
+  onLiveAlert(cb: (alerts: LiveAlert[]) => void): () => void
+  /** a desktop notification was clicked */
+  onLiveAlertOpen(cb: (a: { address: string; txid: string }) => void): () => void
+  /** W6: USD prices of TRX / listed tokens on the current network (mainnet only) */
+  prices(): Promise<PriceResult>
   balanceHistory(address: string, days: number): Promise<BalanceHistory>
   txReceipt(txid: string): Promise<TxReceipt>
   /** anomalies over the cached history in the last `days` days, newest first */
@@ -584,4 +598,17 @@ export interface RecipientCheck {
   findings: SafetyFinding[]
   /** true when the sender's history was in the local cache (first-time / lookalike-of-past are reliable) */
   historyKnown: boolean
+}
+
+/** W6: USD prices by asset id: "_" = TRX, TRC20 contract, TRC10 id. A missing id means no price (never 0). */
+export interface PriceResult {
+  network: NetworkId
+  prices: Record<string, number>
+  /** ms epoch of the last successful fetch */
+  time?: number
+  /** testnets: tokens have no market value */
+  unsupported?: boolean
+  /** last refresh failed; `prices` is the older cache */
+  stale?: boolean
+  error?: string
 }

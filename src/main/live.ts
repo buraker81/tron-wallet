@@ -14,6 +14,7 @@ import { BrowserWindow } from 'electron'
 import { TronWeb } from 'tronweb'
 import { SUN, getNetwork, tw } from './client'
 import { findTrc10, findTrc20 } from './tokens'
+import { evaluateHits } from './alerts'
 import { fromRawUnits, trc10Id } from '../shared/units'
 import type { LiveActivity, LiveStatus, NetworkId } from '../shared/types'
 
@@ -67,7 +68,11 @@ function scanTx(tx: any, block: number, time: number, network: NetworkId): LiveA
   const data = typeof v.data === 'string' ? v.data.toLowerCase() : ''
   const contract = String(v.contract_address ?? '').toLowerCase()
   const token = type === 'TriggerSmart' ? findTrc20(network, contract) : undefined
+  let zero = false
+  let tokenContract: string | undefined
   const tokenAmount = (raw: string) => {
+    tokenContract = contract ? b58(contract) : undefined
+    zero = BigInt('0x' + raw) === 0n
     if (!token) return
     amount = fromRawUnits(BigInt('0x' + raw), token.decimals)
     unit = token.symbol.toLowerCase()
@@ -100,7 +105,10 @@ function scanTx(tx: any, block: number, time: number, network: NetworkId): LiveA
       counterparty: other ? b58(other.hex) : undefined,
       amount,
       unit,
-      result: tx.ret?.[0]?.contractRet
+      result: tx.ret?.[0]?.contractRet,
+      owner: owner ? b58(owner) : undefined,
+      ...(tokenContract ? { tokenContract } : {}),
+      ...(zero ? { zero: true } : {})
     })
   }
   return out
@@ -128,7 +136,10 @@ async function tick(): Promise<void> {
     blocks.push(head)
     last = { network, block: n }
     const hits = watched.size ? blocks.flatMap((b) => scanBlock(b, network)) : []
-    if (hits.length) send('live-activity', hits)
+    if (hits.length) {
+      send('live-activity', hits)
+      void evaluateHits(hits)
+    }
     setStatus({ ok: true, network, block: n, blockTime: Number(head.block_header.raw_data.timestamp), error: undefined })
   } catch (e: any) {
     setStatus({ ok: false, error: e?.message ?? String(e) })

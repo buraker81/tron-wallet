@@ -262,7 +262,25 @@ function liveTick() {
     }
     liveListeners.activity.forEach((cb) => cb([hit]))
   }
+  // W6: every 4th block a simulated alert (the real ones come from main/alerts.ts)
+  if (liveBlock % 4 === 0) mockAlert(liveBlock)
 }
+
+// ---- W6: live alerts + prices ----
+let alertSettings: any = { rules: {}, quiet: false }
+const alertListeners = { alert: new Set<(a: any[]) => void>(), open: new Set<(a: any) => void>() }
+const ALERT_SAMPLES = [
+  { rule: 'poisoning', severity: 'high', message: 'TNPeXXXXXXXXXXXXXXXXXXXXXXXXYqeL imitates TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL (same first 3 / last 4 characters)' },
+  { rule: 'external-out', severity: 'high', message: '2,500 usdt sent to TGNzrfuE14gMxBNwNVdzwFaMLHbm16rrKd; this app did not send it (another wallet, a bot, or a leaked key)' },
+  { rule: 'dust', severity: 'low', message: '0.000001 trx from TPhishy1111111111111111111111111bb, an address you never sent to' }
+]
+function mockAlert(block: number) {
+  const sample = ALERT_SAMPLES[(block / 4) % ALERT_SAMPLES.length | 0]
+  if (alertSettings.rules[sample.rule] === false) return
+  const a = { ...sample, key: `mock${block}:${sample.rule}`, network, txid: `${block}`.padEnd(64, 'e'), address: fileKeys[0].address, time: Date.now() }
+  alertListeners.alert.forEach((cb) => cb([a]))
+}
+const MOCK_PRICES: Record<string, number> = { _: 0.2691, [USDT_BY_NET.mainnet]: 0.9993 }
 
 // ---- W4: contacts + recipient check (mirrors main/safety.ts with fake chain facts) ----
 let contactState: ContactState = {
@@ -464,6 +482,11 @@ export function installMockApi() {
     onLiveStatus: (cb: any) => (liveListeners.status.add(cb), () => liveListeners.status.delete(cb)),
     onLiveActivity: (cb: any) => (liveListeners.activity.add(cb), () => liveListeners.activity.delete(cb)),
     onLiveGap: () => () => {},
+    alertsConfigure: (st: any) => wait((alertSettings = st), 0),
+    onLiveAlert: (cb: any) => (alertListeners.alert.add(cb), () => alertListeners.alert.delete(cb)),
+    onLiveAlertOpen: (cb: any) => (alertListeners.open.add(cb), () => alertListeners.open.delete(cb)),
+    prices: () =>
+      wait(network === 'mainnet' ? { network, prices: MOCK_PRICES, time: Date.now() } : { network, prices: {}, unsupported: true }, 250),
     balanceHistory: (_a: string, days: number) =>
       wait({ points: mockDaily.slice(-Math.min(days, mockDaily.length)), source: 'shastapi.tronscan.org' }, 400),
     inspectTx: (json: string) => { try { return wait(summarize(json)) } catch (e) { return Promise.reject(e) } },

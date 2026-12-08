@@ -543,3 +543,34 @@ export async function historyExport(address: string, q: { days: number; filters:
   }
   return historyCsv(rows, labels, flags)
 }
+
+/**
+ * What the live alert check needs to know about an account, from the local cache only (no network): addresses it
+ * paid before and the median / count of its earlier sends per unit. `known` is false when nothing was ever synced.
+ */
+export async function liveContext(
+  address: string
+): Promise<{ pastRecipients: string[]; medians: Record<string, { median: number; count: number }>; known: boolean }> {
+  const network = getNetwork()
+  const n: any = open().prepare('SELECT COUNT(*) AS n FROM rows WHERE network=? AND address=?').get(network, address)
+  if (!n?.n) return { pastRecipients: [], medians: {}, known: false }
+  const acc = await account(network, address)
+  const recipients = new Set<string>()
+  const values = new Map<string, number[]>()
+  for (const x of [...acc.all.values(), ...acc.tokens.values()]) {
+    if (x.direction !== 'out' || !x.counterparty || x.counterparty === address) continue
+    recipients.add(x.counterparty)
+    if (x.paidByMe && x.sign < 0 && x.value && x.result === 'SUCCESS') {
+      const list = values.get(x.unit ?? '') ?? []
+      list.push(x.value)
+      values.set(x.unit ?? '', list)
+    }
+  }
+  const medians: Record<string, { median: number; count: number }> = {}
+  for (const [unit, list] of values) {
+    const s = list.sort((a, b) => a - b)
+    const m = s.length >> 1
+    medians[unit] = { median: s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2, count: s.length }
+  }
+  return { pastRecipients: [...recipients], medians, known: true }
+}
