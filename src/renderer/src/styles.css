@@ -443,3 +443,15 @@ ul.rules { margin: 10px 0 0; padding-left: 18px; }
 .palette-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .palette-hint { font-size: 11px; }
 table.nodes tr.dim td { opacity: .5; }
+
+/* ---------- W5: batch payouts, review screen ---------- */
+.modal.review { width: min(560px, 94vw); }
+.review-rows { display: flex; flex-direction: column; border: 1px solid var(--line); margin-bottom: 10px; }
+.review-row { display: grid; grid-template-columns: 90px 1fr; gap: 10px; padding: 5px 10px; border-bottom: 1px solid var(--line-soft); font-size: 12px; }
+.review-row:last-child { border-bottom: 0; }
+.modal.review .estimate, .modal.review .guard { margin-bottom: 10px; }
+.modal.review .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+textarea.batch-text { width: 100%; font: inherit; background: var(--panel); color: var(--ink); border: 1px solid var(--line); padding: 8px 10px; resize: vertical; border-radius: 0; }
+table.batch-table td { vertical-align: top; }
+table.batch-table .guard-item { margin: 2px 0; }
+table.batch-table td.note { max-width: 160px; }
