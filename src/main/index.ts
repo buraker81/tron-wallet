@@ -15,6 +15,7 @@ import * as tokens from './tokens'
 import { contractRead } from './contract'
 import * as contacts from './contacts'
 import { checkRecipient } from './safety'
+import * as pqc from './pqc'
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -156,6 +157,20 @@ app.whenReady().then(() => {
   handle('saveContact', contacts.saveContact)
   handle('deleteContact', contacts.deleteContact)
   handle('checkRecipient', checkRecipient)
+  handle('pqStatus', pqc.pqStatus)
+  handle('pqAudit', pqc.pqAudit)
+  handle('pqGenerateRecipient', pqc.pqGenerateRecipient)
+  handle('pqSaveText', pqc.pqSaveText)
+  handle('pqExportBackup', pqc.pqExportBackup)
+  handle('pqPickBackup', pqc.pqPickBackup)
+  handle('pqTestBackup', pqc.pqTestBackup)
+  handle('pqRestoreBackup', pqc.pqRestoreBackup)
+  handle('pqCreateCommitment', pqc.pqCreateCommitment)
+  handle('pqGetCommitment', pqc.pqGetCommitment)
+  handle('pqDeleteCommitment', pqc.pqDeleteCommitment)
+  handle('pqExportCommitment', pqc.pqExportCommitment)
+  handle('pqVerifyCommitment', pqc.pqVerifyCommitment)
+  handle('pqVerifyCommitmentFile', pqc.pqVerifyCommitmentFile)
 
   setMenu()
   createWindow()

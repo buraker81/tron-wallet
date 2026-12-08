@@ -318,3 +318,24 @@ export async function txReceipt(txid: string): Promise<TxReceipt> {
     block: info.blockNumber
   }
 }
+
+/**
+ * Timestamp (ms) of the first tx the address ever sent (confirmed or not, failed included), or null when it never
+ * sent one. A sender's signature reveals its public key: used by the PQ exposure audit.
+ */
+export async function firstSent(address: string): Promise<number | null> {
+  if (!TronWeb.isAddress(address)) throw new Error('Invalid address')
+  const { node } = source()
+  const url = new URL(`${nodeUrl(node)}/v1/accounts/${address}/transactions`)
+  url.searchParams.set('only_from', 'true')
+  url.searchParams.set('limit', '1')
+  url.searchParams.set('order_by', 'block_timestamp,asc')
+  const res = await throttled(nodeQueueKey(node), nodePolicy(node), () =>
+    checkedFetch(url, { headers: nodeHeaders(node), signal: AbortSignal.timeout(20000) })
+  )
+  if (!res.ok) throw new Error(`History request failed: HTTP ${res.status}`)
+  const body: any = await res.json()
+  if (body?.success === false) throw new Error(body?.error ?? 'History request failed')
+  const row = (body.data ?? []).find((d: any) => d.raw_data)
+  return row ? Number(row.block_timestamp ?? row.raw_data?.timestamp ?? Date.now()) : null
+}

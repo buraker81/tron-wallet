@@ -18,6 +18,7 @@
     "test:shasta": "vitest run -c vitest.int.config.ts"
   },
   "dependencies": {
+    "@noble/post-quantum": "^0.8.0",
     "tronweb": "^6.5.1"
   },
   "devDependencies": {

@@ -37,6 +37,9 @@ plain CSS (`src/renderer/src/styles.css`, CSS variables, light/dark themes). No 
   - `contacts.ts` `contacts.json` address book; `safety.ts` `checkRecipient` (on-chain facts + past recipients)
   - `contract.ts` contract tab: `callArgs` (TronWeb args, shared by the `contractCall` builder and estimate),
     `contractRead` (constant call + decode), `callRevertReason` (raw constant call, TronWeb drops the revert data)
+  - `pqcrypto.ts` / `pqc.ts` post-quantum readiness (quantum tab): hybrid X25519 + ML-KEM-768 backup signed with
+    ML-DSA-65, per-address ML-DSA commitments, exposure audit (`history.firstSent`); PQ state lives in `vault.pqState()`;
+    pure rules in `src/shared/pqc.ts`. Docs: `docs/pqc.md`, `docs/decisions/0003-pqc.md`
 - `src/preload/index.ts` exposes `window.api` (channel list must include every new IPC handler)
 - `src/shared/` types + pure logic used by both sides: `types.ts`, `operations.ts` (permission ops bitmask),
   `signers.ts` (`pickSigners`), `txtypes.ts`, `historyData.ts`, `units.ts` (token amounts as bigint, `trc10Id`),
