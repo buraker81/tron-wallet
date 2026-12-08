@@ -417,3 +417,29 @@ details.params summary { cursor: pointer; color: var(--ink-2); }
 .param-grid label { display: flex; flex-direction: column; gap: 2px; }
 .param-grid input { width: 100%; }
 ul.rules { margin: 10px 0 0; padding-left: 18px; }
+
+/* ---------- W4: send guard, receive qr, command palette, contacts ---------- */
+.guard { display: flex; flex-direction: column; gap: 4px; }
+.guard:empty { display: none; }
+.guard-item { display: flex; gap: 8px; align-items: baseline; font-size: 12px; padding: 4px 10px; border-left: 2px solid var(--line); color: var(--ink-2); }
+.guard-item.high { color: var(--err); background: var(--err-bg); border-left-color: var(--err); }
+.guard-item.medium { color: var(--warn); background: var(--warn-bg); border-left-color: var(--warn); }
+.guard-item.info { color: var(--ok); border-left-color: var(--ok); }
+.guard-tag { font-size: 10px; text-transform: lowercase; padding: 0 5px; border: 1px solid currentColor; flex: none; }
+.guard-confirm { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--err); cursor: pointer; }
+.guard-confirm input { width: auto; margin: 0; }
+.guard > button.link { align-self: flex-start; }
+.modal.receive { width: 340px; }
+.qr-wrap { display: flex; justify-content: center; padding: 10px 0; }
+.qr { border: 1px solid var(--line); display: block; }
+.qr-addr { text-align: center; word-spacing: 6px; margin: 6px 0 10px; font-size: 12px; }
+.modal-backdrop.palette-backdrop { align-items: flex-start; padding-top: 12vh; }
+.modal.palette { width: min(560px, 92vw); display: flex; flex-direction: column; }
+.palette-input { border: none; border-bottom: 1px solid var(--ink); padding: 12px 16px; font: inherit; background: var(--panel); color: var(--ink); outline: none; }
+.palette-list { max-height: 50vh; overflow-y: auto; }
+.palette-item { display: flex; gap: 10px; align-items: baseline; padding: 6px 16px; cursor: pointer; border-left: 2px solid transparent; }
+.palette-item.on { background: var(--hover); border-left-color: var(--ink); }
+.palette-group { width: 70px; flex: none; color: var(--muted); font-size: 11px; }
+.palette-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette-hint { font-size: 11px; }
+table.nodes tr.dim td { opacity: .5; }

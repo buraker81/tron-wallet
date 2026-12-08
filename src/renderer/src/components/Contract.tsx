@@ -4,6 +4,7 @@ import { paramError, parseSignature, parseTypeList, prepareCall, type ContractCa
 import type { RunTx } from '../App'
 import { Field, TxOptionsInput, EMPTY_TX_OPTS, fmt, short, toOpts } from '../ui'
 import { FeeEstimate } from './FeeEstimate'
+import { useRecipientGuard } from './RecipientGuard'
 
 interface Props {
   from: PublicKey
@@ -71,7 +72,15 @@ export function Contract({ from, keys, runTx, busy, tokens }: Props) {
   const outputsError = mode === 'read' && outputs.trim() ? err(() => parseTypeList(outputs)) : undefined
   const call: ContractCallInput = { contract, signature, values: vals, callValue: callValue.trim(), feeLimit: feeLimit.trim() }
   const callError = err(() => prepareCall(call))
+  // send mode: the contract itself and the receiver / spender argument of transfer-like calls go through the guard
+  const sendMode = mode === 'send'
+  const sigName = signature.trim().split('(')[0]
+  const recvIndex = /^transferFrom$/i.test(sigName) ? 1 : /^(transfer|approve|safeTransfer|increaseAllowance)$/i.test(sigName) ? 0 : -1
+  const recvAddr = recvIndex >= 0 && types[recvIndex] === 'address' ? (vals[recvIndex] ?? '').trim() : ''
+  const contractGuard = useRecipientGuard(from.address, sendMode ? contract : '', 'call')
+  const recvGuard = useRecipientGuard(from.address, sendMode ? recvAddr : '', /^transfer/i.test(sigName) ? 'token' : 'call')
   const valid = !!contract && !!signature.trim() && !callError && !outputsError
+  const sendOk = valid && contractGuard.ok && recvGuard.ok
 
   const setValue = (i: number, v: string) => setValues((list) => vals.map((x, j) => (j === i ? v : (list[j] ?? x))))
   const preset = (sig: string) => {
@@ -122,6 +131,7 @@ export function Contract({ from, keys, runTx, busy, tokens }: Props) {
         </Field>
       </div>
       {contractError && <div className="warn small">! contract: {contractError}</div>}
+      {sendMode && contractGuard.node}
       <div className="row">
         <Field label="Function signature">
           <input
@@ -242,8 +252,10 @@ export function Contract({ from, keys, runTx, busy, tokens }: Props) {
             TriggerSmartContract {signature.trim() && !sigError ? parseSignature(signature).signature : ''}, fee limit{' '}
             {feeLimit || '100'} TRX{Number(callValue) > 0 ? `, sends ${callValue} TRX` : ''}.
           </div>
-          <FeeEstimate action="contractCall" args={[call]} opts={toOpts(opts)} enabled={valid} />
-          <button className="primary" disabled={!valid || busy} onClick={send}>
+          {recvAddr && <div className="muted small">receiver / spender argument {short(recvAddr)}:</div>}
+          {recvGuard.node}
+          <FeeEstimate action="contractCall" args={[call]} opts={toOpts(opts)} enabled={sendOk} />
+          <button className="primary" disabled={!sendOk || busy} onClick={send}>
             {busy ? 'Sending…' : 'Send call'}
           </button>
         </>

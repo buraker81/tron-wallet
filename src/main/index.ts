@@ -13,6 +13,8 @@ import * as insights from './insights'
 import * as live from './live'
 import * as tokens from './tokens'
 import { contractRead } from './contract'
+import * as contacts from './contacts'
+import { checkRecipient } from './safety'
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -33,7 +35,7 @@ function createWindow(): void {
   else win.loadFile(join(__dirname, '../renderer/index.html'))
 }
 
-/** Folder holding keys.json, nodes.json, tokens.json, vault.json, cache.sqlite (userData when packaged). */
+/** Folder holding keys.json, nodes.json, tokens.json, contacts.json, vault.json, cache.sqlite (userData when packaged). */
 function openDataFolder(): void {
   const dir = dirname(keysPath())
   mkdirSync(dir, { recursive: true })
@@ -149,6 +151,10 @@ app.whenReady().then(() => {
   handle('explorerUrl', tron.explorerUrl)
   handle('contractRead', contractRead)
   handle('contractCall', tron.contractCall)
+  handle('listContacts', contacts.listContacts)
+  handle('saveContact', contacts.saveContact)
+  handle('deleteContact', contacts.deleteContact)
+  handle('checkRecipient', checkRecipient)
 
   setMenu()
   createWindow()

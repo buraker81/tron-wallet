@@ -1,5 +1,5 @@
 import { createContext, useContext, type ReactNode } from 'react'
-import type { AccountPermissions, Permission, PublicKey, TxOptions } from '../../shared/types'
+import type { AccountPermissions, Contact, Permission, PublicKey, TxOptions } from '../../shared/types'
 import { pickSigners } from '../../shared/signers'
 
 export const short = (a: string) => (a.length > 14 ? `${a.slice(0, 6)}…${a.slice(-6)}` : a)
@@ -26,18 +26,32 @@ export function AddressInput({
   keys: PublicKey[]
   exclude?: string
 }) {
+  const { contacts = [] } = useContext(TxContext)
   return (
     <div className="addr-input">
       <input value={value} onChange={(e) => onChange(e.target.value.trim())} placeholder="T..." />
       <select value="" onChange={(e) => e.target.value && onChange(e.target.value)}>
-        <option value="">Pick from keys…</option>
-        {keys
-          .filter((k) => k.address !== exclude)
-          .map((k) => (
-            <option key={k.id} value={k.address}>
-              #{k.id} {short(k.address)}
-            </option>
-          ))}
+        <option value="">Pick from keys / contacts…</option>
+        <optgroup label="keys">
+          {keys
+            .filter((k) => k.address !== exclude)
+            .map((k) => (
+              <option key={k.id} value={k.address}>
+                #{k.id} {short(k.address)}
+              </option>
+            ))}
+        </optgroup>
+        {contacts.length > 0 && (
+          <optgroup label="contacts">
+            {contacts
+              .filter((c) => c.address !== exclude)
+              .map((c) => (
+                <option key={c.id} value={c.address}>
+                  {c.label} {short(c.address)}
+                </option>
+              ))}
+          </optgroup>
+        )}
       </select>
     </div>
   )
@@ -67,6 +81,10 @@ export const TxContext = createContext<{
   memoFee: number
   /** on-chain permissions of `from`, when loaded */
   perms?: AccountPermissions
+  /** address book entries valid on the current network */
+  contacts?: Contact[]
+  /** open the contacts modal with this address prefilled */
+  addContact?: (address: string) => void
 }>({ keys: [], memoFee: 0 })
 
 /** The permission a tx will use: owner (0) unless an id is given. Accounts without custom permissions = own key. */

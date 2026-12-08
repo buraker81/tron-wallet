@@ -1,6 +1,6 @@
 import { ANOMALY_RULES, SEVERITY_ORDER, type AnomalyRule, type Severity } from '../../../shared/anomaly'
 import { loadAnomalyParams } from '../anomalyParams'
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   Balances,
   BalancePoint,
@@ -11,7 +11,7 @@ import type {
   NetworkId,
   PublicKey
 } from '../../../shared/types'
-import { fmt, short } from '../ui'
+import { TxContext, fmt, short } from '../ui'
 import { Bars, LineChart } from './history/charts'
 import { FEE_PARTS, typeLabel, typeOrder, type FeeSplit } from '../../../shared/txtypes'
 import {
@@ -205,9 +205,14 @@ export function History({ from, keys, network, balances }: {
     }
   }, [from.address, network, days])
 
+  const { contacts = [], addContact } = useContext(TxContext)
   const labels = useMemo(
-    () => new Map(keys.map((k) => [k.address, `#${k.id}${k.label ? ` ${k.label}` : ''}`])),
-    [keys]
+    () =>
+      new Map([
+        ...contacts.map((c) => [c.address, c.label] as const),
+        ...keys.map((k) => [k.address, `#${k.id}${k.label ? ` ${k.label}` : ''}`] as const)
+      ]),
+    [keys, contacts]
   )
 
   // balance series: TRX from Tronscan (cached per day); tokens rebuilt in the main process from cached transfers
@@ -501,6 +506,11 @@ export function History({ from, keys, network, balances }: {
                   <td className="nowrap" title={x.counterparty}>
                     {x.counterparty ? short(x.counterparty) : ''}{' '}
                     <span className="muted">{x.counterparty ? labels.get(x.counterparty) : ''}</span>
+                    {x.counterparty && addContact && !labels.has(x.counterparty) && (
+                      <button className="link small" title="Save this address to contacts" onClick={() => addContact(x.counterparty!)}>
+                        + contact
+                      </button>
+                    )}
                   </td>
                   <td className={`nowrap ${x.sign > 0 ? 'ok' : ''}`}>
                     {x.value !== undefined ? `${x.sign > 0 ? '+' : x.sign < 0 ? '−' : ''}${fmt(x.value, 6)} ${x.unit}` : (x.amount ?? '')}

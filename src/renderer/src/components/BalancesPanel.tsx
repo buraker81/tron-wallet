@@ -1,12 +1,13 @@
 import type { Balances } from '../../../shared/types'
 import { fmt, short } from '../ui'
 
-export function BalancesPanel({ id, address, balances: b, error, onRetry }: {
+export function BalancesPanel({ id, address, balances: b, error, onRetry, onReceive }: {
   id: number
   address: string
   balances?: Balances
   error?: string
   onRetry?: () => void
+  onReceive?: () => void
 }) {
   const used = b?.votes.reduce((s, v) => s + v.count, 0) ?? 0
   return (
@@ -15,6 +16,11 @@ export function BalancesPanel({ id, address, balances: b, error, onRetry }: {
         <span className="addr-id">{String(id).padStart(2, '0')}</span>
         <span className="account-addr">{address}</span>
         {b && !b.activated && <span className="tag warn">not activated</span>}
+        {onReceive && (
+          <button className="link small" title="Show a QR code of this address" onClick={onReceive}>
+            receive (qr)
+          </button>
+        )}
       </div>
       {b ? (
         <dl className="kv">

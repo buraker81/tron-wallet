@@ -13,3 +13,4 @@ scripts/rescue/*.env
 cache.sqlite*
 tokens.json
 docs/log/
+contacts.json

@@ -36,7 +36,7 @@ The builds are **not code-signed or notarized**:
   flag: `xattr -dr com.apple.quarantine /Applications/tron-wallet.app`.
 - Windows: SmartScreen warns about an unknown publisher → **More info** → **Run anyway**.
 
-The installed app keeps its files (`keys.json`, `vault.json`, `nodes.json`, `tokens.json`, `cache.sqlite`) in the per-user data
+The installed app keeps its files (`keys.json`, `vault.json`, `nodes.json`, `tokens.json`, `contacts.json`, `cache.sqlite`) in the per-user data
 folder instead of the project root; menu **File → Open data folder** opens it:
 
 | OS | Data folder |
@@ -249,6 +249,7 @@ and the checkboxes update. Bit `N % 8` of byte `N / 8` enables contract type id 
 | `CACHE_FILE` | Path to the history cache other than `cache.sqlite` next to the keys file |
 | `NODES_FILE` | Path to a nodes file other than `nodes.json` next to the keys file |
 | `TOKENS_FILE` | Path to a token list other than `tokens.json` next to the keys file |
+| `CONTACTS_FILE` | Path to an address book other than `contacts.json` next to the keys file |
 | `TRONGRID_API_KEY` | Fallback API key for the built-in TronGrid nodes (when none is saved in the app) |
 | `SHASTA_USDT` | Shasta USDT contract (default `TG3XXyExBkPp9nzdajDZsozEu4BkaSJozs`) |
 | `NILE_USDT` | Nile USDT contract (default `TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf`) |
