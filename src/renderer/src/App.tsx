@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { AccountPermissions, Balances, LiveActivity, LiveStatus, NetworkCheck, NetworkId, NodeConfig, NodeState, PublicKey, TokenState, TxReceipt, TxResult, VaultStatus } from '../../shared/types'
+import type { AccountPermissions, Balances, ContactState, LiveActivity, LiveStatus, NetworkCheck, NetworkId, NodeConfig, NodeState, PublicKey, TokenState, TxReceipt, TxResult, VaultStatus } from '../../shared/types'
 import { TxContext, fmt, short } from './ui'
 import { SendToken, SendTrx } from './components/Send'
 import { TokensModal } from './components/TokensModal'
@@ -16,6 +16,9 @@ import { History } from './components/History'
 import { Contract } from './components/Contract'
 import { Insights } from './components/Insights'
 import { Migrate } from './components/Migrate'
+import { ContactsModal } from './components/ContactsModal'
+import { ReceiveModal } from './components/Receive'
+import { Palette, type RunnableCommand } from './components/Palette'
 
 const TABS = ['send-trx', 'send-token', 'stake', 'delegate', 'vote', 'permissions', 'contract', 'sign-tx', 'history', 'insights', 'migrate'] as const
 type Tab = (typeof TABS)[number]
@@ -67,6 +70,11 @@ export default function App() {
   const [showNodes, setShowNodes] = useState(false)
   const [tokenState, setTokenState] = useState<TokenState>()
   const [showTokens, setShowTokens] = useState(false)
+  const [contactState, setContactState] = useState<ContactState>()
+  /** contacts modal: closed (undefined) or open with an optional address to start a new contact with */
+  const [contactsModal, setContactsModal] = useState<{ prefill?: string }>()
+  const [showReceive, setShowReceive] = useState(false)
+  const [showPalette, setShowPalette] = useState(false)
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     const saved = localStorage.getItem('theme')
     if (saved === 'light' || saved === 'dark') return saved
@@ -188,6 +196,7 @@ export default function App() {
     window.api.getNetwork().then(setNetwork)
     window.api.listNodes().then(setNodes).catch((e) => setNodesError(e.message))
     window.api.listTokens().then(setTokenState).catch(() => {})
+    window.api.listContacts().then(setContactState).catch(() => {})
     loadKeys().then(refresh)
   }, [loadKeys, refresh])
 
@@ -231,6 +240,18 @@ export default function App() {
     refresh(keysRef.current)
   }
   const tokens = tokenState?.tokens.filter((t) => t.network === network) ?? []
+  const contacts = contactState?.contacts.filter((c) => c.network === 'any' || c.network === network) ?? []
+  // Cmd/Ctrl+K opens the command palette from anywhere
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setShowPalette((v) => !v)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   const nodeOptions = nodes?.nodes.filter((n) => n.network === network) ?? []
 
@@ -317,7 +338,9 @@ export default function App() {
   const activeCheck = activeNode ? checks[activeNode.id] : undefined
 
   return (
-    <TxContext.Provider value={{ keys, from: selected, memoFee, perms }}>
+    <TxContext.Provider
+      value={{ keys, from: selected, memoFee, perms, contacts, addContact: (prefill) => setContactsModal({ prefill }) }}
+    >
     <div className={`app ${network}`}>
       {network === 'mainnet' && <div className="mainnet-bar">mainnet: transactions are real</div>}
       {activeNode && activeCheck?.status === 'mismatch' && (
@@ -381,6 +404,12 @@ export default function App() {
         </button>
         <button className="ghost" onClick={() => setShowTokens(true)} disabled={!tokenState}>
           tokens
+        </button>
+        <button className="ghost" onClick={() => setContactsModal({})} disabled={!contactState}>
+          contacts
+        </button>
+        <button className="ghost" title="Command palette (Cmd/Ctrl+K)" onClick={() => setShowPalette(true)}>
+          ⌘k
         </button>
         <button className="ghost" onClick={() => setShowNodes(true)} disabled={!nodes}>
           nodes
@@ -460,6 +489,7 @@ export default function App() {
                 balances={bal}
                 error={bal ? undefined : balanceErrors[selected.address]}
                 onRetry={() => refresh(keys)}
+                onReceive={() => setShowReceive(true)}
               />
               <AccountActions
                 k={selected}
@@ -608,6 +638,63 @@ export default function App() {
         <TokensModal state={tokenState} network={network} onState={onTokens} onClose={() => setShowTokens(false)} />
       )}
 
+      {contactsModal && contactState && (
+        <ContactsModal
+          state={contactState}
+          network={network}
+          prefill={contactsModal.prefill}
+          onState={setContactState}
+          onClose={() => setContactsModal(undefined)}
+        />
+      )}
+      {showReceive && selected && (
+        <ReceiveModal
+          address={selected.address}
+          id={selected.id}
+          label={selected.label}
+          network={network}
+          onClose={() => setShowReceive(false)}
+        />
+      )}
+      {showPalette && (
+        <Palette
+          commands={[
+            ...TABS.map((t): RunnableCommand => ({ id: `tab:${t}`, group: 'go to', title: t, run: () => setTab(t) })),
+            ...keys.map((k): RunnableCommand => ({
+              id: `key:${k.id}`,
+              group: 'select',
+              title: `#${k.id}${k.label ? ` ${k.label}` : ''}`,
+              hint: short(k.address),
+              keywords: k.address,
+              run: () => setSelectedId(k.id)
+            })),
+            ...(selected
+              ? [
+                  { id: 'copy', group: 'action', title: `copy address #${selected.id}`, hint: short(selected.address), run: () => copy(selected.address) },
+                  { id: 'receive', group: 'action', title: 'receive: show qr code', keywords: 'qr deposit', run: () => setShowReceive(true) }
+                ]
+              : []),
+            ...contacts.map((c): RunnableCommand => ({
+              id: `contact:${c.id}`,
+              group: 'contact',
+              title: `copy ${c.label}`,
+              hint: short(c.address),
+              keywords: `${c.address} ${c.note}`,
+              run: () => navigator.clipboard.writeText(c.address)
+            })),
+            { id: 'contacts', group: 'open', title: 'contacts', keywords: 'address book', run: () => setContactsModal({}) },
+            { id: 'tokens', group: 'open', title: 'tokens', run: () => setShowTokens(true) },
+            { id: 'nodes', group: 'open', title: 'nodes', run: () => setShowNodes(true) },
+            ...(Object.keys(NETWORK_LABELS) as NetworkId[])
+              .filter((n) => n !== network)
+              .map((n): RunnableCommand => ({ id: `net:${n}`, group: 'network', title: `switch to ${n}`, run: () => switchNetwork(n) })),
+            { id: 'theme', group: 'action', title: `toggle theme (${theme === 'dark' ? 'light' : 'dark'})`, keywords: 'dark light', run: () => setTheme((t) => (t === 'dark' ? 'light' : 'dark')) },
+            { id: 'refresh', group: 'action', title: 'refresh balances', run: () => refresh() },
+            { id: 'live', group: 'action', title: `live mode ${liveOn ? 'off' : 'on'}`, run: () => setLiveOn((v) => !v) }
+          ]}
+          onClose={() => setShowPalette(false)}
+        />
+      )}
       {confirm && (
         <div className="modal-backdrop">
           <div className="modal confirm">

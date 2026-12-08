@@ -529,4 +529,57 @@ export interface Api {
   contractRead(call: ContractCallInput, caller: string, outputs?: string): Promise<ContractReadResult>
   /** signed TriggerSmartContract through the signing pipeline */
   contractCall(id: number, call: ContractCallInput, opts?: TxOptions): Promise<TxResult>
+  // ---- W4: address book + send safety ----
+  listContacts(): Promise<ContactState>
+  saveContact(c: ContactInput): Promise<ContactState>
+  deleteContact(id: string): Promise<ContactState>
+  /** on-chain + local checks of a typed recipient (never blocks, the UI decides) */
+  checkRecipient(from: string, to: string, kind: 'trx' | 'token' | 'call' | 'delegate'): Promise<RecipientCheck>
+}
+
+// ---------- W4: address book + send safety ----------
+
+export interface Contact {
+  id: string
+  label: string
+  address: string
+  /** a contact is shown on its network only; 'any' = every network */
+  network: NetworkId | 'any'
+  note: string
+}
+export type ContactInput = Omit<Contact, 'id'> & { id?: string }
+export interface ContactState {
+  contacts: Contact[]
+  path: string
+}
+
+export type SafetySeverity = 'high' | 'medium' | 'low' | 'info'
+export type SafetyRule =
+  | 'invalid'
+  | 'lookalike'
+  | 'contract'
+  | 'self'
+  | 'inactive'
+  | 'first-time'
+  | 'known'
+export interface SafetyFinding {
+  rule: SafetyRule
+  severity: SafetySeverity
+  message: string
+  /** high findings with this flag need the extra confirm checkbox before sending */
+  needsConfirm: boolean
+  /** the trusted address a lookalike resembles */
+  similarTo?: string
+}
+/** On-chain facts about a recipient; null = unknown (node failed). */
+export interface RecipientFacts {
+  activated: boolean | null
+  isContract: boolean | null
+}
+export interface RecipientCheck {
+  to: string
+  facts: RecipientFacts
+  findings: SafetyFinding[]
+  /** true when the sender's history was in the local cache (first-time / lookalike-of-past are reliable) */
+  historyKnown: boolean
 }

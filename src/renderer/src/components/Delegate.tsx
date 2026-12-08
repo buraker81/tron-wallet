@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { Balances, Delegation, DelegationInfo, NetworkId, PublicKey, Resource } from '../../../shared/types'
 import type { RunTx } from '../App'
 import { AddressInput, Field, TxOptionsInput, EMPTY_TX_OPTS, fmt, short, toOpts } from '../ui'
+import { useRecipientGuard } from './RecipientGuard'
 import { FeeEstimate } from './FeeEstimate'
 
 const BLOCK_SECONDS = 3
@@ -50,7 +51,8 @@ export function Delegate({ from, keys, balances, network, runTx, busy }: Props) 
   const lockBlocks = lock ? Math.round((Number(lockDays) * 86400) / BLOCK_SECONDS) : 0
   const lockTooLong = !!info && lockBlocks > info.maxLockPeriodBlocks
   const validTo = to.startsWith('T') && to.length === 34 && to !== from.address
-  const canDelegate = validTo && n >= 1 && n <= max && (!lock || (lockBlocks > 0 && !lockTooLong))
+  const guard = useRecipientGuard(from.address, to, 'delegate')
+  const canDelegate = guard.ok && validTo && n >= 1 && n <= max && (!lock || (lockBlocks > 0 && !lockTooLong))
 
   return (
     <div className="form">
@@ -77,6 +79,7 @@ export function Delegate({ from, keys, balances, network, runTx, busy }: Props) 
       <Field label="receiver">
         <AddressInput value={to} onChange={setTo} keys={keys} exclude={from.address} />
       </Field>
+      {guard.node}
       <div className="row">
         <Field label="resource">
           <select value={resource} onChange={(e) => setResource(e.target.value as Resource)}>

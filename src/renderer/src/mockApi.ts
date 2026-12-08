@@ -3,6 +3,8 @@ import type { Balances, MnemonicInfo, NetworkCheck, NetworkId, NodeConfig, NodeS
 import { DEFAULT_OPS } from '../../shared/operations'
 import { DEFAULT_ANOMALY_PARAMS, detectAnomalies, severityCounts } from '../../shared/anomaly'
 import { advise } from '../../shared/advisor'
+import { assessRecipient, looksLikeAddress } from '../../shared/sendSafety'
+import type { Contact, ContactInput, ContactState } from '../../shared/types'
 import { applyFilters, cutSeries, dayList, feeBuckets, inRange, kindCounts, mergeFeeds, tokenSeries, totals } from '../../shared/historyData'
 
 const fileKeys: PublicKey[] = [
@@ -261,6 +263,37 @@ function liveTick() {
   }
 }
 
+// ---- W4: contacts + recipient check (mirrors main/safety.ts with fake chain facts) ----
+let contactState: ContactState = {
+  path: '/Users/you/projects/tron_wallet/contacts.json',
+  contacts: [{ id: 'c_demo', label: 'exchange', address: 'TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL', network: 'any', note: 'deposit address' }]
+}
+/** addresses "paid before" in the mock history */
+const MOCK_PAST = ['TWd4WrZ9wn84f5x1hZhL4DHvk738ns5jwb']
+const mockContactsFor = () => contactState.contacts.filter((c) => c.network === 'any' || c.network === network)
+const mockRecipientCheck = (from: string, toIn: string, kind: 'trx' | 'token' | 'call' | 'delegate') => {
+  const to = toIn.trim()
+  const own = [...fileKeys, ...vaultKeys].map((k) => ({ address: k.address, label: `#${k.id}` }))
+  const isContract = Object.values(USDT_BY_NET).includes(to)
+  // pretend every address we know nothing about is not activated yet, except those ending in "A"
+  const known = own.some((o) => o.address === to) || mockContactsFor().some((c) => c.address === to) || MOCK_PAST.includes(to)
+  const facts = looksLikeAddress(to) ? { activated: isContract || known || to.endsWith('A'), isContract } : { activated: null, isContract: null }
+  const findings = assessRecipient({
+    to, from, kind, own, contacts: mockContactsFor(), past: MOCK_PAST, historyKnown: true, facts
+  })
+  return { to, facts, findings, historyKnown: true }
+}
+const saveMockContact = (c: ContactInput): ContactState => {
+  const label = c.label.trim()
+  if (!label) throw new Error('A contact needs a label')
+  if (!looksLikeAddress(c.address)) throw new Error(`Not a valid TRON address: ${c.address || '(empty)'}`)
+  const clash = contactState.contacts.find((x) => x.id !== c.id && x.address === c.address && (x.network === c.network || x.network === 'any' || c.network === 'any'))
+  if (clash) throw new Error(`${c.address} is already saved as "${clash.label}"`)
+  const next: Contact = { id: c.id ?? `c_${Math.random().toString(36).slice(2, 8)}`, label, address: c.address, network: c.network, note: c.note.trim() }
+  const list = contactState.contacts.some((x) => x.id === next.id) ? contactState.contacts.map((x) => (x.id === next.id ? next : x)) : [...contactState.contacts, next]
+  return (contactState = { ...contactState, contacts: list })
+}
+
 export function installMockApi() {
   ;(window as any).api = {
     listKeys: () => wait({ keys: keys(), path: '/Users/you/projects/tron_wallet/keys.json' }),
@@ -465,6 +498,10 @@ export function installMockApi() {
       return wait({ ok: true, energyUsed: 541, raw, decoded: types.length ? [{ type: types[0], value }] : undefined }, 300)
     },
     contractCall: tx,
+    listContacts: () => wait(contactState),
+    saveContact: (c: ContactInput) => { try { return wait(saveMockContact(c)) } catch (e) { return Promise.reject(e) } },
+    deleteContact: (id: string) => wait((contactState = { ...contactState, contacts: contactState.contacts.filter((c) => c.id !== id) })),
+    checkRecipient: (from: string, to: string, kind: 'trx' | 'token' | 'call' | 'delegate') => wait(mockRecipientCheck(from, to, kind), 350),
     sendTrx: tx, sendToken: tx, stake: tx, unstake: tx, withdrawUnfrozen: tx, vote: tx, updatePermissions: tx,
     explorerUrl: (id: string) => wait(`https://shasta.tronscan.org/#/transaction/${id}`)
   }

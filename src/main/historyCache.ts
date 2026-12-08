@@ -509,3 +509,19 @@ export async function windowTotals(address: string, days: number): Promise<Retur
   acc.merged ??= mergeFeeds([...acc.all.values()], [...acc.tokens.values()])
   return totals(inRange(acc.merged, days))
 }
+
+/**
+ * Addresses this account paid before (outgoing transfers incl. tokens), from the local cache only, no network.
+ * `known` is false when nothing was ever synced for the account, so callers can word "first time" carefully.
+ */
+export async function pastRecipients(address: string): Promise<{ addresses: string[]; known: boolean }> {
+  const network = getNetwork()
+  const n: any = open().prepare('SELECT COUNT(*) AS n FROM rows WHERE network=? AND address=?').get(network, address)
+  if (!n?.n) return { addresses: [], known: false }
+  const acc = await account(network, address)
+  const out = new Set<string>()
+  for (const item of [...acc.all.values(), ...acc.tokens.values()]) {
+    if (item.direction === 'out' && item.counterparty && item.counterparty !== address) out.add(item.counterparty)
+  }
+  return { addresses: [...out], known: true }
+}

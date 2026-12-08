@@ -4,6 +4,7 @@ import { validAmount } from '../../../shared/units'
 import type { RunTx } from '../App'
 import { AddressInput, Field, TxOptionsInput, EMPTY_TX_OPTS, fmt, short, toOpts } from '../ui'
 import { FeeEstimate } from './FeeEstimate'
+import { useRecipientGuard } from './RecipientGuard'
 
 interface Props {
   from: PublicKey
@@ -21,7 +22,8 @@ export function SendTrx({ from, keys, runTx, busy }: Props) {
   const [to, setTo] = useState('')
   const [amount, setAmount] = useState('')
   const [opts, setOpts] = useState(EMPTY_TX_OPTS)
-  const valid = validTo(to) && Number(amount) > 0
+  const guard = useRecipientGuard(from.address, to, 'trx')
+  const valid = validTo(to) && Number(amount) > 0 && guard.ok
 
   const submit = () =>
     runTx(`Send ${amount} TRX #${from.id} → ${short(to)}`, () =>
@@ -33,6 +35,7 @@ export function SendTrx({ from, keys, runTx, busy }: Props) {
       <Field label="To">
         <AddressInput value={to} onChange={setTo} keys={keys} exclude={from.address} />
       </Field>
+      {guard.node}
       <Field label="Amount (TRX)">
         <input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.0" />
       </Field>
@@ -69,7 +72,8 @@ export function SendToken({
   const amountOk = !!token && validAmount(amount, token.decimals)
   const tooManyDecimals = !!token && amount.includes('.') && amount.split('.')[1].replace(/0+$/, '').length > token.decimals
   const overBalance = amountOk && balance !== null && Number(amount) > balance
-  const valid = !!token && validTo(to) && amountOk
+  const guard = useRecipientGuard(from.address, to, 'token')
+  const valid = !!token && validTo(to) && amountOk && guard.ok
 
   if (!token) {
     return (
@@ -104,6 +108,7 @@ export function SendToken({
       <Field label="To">
         <AddressInput value={to} onChange={setTo} keys={keys} exclude={from.address} />
       </Field>
+      {guard.node}
       <Field label={`Amount (${token.symbol})`}>
         <div className="row">
           <input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.0" />
