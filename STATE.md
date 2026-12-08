@@ -10,13 +10,13 @@ merge. Agents working in parallel do **not** edit this file (they report back; t
 | Generic tokens: TRC20 / TRC10 list, balances, send-token, live / history / sign-tx labels | dde4feb |
 | Packaging (dmg / nsis / AppImage) | b86c196 |
 | Vault auto-lock 90 min (README + mock updated) | 246288b |
+| G5 HD derive a specific index (vault.deriveAt, gaps shown per seed) | e2e2621 |
 
 ## In progress (background agents, steerable via SendMessage)
 
 | Goal | Agent | Status |
 |---|---|---|
 | G4 vitest for pure logic | tests | running |
-| G5 HD re-derive a specific index | hd-index | running |
 | G6 custom contract call / raw tx builder | contract-call | running |
 | G7 node sanity check (genesis block per network) | node-check | running |
 | G8 token extras: per-token balance chart, history filter by contract | token-extras | running |
