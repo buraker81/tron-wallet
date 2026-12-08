@@ -122,6 +122,23 @@ Preview the UI in a normal browser with fake data: run `npm run dev` and open `h
   - if the active node is not TronGrid, the built-in TronGrid host of the network is used
 - **Voting rewards**: the vote tab shows unclaimed rewards and a *claim* button (WithdrawBalance, once per 24 h).
 
+## Insights
+
+The `insights` tab works on the cached history (sync it in `history` first) and the account state:
+
+- **Optimization**: suggestions with an estimated saving per 30 days: stake for energy / bandwidth instead of burning
+  TRX (amount computed from the chain's current energy / bandwidth per staked TRX), claim rewards, withdraw expired
+  unstakes, unused votes, idle staked energy, activation-heavy sends, memo / multisig fees, failed txs, low TRX
+  runway, reclaimable delegations.
+- **Incoming fees**: what the senders of incoming txs burned (bandwidth / energy / activation). Incoming TRC20
+  transfers need their receipt; they are read in the background after each sync (budgeted, stored in
+  `cache.sqlite`). The history fee column shows the sender's fee in italics.
+- **Anomalies**: address poisoning (lookalike of an address you own or paid, same first 3 / last 4 characters),
+  zero-value token transfers by third parties, fake tokens (listed symbol, other contract), dust, large outflows
+  (vs your median), sweeper pattern (funds leave right after arriving), bursts, odd hours, high fees, failed txs
+  that burned fees, permission changes, token approvals (unlimited = high). Thresholds are editable under
+  "detection parameters" (stored locally). History rows show the flags too.
+
 ## Live mode
 
 The **live** button in the header follows new blocks (~every 3 s; the dot pulses on each block and the block number
