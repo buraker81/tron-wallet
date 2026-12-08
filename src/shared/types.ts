@@ -30,6 +30,8 @@ export interface MnemonicInfo {
   hasPassphrase: boolean
   nextIndex: number
   derived: number
+  /** HD indexes of this seed currently in the vault (sorted) */
+  indexes: number[]
   createdAt: number
 }
 
@@ -384,6 +386,7 @@ export interface Api {
   createMnemonic(name: string, words: 12 | 24, passphrase?: string): Promise<{ id: string; phrase: string }>
   importMnemonic(name: string, phrase: string, passphrase?: string): Promise<MnemonicInfo[]>
   deriveNext(mnemonicId: string, count: number, labelPrefix?: string): Promise<PublicKey[]>
+  deriveAt(mnemonicId: string, index: number, label?: string): Promise<PublicKey>
   createRandomKey(label: string): Promise<PublicKey>
   importPrivateKey(label: string, privateKey: string): Promise<PublicKey>
   addWatchOnly(label: string, address: string): Promise<PublicKey>

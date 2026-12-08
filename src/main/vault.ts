@@ -12,6 +12,7 @@ import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { TronWeb, utils } from 'tronweb'
 import type { KeySource, MnemonicInfo, VaultStatus } from '../shared/types'
+import { parseHdIndex } from '../shared/hd'
 
 const scrypt = promisify(scryptCb) as (pw: string, salt: Buffer, len: number, opts: object) => Promise<Buffer>
 const ethers: any = (utils as any).ethersUtils
@@ -225,6 +226,10 @@ export function listMnemonics(): MnemonicInfo[] {
     hasPassphrase: !!m.passphrase,
     nextIndex: m.nextIndex,
     derived: s.data.keys.filter((k) => k.hd?.mnemonicId === m.id).length,
+    indexes: s.data.keys
+      .filter((k) => k.hd?.mnemonicId === m.id)
+      .map((k) => k.hd!.index)
+      .sort((a, b) => a - b),
     createdAt: m.createdAt
   }))
 }
@@ -311,6 +316,33 @@ export function deriveNext(mnemonicId: string, count = 1, labelPrefix?: string) 
   }
   save()
   return created.map(strip)
+}
+
+/**
+ * Derive one specific index of a mnemonic (e.g. to bring back a removed HD key).
+ * Rejects when that index is already in the vault. nextIndex becomes max(nextIndex, index + 1).
+ */
+export function deriveAt(mnemonicId: string, index: number | string, label?: string) {
+  const s = requireUnlocked()
+  const m = s.data.mnemonics.find((x) => x.id === mnemonicId)
+  if (!m) throw new Error('Mnemonic not found')
+  const p = parseHdIndex(index)
+  if (p.index === undefined) throw new Error(p.error)
+  const i = p.index
+  const existing = s.data.keys.find((k) => k.hd?.mnemonicId === m.id && k.hd.index === i)
+  if (existing) throw new Error(`Index ${i} is already in the vault as #${existing.id}`)
+  const path = TRON_PATH(i)
+  const acc: any = TronWeb.fromMnemonic(m.phrase, path, m.passphrase ?? null)
+  const key = addKey({
+    label: label?.trim() || `${m.name}/${i}`,
+    address: acc.address,
+    privateKey: acc.privateKey.replace(/^0x/, ''),
+    source: 'hd',
+    hd: { mnemonicId: m.id, index: i, path }
+  })
+  m.nextIndex = Math.max(m.nextIndex, i + 1)
+  save()
+  return strip(key)
 }
 
 export async function createRandomKey(label: string) {

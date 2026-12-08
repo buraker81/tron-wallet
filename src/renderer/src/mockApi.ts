@@ -13,7 +13,14 @@ let vaultKeys: PublicKey[] = [
   { id: 5, address: 'TGzz8gjYiYRqpfmDwnLxfgPuLVNmpCswVp', source: 'watch', canSign: false, label: 'co-signer' }
 ]
 let vault: VaultStatus = { exists: true, unlocked: false, path: '/Users/you/projects/tron_wallet/vault.json', autoLockMinutes: 90 }
-let seeds: MnemonicInfo[] = [{ id: 'm1', name: 'multisig', words: 12, hasPassphrase: false, nextIndex: 2, derived: 2, createdAt: Date.now() }]
+// nextIndex 4 with keys at /0 and /1 only: /2 and /3 show up as missing (removed) indexes
+let seeds: MnemonicInfo[] = [{ id: 'm1', name: 'multisig', words: 12, hasPassphrase: false, nextIndex: 4, derived: 2, indexes: [0, 1], createdAt: Date.now() }]
+/** derived / indexes always follow the current vault keys (deleting a key opens a gap) */
+const seedView = (): MnemonicInfo[] =>
+  seeds.map((s) => {
+    const indexes = vaultKeys.filter((k) => k.hd?.mnemonicId === s.id).map((k) => k.hd!.index).sort((a, b) => a - b)
+    return { ...s, derived: indexes.length, indexes }
+  })
 const listeners = new Set<() => void>()
 const changed = () => listeners.forEach((l) => setTimeout(l, 0))
 const randAddr = () => 'T' + Array.from({ length: 33 }, () => '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'[Math.floor(Math.random() * 58)]).join('')
@@ -216,17 +223,25 @@ export function installMockApi() {
       pw === 'wrong' ? Promise.reject(new Error('Wrong password')) : wait((vault = { ...vault, unlocked: true }), 300).then((v) => (changed(), v)),
     vaultLock: () => wait((vault = { ...vault, unlocked: false })).then((v) => (changed(), v)),
     vaultChangePassword: () => wait(vault),
-    listMnemonics: () => wait(seeds),
+    listMnemonics: () => wait(seedView()),
     createMnemonic: (name: string, words: number) => {
-      seeds = [...seeds, { id: 'm' + Date.now(), name: name || 'seed', words, hasPassphrase: false, nextIndex: 0, derived: 0, createdAt: Date.now() }]
+      seeds = [...seeds, { id: 'm' + Date.now(), name: name || 'seed', words, hasPassphrase: false, nextIndex: 0, derived: 0, indexes: [], createdAt: Date.now() }]
       return wait({ id: 'x', phrase: words === 24 ? `${PHRASE} ${PHRASE}` : PHRASE })
     },
-    importMnemonic: () => wait(seeds),
+    importMnemonic: () => wait(seedView()),
+    deriveAt: (id: string, index: number, label?: string) => {
+      const s = seeds.find((x) => x.id === id)!
+      const dup = vaultKeys.find((k) => k.hd?.mnemonicId === id && k.hd.index === index)
+      if (dup) return Promise.reject(new Error(`Index ${index} is already in the vault as #${dup.id}`))
+      if (!Number.isInteger(index) || index < 0 || index > 2 ** 31 - 1) return Promise.reject(new Error(`Index must be between 0 and ${2 ** 31 - 1}`))
+      s.nextIndex = Math.max(s.nextIndex, index + 1)
+      seeds = [...seeds]
+      return wait(addVaultKey({ address: randAddr(), source: 'hd', canSign: true, label: label || `${s.name}/${index}`, hd: { mnemonicId: id, index, path: `m/44'/195'/0'/0/${index}` } }))
+    },
     deriveNext: (id: string, n: number) => {
       const s = seeds.find((x) => x.id === id)!
       const out = Array.from({ length: n }, () => {
         const i = s.nextIndex++
-        s.derived++
         return addVaultKey({ address: randAddr(), source: 'hd', canSign: true, label: `${s.name}/${i}`, hd: { mnemonicId: id, index: i, path: `m/44'/195'/0'/0/${i}` } })
       })
       seeds = [...seeds]

@@ -94,6 +94,7 @@ app.whenReady().then(() => {
   handle('createMnemonic', vault.createMnemonic)
   handle('importMnemonic', vault.importMnemonic)
   handle('deriveNext', vault.deriveNext)
+  handle('deriveAt', vault.deriveAt)
   handle('createRandomKey', vault.createRandomKey)
   handle('importPrivateKey', vault.importPrivateKey)
   handle('addWatchOnly', vault.addWatchOnly)

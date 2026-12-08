@@ -58,7 +58,9 @@ looks in `keys.json` first, then in the vault.
 - Encryption: scrypt (N=2^17, r=8, p=1) + AES-256-GCM. While unlocked only the derived key is kept in memory
   (main process). Private keys never reach the UI unless you use *show private key* (asks for the password again).
 - **HD seeds**: generate a 12/24-word BIP39 seed or import one (optional BIP39 passphrase), then *derive next*
-  addresses at `m/44'/195'/0'/0/i` (the standard TRON path used by TronLink / Ledger).
+  addresses at `m/44'/195'/0'/0/i` (the standard TRON path used by TronLink / Ledger). *derive index* derives one
+  specific index (0 to 2^31-1), e.g. to bring back a removed key; the seed table lists missing indexes (below the next
+  index, no key in the vault) and clicking one fills it in. An index already in the vault is rejected.
 - **Single keys**: random key, import a private key, or add a watch-only address.
 - **Settings**: import all `keys.json` entries into the vault, change password.
 - New addresses are not on chain until they receive TRX: select one and use *fund* to send 1 TRX from a funded key.

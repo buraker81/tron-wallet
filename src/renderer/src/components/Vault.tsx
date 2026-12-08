@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { MnemonicInfo, PublicKey, VaultStatus } from '../../../shared/types'
 import { Field, short } from '../ui'
+import { formatRanges, hdGaps, parseHdIndex } from '../../../shared/hd'
 
 // ---------- small building blocks ----------
 
@@ -244,10 +245,27 @@ function HdSection({ onCreated, showSecret }: {
   const [reveal, setReveal] = useState<string>()
   const [msg, setMsg] = useState<{ ok?: string; err?: string }>({})
 
+  const [at, setAt] = useState<Record<string, string>>({})
+
   const load = () => window.api.listMnemonics().then(setSeeds).catch((e) => setMsg({ err: e.message }))
   useEffect(() => {
     load()
+    // a key removed elsewhere (address list) opens a gap: refresh quietly (may be locked by then)
+    return window.api.onVaultChanged(() => {
+      window.api.listMnemonics().then(setSeeds).catch(() => {})
+    })
   }, [])
+
+  const deriveAt = (s: MnemonicInfo, raw: string) =>
+    run(async () => {
+      const p = parseHdIndex(raw)
+      if (p.index === undefined) throw new Error(p.error)
+      const k = await window.api.deriveAt(s.id, p.index)
+      onCreated([k])
+      setAt((a) => ({ ...a, [s.id]: '' }))
+      setMsg({ ok: `derived /${p.index} as #${k.id} ${short(k.address)}` })
+      load()
+    })
 
   const run = async (fn: () => Promise<void>) => {
     setMsg({})
@@ -281,12 +299,16 @@ function HdSection({ onCreated, showSecret }: {
               <th>words</th>
               <th>derived</th>
               <th>next index</th>
+              <th title="indexes below next index with no key in the vault (removed)">missing</th>
               <th>derive</th>
+              <th>derive index</th>
               <th />
             </tr>
           </thead>
           <tbody>
-            {seeds.map((s) => (
+            {seeds.map((s) => {
+              const gaps = hdGaps(s.indexes ?? [], s.nextIndex)
+              return (
               <tr key={s.id}>
                 <td>
                   {s.name} {s.hasPassphrase && <span className="muted">+passphrase</span>}
@@ -294,6 +316,15 @@ function HdSection({ onCreated, showSecret }: {
                 <td>{s.words}</td>
                 <td>{s.derived}</td>
                 <td className="mono">/{s.nextIndex}</td>
+                <td className="mono" title={gaps.length ? `missing: ${formatRanges(gaps)}` : undefined}>
+                  {gaps.length === 0 && <span className="muted">-</span>}
+                  {gaps.slice(0, 5).map((g) => (
+                    <button key={g} className="link" title={`fill in /${g}`} onClick={() => setAt((a) => ({ ...a, [s.id]: String(g) }))}>
+                      /{g}
+                    </button>
+                  ))}
+                  {gaps.length > 5 && <span className="muted"> +{gaps.length - 5} more</span>}
+                </td>
                 <td className="nowrap">
                   <input
                     className="count"
@@ -315,11 +346,24 @@ function HdSection({ onCreated, showSecret }: {
                     derive next
                   </button>
                 </td>
+                <td className="nowrap">
+                  <input
+                    className="count"
+                    placeholder={gaps.length ? String(gaps[0]) : 'index'}
+                    value={at[s.id] ?? ''}
+                    onChange={(e) => setAt((a) => ({ ...a, [s.id]: e.target.value.replace(/[^0-9]/g, '') }))}
+                    onKeyDown={(e) => e.key === 'Enter' && deriveAt(s, at[s.id] ?? '')}
+                  />{' '}
+                  <button className="small-btn" disabled={!at[s.id]} onClick={() => deriveAt(s, at[s.id] ?? '')}>
+                    derive
+                  </button>
+                </td>
                 <td>
                   <button className="link" onClick={() => setReveal(s.id)}>show phrase</button>
                 </td>
               </tr>
-            ))}
+              )
+            })}
           </tbody>
         </table>
       )}

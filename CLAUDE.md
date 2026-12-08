@@ -106,7 +106,8 @@ operations bitmask editor), nodes (custom nodes, API keys header/URL, Nile), red
 generation + fund/activate, delegation (lock, reclaim), multisig + notes + sign-tx tab, automatic signer selection
 (moved owner works), fee estimates + receipts, history v2 (SQLite cache, filters, charts, paging), live mode,
 rate-limit queue, rescue script, packaging (dmg / nsis / AppImage), generic tokens (TRC20 / TRC10 list, balances,
-send-token, live / history labels).
+send-token, live / history labels), HD derive at a specific index (`vault.deriveAt`, missing indexes shown per seed,
+helpers in `src/shared/hd.ts`).
 
 ## Goals / open items
 
@@ -114,7 +115,6 @@ send-token, live / history labels).
    delegate/reclaim, claim. Fix whatever the logs show.
 2. Mainnet: user should add a TronGrid API key (nodes → TronGrid Mainnet → edit); keyless works but is slow.
 3. Uncommitted: `vault.ts` auto-lock changed 15 → 90 min (user's edit); README still says 15 minutes.
-4. HD: re-derive a specific index (a removed HD key can't come back via "derive next").
 5. Generic tokens: done; untested end to end with a real broadcast (user). Possible next: per-token balance chart,
    token history filter by contract.
 6. Custom contract call / raw tx builder for experiments.
