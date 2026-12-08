@@ -10,7 +10,7 @@ Repo: https://github.com/buraker81/tron-wallet (kept **private**; it was made pu
 ## Stack and layout
 
 Electron + electron-vite + React + TypeScript, TronWeb 6 (main process only), IBM Plex Mono via @fontsource,
-plain CSS (`src/renderer/src/styles.css`, CSS variables, light/dark themes). No UI library, no test framework yet.
+plain CSS (`src/renderer/src/styles.css`, CSS variables, light/dark themes). No UI library. Unit tests: vitest (`test/`).
 
 - `src/main/` (Node side, holds all secrets)
   - `index.ts` window + IPC; every handler wrapped as `{ok, data | error}`
@@ -29,7 +29,7 @@ plain CSS (`src/renderer/src/styles.css`, CSS variables, light/dark themes). No 
     one `getSignWeight` → signers (explicit, or **automatic** from the on-chain permission) → sign → broadcast if
     threshold met else return a pending partially-signed tx; plus sign-tx tools (inspect / sign / broadcast JSON)
   - `estimate.ts` fee model (bandwidth staked/free/burn, energy via `estimateEnergy`, activation, memo, multisig,
-    permission update fees from `getChainParameters`)
+    permission update fees from `getChainParameters`); the pure cost math lives in `feeModel.ts`
   - `history.ts`, `historyCache.ts` TronGrid v1 history, SQLite cache (`cache.sqlite`, `node:sqlite`), paged queries
   - `live.ts` live mode: polls latest block, scans blocks for watched addresses
 - `src/preload/index.ts` exposes `window.api` (channel list must include every new IPC handler)
@@ -54,7 +54,10 @@ Local, git-ignored files next to `keys.json`: `nodes.json`, `tokens.json`, `vaul
 
 ## Verifying changes
 
-- `npm run build` runs typecheck (node + web tsconfigs) then builds. Run it before every commit.
+- `npm run build` runs typecheck (node + web + test tsconfigs) then builds; `npm test` runs the vitest unit tests
+  (`test/*.test.ts`, node env, no network: units, operations, signers, hd, historyData, feeModel, ratelimit with fake
+  timers). Run both before every commit; new pure logic gets a test (add it to `tsconfig.test.json` if outside
+  `src/shared`).
 - Electron smoke test: start `npx electron-vite dev` with `KEYS_FILE/NODES_FILE/VAULT_FILE` pointing to scratch files,
   check the log has no errors, kill it.
 - **UI**: `npm run dev` then open `http://localhost:5173` in a browser — without the preload, `mockApi.ts` provides
@@ -107,7 +110,7 @@ generation + fund/activate, delegation (lock, reclaim), multisig + notes + sign-
 (moved owner works), fee estimates + receipts, history v2 (SQLite cache, filters, charts, paging), live mode,
 rate-limit queue, rescue script, packaging (dmg / nsis / AppImage), generic tokens (TRC20 / TRC10 list, balances,
 send-token, live / history labels), HD derive at a specific index (`vault.deriveAt`, missing indexes shown per seed,
-helpers in `src/shared/hd.ts`).
+helpers in `src/shared/hd.ts`), vitest unit tests.
 
 ## Goals / open items
 
@@ -119,5 +122,4 @@ helpers in `src/shared/hd.ts`).
    token history filter by contract.
 6. Custom contract call / raw tx builder for experiments.
 7. Node sanity check: compare genesis block to catch a node added under the wrong network.
-8. Real tests: add vitest for pure logic (`operations`, `signers`, fee model, `ratelimit`, `historyData`);
-   today testing is ad-hoc tsx scripts.
+8. ~~Real tests~~ done: vitest for pure logic (`npm test`). Backend calls against Shasta are still ad-hoc tsx scripts.

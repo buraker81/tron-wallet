@@ -15,9 +15,7 @@ import { prepare, signersFor } from './multisig'
 import { BUILDERS, TOKEN_FEE_LIMIT_TRX, trc20TransferParams } from './tron'
 import { getToken } from './tokens'
 import type { FeeEstimate, TxAction, TxOptions } from '../shared/types'
-
-const SIG_BYTES = 67
-const RESULT_BYTES = 64
+import { bandwidthCost, energyBurnTrx, txBytes } from './feeModel'
 
 export async function estimateTx(action: TxAction, id: number, args: any[], opts?: TxOptions): Promise<FeeEstimate> {
   const t = tw()
@@ -33,7 +31,7 @@ export async function estimateTx(action: TxAction, id: number, args: any[], opts
   // signature count of the real tx (explicit signers, or what automatic selection would pick)
   const signerIds = await signersFor(t, tx, id, opts).catch(() => [id])
   const sigs = Math.max(1, new Set(signerIds.map((sid) => listKeys().find((k) => k.id === sid)?.address)).size)
-  const bytes = tx.raw_data_hex.length / 2 + 3 + sigs * SIG_BYTES + RESULT_BYTES
+  const bytes = txBytes(tx.raw_data_hex, sigs)
   const staked = Math.max(0, (res?.NetLimit ?? 0) - (res?.NetUsed ?? 0))
   const free = Math.max(0, (res?.freeNetLimit ?? 0) - (res?.freeNetUsed ?? 0))
   const fees: FeeEstimate['fees'] = []
@@ -50,17 +48,16 @@ export async function estimateTx(action: TxAction, id: number, args: any[], opts
     createsAccount = !to || Object.keys(to).length === 0
   }
 
-  let bandwidth: FeeEstimate['bandwidth']
+  const bandwidth = bandwidthCost({
+    bytes,
+    staked,
+    free,
+    createsAccount,
+    transactionFee: p('getTransactionFee', 1000),
+    createAccountFee: p('getCreateAccountFee', 100_000)
+  })
   if (createsAccount) {
-    const burn = staked >= bytes ? 0 : p('getCreateAccountFee', 100_000) / SUN
-    bandwidth = { source: burn ? 'burn' : 'staked', available: { staked, free }, burnTrx: burn }
     fees.push({ label: 'activate new account', trx: p('getCreateNewAccountFeeInSystemContract', 1_000_000) / SUN })
-  } else if (staked >= bytes) {
-    bandwidth = { source: 'staked', available: { staked, free }, burnTrx: 0 }
-  } else if (free >= bytes) {
-    bandwidth = { source: 'free', available: { staked, free }, burnTrx: 0 }
-  } else {
-    bandwidth = { source: 'burn', available: { staked, free }, burnTrx: (bytes * p('getTransactionFee', 1000)) / SUN }
   }
 
   // energy: only smart contract calls
@@ -91,7 +88,7 @@ export async function estimateTx(action: TxAction, id: number, args: any[], opts
     }
   }
   const availEnergy = Math.max(0, (res?.EnergyLimit ?? 0) - (res?.EnergyUsed ?? 0))
-  const energyBurn = (Math.max(0, required - availEnergy) * p('getEnergyFee', 100)) / SUN
+  const energyBurn = energyBurnTrx(required, availEnergy, p('getEnergyFee', 100))
   if (trc20 && energyBurn > TOKEN_FEE_LIMIT_TRX) {
     warnings.push(`energy cost ${energyBurn.toFixed(2)} trx is above the ${TOKEN_FEE_LIMIT_TRX} trx fee limit, the tx would fail`)
   }
