@@ -121,13 +121,10 @@ check (genesis block per network), contract tab (custom contract read / send).
 
 ## Goals / open items
 
+Done items and commits are tracked in `STATE.md`. Open:
+
 1. **End-to-end check on Shasta with funded keys** (user): moved owner send, 2-of-N multisig via sign-tx,
-   delegate/reclaim, claim. Fix whatever the logs show.
+   delegate/reclaim, claim, non-USDT TRC20 + TRC10 sends, contract-tab send. Fix whatever the logs show.
 2. Mainnet: user should add a TronGrid API key (nodes → TronGrid Mainnet → edit); keyless works but is slow.
-3. Uncommitted: `vault.ts` auto-lock changed 15 → 90 min (user's edit); README still says 15 minutes.
-5. Generic tokens: done, incl. per-token balance chart, history token filter (listed / other) and per-token flows;
-   untested end to end with a real broadcast (user).
-6. ~~Custom contract call~~ done: contract tab (read with decoding / send via `contractCall` builder). Not done:
-   tuples / nested arrays, ABI fetch from chain, raw tx JSON builder; send untested with a real broadcast (user).
-7. ~~Node sanity check~~ done: genesis block compared on test / save / active node (`networks.ts` `genesis`).
-8. ~~Real tests~~ done: vitest for pure logic (`npm test`). Backend calls against Shasta are still ad-hoc tsx scripts.
+3. Contract tab extras: tuples / nested arrays, ABI fetch from chain, raw tx JSON builder.
+4. Backend calls against Shasta are still ad-hoc tsx scripts (vitest covers pure logic only).

@@ -14,15 +14,19 @@ merge. Agents working in parallel do **not** edit this file (they report back; t
 | G4 vitest: 57 tests (units, operations, signers, historyData, feeModel, ratelimit, hd); fee math in feeModel.ts | 2eae520, 54570b0 |
 | G8 token extras: balance series per token (TRC20 + TRC10), history token filter, per-token flows | a030a1f, 052ceb0 |
 | G7 node network check: genesis block per network on test / save / active node, mismatch notice | e9c0680 |
+| G6 contract tab: read (decoded) / send via `contractCall` builder, estimate with revert reason | cfb1bf7 |
 
-## In progress (background agents, steerable via SendMessage)
+## In progress
 
-| Goal | Agent | Status |
-|---|---|---|
-| G6 custom contract call / raw tx builder | contract-call | running |
+Nothing. Last integration check on origin/main: `npm run build` green, `npm test` 84/84, Electron dev start clean.
+
+## Open (not started)
+
+- Contract tab extras: tuples / nested arrays, ABI fetch from chain, raw tx JSON builder.
+- Integration tests against Shasta (today ad-hoc tsx scripts).
 
 ## Needs the user
 
 - End-to-end broadcasts on Shasta with funded keys: moved owner send, 2-of-N multisig via sign-tx,
-  delegate / reclaim, claim, non-USDT TRC20 + TRC10 sends.
+  delegate / reclaim, claim, non-USDT TRC20 + TRC10 sends, contract-tab send, HD derive-at in the real app.
 - Mainnet TronGrid API key (nodes → TronGrid Mainnet → edit).
