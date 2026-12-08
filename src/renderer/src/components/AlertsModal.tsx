@@ -35,12 +35,14 @@ export function AlertsModal({
             />
             <span>quiet mode: log only, no desktop notification</span>
           </label>
-          <div className="ops-list">
+          <div className="alert-rules">
             {LIVE_ALERT_RULES.map((r) => (
-              <label key={r.rule} className="ops-item" title={r.hint}>
+              <label key={r.rule} className="alert-rule">
                 <input type="checkbox" checked={settings.rules[r.rule] !== false} onChange={() => toggle(r.rule)} />
-                <span>{r.label}</span>
-                <span className="muted">{r.hint}</span>
+                <span>
+                  {r.label}
+                  <span className="muted small block">{r.hint}</span>
+                </span>
               </label>
             ))}
           </div>
