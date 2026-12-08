@@ -12,3 +12,4 @@ init_plan.md
 scripts/rescue/*.env
 cache.sqlite*
 tokens.json
+docs/log/

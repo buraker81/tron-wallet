@@ -64,4 +64,4 @@ incoming txs, key migration, post-quantum (PQC) readiness, UI/UX polish. Fast an
 - Shared hot files (`src/shared/types.ts`, `src/main/index.ts`, `src/preload/index.ts`, `App.tsx`, `mockApi.ts`,
   `styles.css`): append-only additions, no reformatting, so merges stay trivial.
 - Each workstream: `npm run build` + `npm test` green, browser-mock check, commits in English with Co-Authored-By.
-- Conversations are logged in `docs/log/` (one file per session day/topic) so the history lives in git.
+- Conversation notes are kept locally in `docs/log/` (git-ignored).
