@@ -1,0 +1,98 @@
+import { GENESIS, SHASTA_USDT } from './setup'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { TronWeb } from 'tronweb'
+import { setNetwork, tw } from '../src/main/client'
+import { BUILDERS, balances, delegationInfo, getPermissions, listSRs, rewardInfo } from '../src/main/tron'
+import { prepare } from '../src/main/multisig'
+import { estimateTx } from '../src/main/estimate'
+import { contractRead } from '../src/main/contract'
+import { checkNode } from '../src/main/nodes'
+import { fetchRaw, processRows } from '../src/main/history'
+import { detectAnomalies } from '../src/shared/anomaly'
+import { mergeFeeds, totals } from '../src/shared/historyData'
+
+const fresh = () => TronWeb.address.fromPrivateKey(Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex')) as string
+
+beforeAll(() => {
+  setNetwork('shasta')
+})
+
+describe('shasta reads', () => {
+  it('node is on the shasta chain (genesis check)', async () => {
+    expect((await checkNode('trongrid-shasta')).status).toBe('ok')
+  })
+
+  it('balances / resources of the genesis account', async () => {
+    const b = await balances(GENESIS)
+    expect(b.activated).toBe(true)
+    expect(b.trx).toBeGreaterThan(0)
+    expect(b.energy.limit).toBeGreaterThanOrEqual(0)
+  })
+
+  it('an unused address is not activated', async () => {
+    const b = await balances(fresh())
+    expect(b.activated).toBe(false)
+  })
+
+  it('SRs, permissions, delegations, rewards', async () => {
+    expect((await listSRs()).length).toBeGreaterThan(0)
+    const p = await getPermissions(GENESIS)
+    // genesis accounts have no owner_permission field at all (defaults apply)
+    expect(p.owner === null || p.owner.keys.length > 0).toBe(true)
+    const d = await delegationInfo(GENESIS)
+    expect(Array.isArray(d.out)).toBe(true)
+    const r = await rewardInfo(GENESIS)
+    expect(r.claimable).toBeGreaterThanOrEqual(0)
+  })
+
+  it('USDT balanceOf via contract read', async () => {
+    const r = await contractRead({ contract: SHASTA_USDT, signature: 'balanceOf(address)', values: [GENESIS], callValue: '0', feeLimit: '100' }, GENESIS, 'uint256')
+    expect(r).toBeTruthy()
+  })
+})
+
+describe('shasta tx building (no broadcast)', () => {
+  it('builds a TRX transfer with a note and longer expiration', async () => {
+    const t = tw()
+    const tx0 = await BUILDERS.sendTrx(t, GENESIS, [fresh(), 1])
+    const tx = await prepare(t, tx0, { note: 'int test', expireMinutes: 30 })
+    expect(tx.raw_data.contract[0].type).toBe('TransferContract')
+    expect(tx.raw_data.data).toBeTruthy()
+    expect(tx.raw_data.expiration - tx.raw_data.timestamp).toBeGreaterThan(20 * 60_000)
+    expect(tx.signature).toBeUndefined()
+  })
+
+  it('builds stake / vote / delegate txs', async () => {
+    const t = tw()
+    expect((await BUILDERS.stake(t, GENESIS, [1, 'ENERGY'])).raw_data.contract[0].type).toBe('FreezeBalanceV2Contract')
+    const sr = (await listSRs())[0].address
+    expect((await BUILDERS.vote(t, GENESIS, [{ [sr]: 1 }])).raw_data.contract[0].type).toBe('VoteWitnessContract')
+  })
+
+  it('estimates a TRX send to a new address (activation fee)', async () => {
+    const e = await estimateTx('sendTrx', 1, [fresh(), 1])
+    expect(e.bytes).toBeGreaterThan(0)
+    expect(e.fees.some((f) => /activ/i.test(f.label))).toBe(true)
+  })
+
+  it('estimates a USDT transfer (energy)', async () => {
+    const e = await estimateTx('sendToken', 1, [`shasta:trc20:${SHASTA_USDT}`, fresh(), '1'])
+    expect(e.energy.required).toBeGreaterThan(10_000)
+  })
+})
+
+describe('shasta history', () => {
+  it('fetches, processes and analyses one page of history', async () => {
+    const all = await fetchRaw(GENESIS, 'all')
+    const trc20 = await fetchRaw(GENESIS, 'trc20')
+    expect(all.rows.length).toBeGreaterThan(0)
+    const items = mergeFeeds(await processRows(GENESIS, 'all', all.rows), await processRows(GENESIS, 'trc20', trc20.rows))
+    for (const x of items) {
+      const parts = Object.values(x.fees).reduce((s, v) => s + v, 0)
+      if (x.paidByMe && x.kind !== 'trc20') expect(Math.abs(parts - x.feeTrx)).toBeLessThan(1e-6)
+    }
+    const t = totals(items)
+    expect(t.txs).toBe(items.length)
+    expect(Array.isArray(detectAnomalies(items, { own: [GENESIS], listed: [] }))).toBe(true)
+  })
+})

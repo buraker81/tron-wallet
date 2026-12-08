@@ -72,7 +72,8 @@ Local, git-ignored files next to `keys.json`: `nodes.json`, `tokens.json`, `cont
 - **UI**: `npm run dev` then open `http://localhost:5173` in a browser — without the preload, `mockApi.ts` provides
   fake data (vault, multisig pending flow, history, rate-limit error on mainnet #2, moved-owner scenario on #1).
   Screenshots can't be taken of the Electron window (no screen-recording permission); use the browser preview.
-- Backend: small `npx tsx` scripts importing `src/main/*.ts` against Shasta (genesis account
+- Backend: `npm run test:shasta` (vitest, `test-int/`, network, read-only: builds and estimates txs, never broadcasts;
+  scratch data files via env in `test-int/setup.ts`). Ad-hoc: small `npx tsx` scripts importing `src/main/*.ts` against Shasta (genesis account
   `TXyZjVcYurrbE43b2MfMtN34uA3tJL85zy` has resources and history; build txs without broadcasting). No funded key is
   available to the assistant, so successful broadcasts can't be tested end to end — the user tests those.
 
@@ -140,4 +141,4 @@ Done items and commits are tracked in `STATE.md`. Open:
    delegate/reclaim, claim, non-USDT TRC20 + TRC10 sends, contract-tab send. Fix whatever the logs show.
 2. Mainnet: user should add a TronGrid API key (nodes → TronGrid Mainnet → edit); keyless works but is slow.
 3. Contract tab extras: tuples / nested arrays, ABI fetch from chain, raw tx JSON builder.
-4. Backend calls against Shasta are still ad-hoc tsx scripts (vitest covers pure logic only).
+4. Shasta integration suite (`npm run test:shasta`) covers reads, building, estimates and history; extend it per feature.

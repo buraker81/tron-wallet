@@ -29,7 +29,6 @@ Previously: nothing. Last integration check on origin/main: `npm run build` gree
 ## Open (not started)
 
 - Contract tab extras: tuples / nested arrays, ABI fetch from chain, raw tx JSON builder.
-- Integration tests against Shasta (today ad-hoc tsx scripts).
 
 ## Needs the user
 
