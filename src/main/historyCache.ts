@@ -31,6 +31,7 @@ import {
   totals
 } from '../shared/historyData'
 import { ZERO_FEES } from '../shared/txtypes'
+import { historyCsv } from '../shared/historyCsv'
 import { DEFAULT_ANOMALY_PARAMS, detectAnomalies, severityCounts, type Anomaly, type AnomalyParams } from '../shared/anomaly'
 import type {
   BalanceHistory,
@@ -524,4 +525,21 @@ export async function pastRecipients(address: string): Promise<{ addresses: stri
     if (item.direction === 'out' && item.counterparty && item.counterparty !== address) out.add(item.counterparty)
   }
   return { addresses: [...out], known: true }
+}
+
+/** All rows matching range + filters as CSV (accounting export), with key / contact labels and anomaly flags. */
+export async function historyExport(address: string, q: { days: number; filters: HistoryQuery['filters']; anomaly?: HistoryQuery['anomaly'] }): Promise<string> {
+  const network = getNetwork()
+  const acc = await account(network, address)
+  acc.merged ??= mergeFeeds([...acc.all.values()], [...acc.tokens.values()])
+  const listed = new Set(tokensFor(network).map((t) => t.address))
+  const labels = keyLabels()
+  const rows = applyFilters(inRange(acc.merged, q.days), q.filters, labels, listed)
+  const flags = new Map<string, string[]>()
+  for (const a of accountAnomalies(network, acc, { ...DEFAULT_ANOMALY_PARAMS, ...q.anomaly })) {
+    const l = flags.get(a.txid) ?? []
+    if (!l.includes(a.rule)) l.push(a.rule)
+    flags.set(a.txid, l)
+  }
+  return historyCsv(rows, labels, flags)
 }

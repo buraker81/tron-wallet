@@ -3,6 +3,7 @@ import type { Balances, MnemonicInfo, NetworkCheck, NetworkId, NodeConfig, NodeS
 import { DEFAULT_OPS } from '../../shared/operations'
 import { DEFAULT_ANOMALY_PARAMS, detectAnomalies, severityCounts } from '../../shared/anomaly'
 import { advise } from '../../shared/advisor'
+import { historyCsv } from '../../shared/historyCsv'
 import { assessRecipient, looksLikeAddress } from '../../shared/sendSafety'
 import type { Contact, ContactInput, ContactState } from '../../shared/types'
 import { applyFilters, cutSeries, dayList, feeBuckets, inRange, kindCounts, mergeFeeds, tokenSeries, totals } from '../../shared/historyData'
@@ -447,6 +448,8 @@ export function installMockApi() {
       const rewards = { claimable: 12.483921, lastClaim: Date.now() - 3 * 86400e3, nextClaim: Date.now() - 2 * 86400e3 }
       return wait({ suggestions: advise({ balances: b, rewards, window, windowDays: 30, prices }), windowDays: 30, window, prices }, 300)
     },
+    historyExport: (_a: string, q: any) =>
+      wait(historyCsv(applyFilters(inRange(mergeFeeds(mockAll, mockTrc20), q.days), q.filters, new Map()))),
     historySync: () => wait([], 1200),
     historyStop: () => wait(undefined),
     historyClear: () => wait(undefined),

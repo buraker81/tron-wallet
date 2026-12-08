@@ -271,6 +271,20 @@ export function History({ from, keys, network, balances }: {
             </button>
             <button
               className="ghost"
+              title="Download the rows of this range + filters as CSV"
+              onClick={async () => {
+                const csv = await window.api.historyExport(from.address, { days, filters, anomaly: loadAnomalyParams() })
+                const a = document.createElement('a')
+                a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
+                a.download = `history-${network}-${from.address}-${range}.csv`
+                a.click()
+                setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+              }}
+            >
+              export csv
+            </button>
+            <button
+              className="ghost"
               onClick={h.clear}
               title={`Delete this address's cached history (${res?.path ?? 'cache.sqlite'}) and download it again`}
             >

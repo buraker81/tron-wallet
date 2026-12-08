@@ -504,6 +504,8 @@ export interface Api {
   txReceipt(txid: string): Promise<TxReceipt>
   /** anomalies over the cached history in the last `days` days, newest first */
   historyAnomalies(address: string, days: number, params?: Partial<AnomalyParams>): Promise<Anomaly[]>
+  /** rows of the range + filters as CSV (accounting export) */
+  historyExport(address: string, q: { days: number; filters: Filters; anomaly?: Partial<AnomalyParams> }): Promise<string>
   /** optimization suggestions (account state + last 30 days of cached history + resource prices) */
   advice(address: string): Promise<AdviceResult>
   inspectTx(json: string): Promise<TxSummary>

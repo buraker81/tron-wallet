@@ -136,6 +136,7 @@ app.whenReady().then(() => {
   handle('liveSet', live.setLive)
   handle('historyQuery', historyCache.historyQuery)
   handle('historyAnomalies', historyCache.historyAnomalies)
+  handle('historyExport', historyCache.historyExport)
   handle('advice', insights.advice)
   handle('historySync', historyCache.syncHistory)
   handle('historyStop', historyCache.stopHistorySync)
