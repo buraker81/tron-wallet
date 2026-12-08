@@ -219,6 +219,12 @@ export interface HistoryItem {
   energy: number
   bandwidth: number
   note?: string
+  /** contract calls: 4-byte method selector (hex, no 0x) */
+  method?: string
+  /** contract call to approve(spender, amount) on a token (tokenContract = the token) */
+  approval?: { spender: string; unlimited: boolean; amount: string }
+  /** fees of an incoming tx (paid by the sender) were read from its receipt (incoming TRC20 transfers) */
+  receipt?: boolean
 }
 
 export interface BalancePoint {
