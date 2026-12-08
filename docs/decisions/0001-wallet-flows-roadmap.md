@@ -65,3 +65,28 @@ incoming txs, key migration, post-quantum (PQC) readiness, UI/UX polish. Fast an
   `styles.css`): append-only additions, no reformatting, so merges stay trivial.
 - Each workstream: `npm run build` + `npm test` green, browser-mock check, commits in English with Co-Authored-By.
 - Conversation notes are kept locally in `docs/log/` (git-ignored).
+
+## Phase 2 (decided 2026-12-09, after W1 / W2 / W4 merged)
+
+| # | Workstream | Owner | Branch |
+|---|---|---|---|
+| W5 | Batch payouts (CSV) + pre-sign review screen | agent (sonnet) | `w5-batch-review` |
+| W6 | Live alerts (desktop notifications) + portfolio values | agent (sonnet) | `w6-alerts-portfolio` |
+
+### W5 decisions
+- **Batch payouts**: paste or load CSV `address,amount[,token][,note]`; validate every row with `assessRecipient`
+  (sendSafety), dedupe, total per asset vs balance, fee estimate for the whole batch (per row `estimateTx`, with
+  activation counts); run sequentially through `runTx` with per-row status, stop / resume, export a result CSV
+  (txid per row). No new signing path.
+- **Review screen**: before any send from the forms, a modal shows the decoded tx (action, from, to, amount,
+  permission id, signers, note, estimated fee, risk findings from sendSafety / anomaly rules) and needs an explicit
+  confirm. Applies to mainnet always and to testnets when the setting "review before sign" is on (default on).
+
+### W6 decisions
+- **Live alerts**: live mode already sees new blocks; run the anomaly rules on each live hit for watched
+  addresses (incoming dust / zero-value / lookalike / fake token, outgoing from a watched address = possible
+  compromise if not sent by this app) and show an Electron desktop notification + a log line. Per-rule toggle and
+  a quiet mode in settings (localStorage).
+- **Portfolio**: mainnet only, USD values of TRX + listed tokens from a public price source (Tronscan token price
+  API, no key), cached 5 min, shown in the balances panel and as a total per address and for the whole wallet;
+  testnets show "no market value". No price → no value (never guessed).
