@@ -2,9 +2,9 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { keysPath } from './key'
-import { NETWORKS } from './networks'
-import type { NetworkId, NodeConfig, NodeState, NodeTestResult } from '../shared/types'
-import type { Policy } from './ratelimit'
+import { NETWORKS, genesisCheck } from './networks'
+import type { NetworkCheck, NetworkId, NodeConfig, NodeState, NodeTestResult } from '../shared/types'
+import { checkedFetch, throttled, type Policy } from './ratelimit'
 
 const DEFAULT_HEADER = 'TRON-PRO-API-KEY'
 
@@ -114,7 +114,11 @@ function validate(node: NodeConfig): void {
   if (node.apiKeyIn === 'url' && !node.apiKey) throw new Error('API key in URL needs a key')
 }
 
-export function saveNode(input: NodeConfig): NodeState {
+/**
+ * Saves a node after a genesis check: a node whose block 0 belongs to another known network is rejected.
+ * Unreachable nodes and unknown chains are saved with a warning.
+ */
+export async function saveNode(input: NodeConfig): Promise<NodeState> {
   const s = load()
   const node: NodeConfig = {
     ...input,
@@ -125,6 +129,16 @@ export function saveNode(input: NodeConfig): NodeState {
     apiKeyHeader: input.apiKeyHeader?.trim() || undefined
   }
   validate(node)
+  const prevNode = s.nodes.find((n) => n.id === node.id)
+  // built-ins keep their URL and network; only the key may change, so only custom nodes are checked
+  let warning: string | undefined
+  if (!prevNode?.builtin) {
+    const check = await genesisOf(node)
+    if (check.status === 'mismatch') throw new Error(mismatchMessage(node.network, check))
+    if (check.status === 'unknown') {
+      warning = `Saved, but the network could not be verified: ${check.error ?? 'unknown genesis block'}`
+    }
+  }
   const i = s.nodes.findIndex((n) => n.id === node.id)
   if (i >= 0) {
     const prev = s.nodes[i]
@@ -138,7 +152,7 @@ export function saveNode(input: NodeConfig): NodeState {
   } else {
     s.nodes.push({ ...node, id: randomUUID(), builtin: false })
   }
-  return persist()
+  return { ...persist(), warning }
 }
 
 export function deleteNode(id: string): NodeState {
@@ -158,24 +172,71 @@ export function selectNode(network: NetworkId, id: string): NodeState {
   return persist()
 }
 
-/** Pings /wallet/getnowblock and reports latency + latest block height. */
-export async function testNode(node: NodeConfig): Promise<NodeTestResult> {
-  const start = Date.now()
-  try {
-    const res = await fetch(`${nodeUrl(node)}/wallet/getnowblock`, {
+const label = (n: NetworkId): string => NETWORKS[n].label
+
+export function mismatchMessage(network: NetworkId, check: NetworkCheck): string {
+  const actual = check.actual ? label(check.actual) : 'another network'
+  const hint = check.actual ? ` Add it under ${label(check.actual)}.` : ''
+  return `This node is on ${actual}, not ${label(network)} (genesis block differs).${hint}`
+}
+
+function errorText(e: any): string {
+  const cause = e?.cause?.code || e?.cause?.message
+  return e?.name === 'TimeoutError' ? 'Timeout (8s)' : cause ? `${e.message} (${cause})` : e?.message
+}
+
+/** POST to the node through its rate-limit queue (same headers / key placement / pacing as TronWeb). */
+async function post(node: NodeConfig, path: string, body?: unknown): Promise<any> {
+  return throttled(nodeQueueKey(node), nodePolicy(node), async () => {
+    const res = await checkedFetch(`${nodeUrl(node)}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...nodeHeaders(node) },
+      body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(8000)
     })
-    const latencyMs = Date.now() - start
-    if (!res.ok) return { ok: false, latencyMs, error: `HTTP ${res.status} ${res.statusText}`.trim() }
-    const body: any = await res.json()
+    if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`.trim())
+    return res.json()
+  })
+}
+
+/** Genesis block id per node URL. Block 0 never changes, so one request per URL and session. */
+const genesisCache = new Map<string, string>()
+
+/** Fetches block 0 (one request, cached) and compares it with the genesis of the node's network. */
+async function genesisOf(node: NodeConfig): Promise<NetworkCheck> {
+  const url = nodeUrl(node)
+  let id = genesisCache.get(url)
+  if (!id) {
+    try {
+      const body = await post(node, '/wallet/getblockbynum', { num: 0 })
+      id = typeof body?.blockID === 'string' ? body.blockID : undefined
+      if (!id) return { status: 'unknown', error: body?.Error || 'Unexpected response to getblockbynum' }
+      genesisCache.set(url, id)
+    } catch (e: any) {
+      return { status: 'unknown', error: errorText(e) }
+    }
+  }
+  return genesisCheck(node.network, id)
+}
+
+/** Genesis check of a saved node (the active node at startup / after switching). */
+export async function checkNode(id: string): Promise<NetworkCheck> {
+  const node = load().nodes.find((n) => n.id === id)
+  if (!node) throw new Error('Node not found')
+  return genesisOf(node)
+}
+
+/** Pings /wallet/getnowblock (latency + latest block height), then runs the genesis check. */
+export async function testNode(node: NodeConfig): Promise<NodeTestResult> {
+  const start = Date.now()
+  let latencyMs = 0
+  try {
+    const body = await post(node, '/wallet/getnowblock').finally(() => (latencyMs = Date.now() - start))
     const block = body?.block_header?.raw_data?.number
     if (block === undefined) return { ok: false, latencyMs, error: body?.Error || 'Unexpected response' }
-    return { ok: true, latencyMs, block }
+    const network = await genesisOf(node)
+    return { ok: true, latencyMs, block, network }
   } catch (e: any) {
-    const cause = e?.cause?.code || e?.cause?.message
-    const error = e?.name === 'TimeoutError' ? 'Timeout (8s)' : cause ? `${e.message} (${cause})` : e?.message
-    return { ok: false, latencyMs: Date.now() - start, error }
+    return { ok: false, latencyMs: latencyMs || Date.now() - start, error: errorText(e) }
   }
 }

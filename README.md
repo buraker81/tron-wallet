@@ -177,6 +177,13 @@ see/edit API keys. TronGrid nodes for each network are built in.
 
 Nodes are stored in `nodes.json` next to `keys.json` (git-ignored because it holds API keys).
 
+**Network check**: a node's block 0 (genesis, one `getblockbynum` request, cached per URL) is compared with the
+known genesis block of the network it was added under (Shasta, Nile, Mainnet ids are hard-coded in
+`src/main/networks.ts`). Saving a node that is actually another known network (e.g. a Nile URL added as Shasta) is
+rejected with a message naming the real network; an unreachable node or an unknown chain (private net) is saved with
+a warning. *Test* shows the result in the status column, and when the active node of the current network is on the
+wrong chain (checked at startup and after switching), a red bar under the title says so.
+
 **API keys** can be sent as a header (default `TRON-PRO-API-KEY`, TronGrid style; header name is configurable) or
 in the URL (`API key in: url`): appended as `<full host>/<key>` (GetBlock, Chainstack, …) or placed wherever `{key}`
 appears in the full host, e.g. `https://rpc.ankr.com/premium-http/tron/{key}`.

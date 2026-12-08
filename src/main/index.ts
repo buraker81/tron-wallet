@@ -108,6 +108,7 @@ app.whenReady().then(() => {
   handle('deleteNode', nodes.deleteNode)
   handle('selectNode', nodes.selectNode)
   handle('testNode', nodes.testNode)
+  handle('checkNode', nodes.checkNode)
   handle('getNetwork', tron.getNetwork)
   handle('setNetwork', tron.setNetwork)
   handle('balances', tron.balances)

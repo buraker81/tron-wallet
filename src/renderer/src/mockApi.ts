@@ -1,5 +1,5 @@
 // Dev-only fake API for previewing the UI in a browser. Never used inside Electron.
-import type { Balances, MnemonicInfo, NetworkId, NodeState, PublicKey, TokenConfig, TokenState, VaultStatus } from '../../shared/types'
+import type { Balances, MnemonicInfo, NetworkCheck, NetworkId, NodeConfig, NodeState, PublicKey, TokenConfig, TokenState, VaultStatus } from '../../shared/types'
 import { DEFAULT_OPS } from '../../shared/operations'
 import { applyFilters, cutSeries, dayList, feeBuckets, inRange, kindCounts, mergeFeeds, tokenSeries, totals } from '../../shared/historyData'
 
@@ -96,10 +96,27 @@ let nodes: NodeState = {
   nodes: [
     { id: 'trongrid-shasta', name: 'TronGrid Shasta', network: 'shasta', fullHost: 'https://api.shasta.trongrid.io', apiKey: 'a1b2c3d4-0000-1111-2222-333344445555', builtin: true },
     { id: 'local', name: 'local java-tron', network: 'shasta', fullHost: 'http://127.0.0.1:8090', apiKey: '' },
+    // added under the wrong network: genesis check reports a mismatch (select it to see the notice bar)
+    { id: 'misfiled', name: 'nile mirror', network: 'shasta', fullHost: 'https://nile.trongrid.io', apiKey: '' },
     { id: 'trongrid-nile', name: 'TronGrid Nile', network: 'nile', fullHost: 'https://nile.trongrid.io', apiKey: '', builtin: true },
     { id: 'trongrid-mainnet', name: 'TronGrid Mainnet', network: 'mainnet', fullHost: 'https://api.trongrid.io', apiKey: '', builtin: true }
   ]
 }
+
+/** genesis check by URL: a nile / shasta / api.trongrid.io host tells the real network, 127.0.0.1 is down */
+const mockCheck = (n: NodeConfig): NetworkCheck => {
+  if (n.fullHost.includes('127.0.0.1')) return { status: 'unknown', error: 'fetch failed (ECONNREFUSED)' }
+  const actual: NetworkId | undefined = n.fullHost.includes('nile')
+    ? 'nile'
+    : n.fullHost.includes('shasta')
+      ? 'shasta'
+      : n.fullHost.includes('api.trongrid.io')
+        ? 'mainnet'
+        : undefined
+  if (!actual) return { status: 'unknown', genesis: 'ab'.repeat(32), error: 'Genesis block does not match any known network' }
+  return { status: actual === n.network ? 'ok' : 'mismatch', actual, genesis: '0000000000000000d698d4192c56cb6be724a558448e2684802de4d6cd8690dc' }
+}
+const LABEL: Record<NetworkId, string> = { shasta: 'Shasta', nile: 'Nile', mainnet: 'Mainnet' }
 
 const wait = <T>(v: T, ms = 150) => new Promise<T>((r) => setTimeout(() => r(v), ms))
 const mockMultisig = (opts?: any) => {
@@ -267,10 +284,20 @@ export function installMockApi() {
     revealPrivateKey: (_id: number, pw: string) => (pw === 'wrong' ? Promise.reject(new Error('Wrong password')) : wait('9f1c'.repeat(16), 300)),
     revealMnemonic: () => wait({ phrase: PHRASE }, 300),
     listNodes: () => wait(nodes),
-    saveNode: (n: any) => wait((nodes = { ...nodes, nodes: [...nodes.nodes.filter((x) => x.id !== n.id), { ...n, id: n.id || String(Date.now()) }] })),
+    saveNode: (n: NodeConfig) => {
+      const c = mockCheck(n)
+      if (c.status === 'mismatch')
+        return Promise.reject(new Error(`This node is on ${LABEL[c.actual!]}, not ${LABEL[n.network]} (genesis block differs). Add it under ${LABEL[c.actual!]}.`))
+      nodes = { ...nodes, nodes: [...nodes.nodes.filter((x) => x.id !== n.id), { ...n, id: n.id || String(Date.now()) }] }
+      return wait({ ...nodes, warning: c.status === 'unknown' ? `Saved, but the network could not be verified: ${c.error}` : undefined }, 400)
+    },
     deleteNode: (id: string) => wait((nodes = { ...nodes, nodes: nodes.nodes.filter((x) => x.id !== id) })),
     selectNode: (net: NetworkId, id: string) => wait((nodes = { ...nodes, selected: { ...nodes.selected, [net]: id } })),
-    testNode: (n: any) => wait(n.fullHost.includes('127.0.0.1') ? { ok: false, latencyMs: 4, error: 'fetch failed (ECONNREFUSED)' } : { ok: true, latencyMs: 284, block: 70484606 }, 500),
+    testNode: (n: NodeConfig) => wait(n.fullHost.includes('127.0.0.1') ? { ok: false, latencyMs: 4, error: 'fetch failed (ECONNREFUSED)' } : { ok: true, latencyMs: 284, block: 70484606, network: mockCheck(n) }, 500),
+    checkNode: (id: string) => {
+      const n = nodes.nodes.find((x) => x.id === id)
+      return n ? wait(mockCheck(n), 300) : Promise.reject(new Error('Node not found'))
+    },
     getNetwork: () => wait(network),
     setNetwork: (n: NetworkId) => wait((network = n)),
     balances: (a: string) =>

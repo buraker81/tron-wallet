@@ -21,7 +21,8 @@ plain CSS (`src/renderer/src/styles.css`, CSS variables, light/dark themes). No 
   - `tokens.ts` `tokens.json`: built-in USDT per network + user-added TRC20 (contract) / TRC10 (id) tokens, metadata
     read on chain when added; `tokensFor(net)`, `findTrc20` / `findTrc10` lookups used by live, history, sign-tx
   - `nodes.ts` `nodes.json`: built-in TronGrid nodes per network + custom nodes; API key in header or URL
-    (`/<key>` or `{key}` placeholder); pacing policy per node
+    (`/<key>` or `{key}` placeholder); pacing policy per node; genesis check (`checkNode`; save rejects a node
+    whose block 0 is another known network)
   - `ratelimit.ts` per-host queue + retry on 429/403/503 (TronGrid "suspended for N s")
   - `tron.ts` reads (balances, SRs, permissions, delegations, rewards) and the **`BUILDERS` registry**: one unsigned
     tx builder per action, shared by send (`runAction`) and fee estimate
@@ -110,7 +111,8 @@ generation + fund/activate, delegation (lock, reclaim), multisig + notes + sign-
 (moved owner works), fee estimates + receipts, history v2 (SQLite cache, filters, charts, paging), live mode,
 rate-limit queue, rescue script, packaging (dmg / nsis / AppImage), generic tokens (TRC20 / TRC10 list, balances,
 send-token, live / history labels, per-token balance chart + history token filter), HD derive at a specific index
-(`vault.deriveAt`, missing indexes shown per seed, helpers in `src/shared/hd.ts`), vitest unit tests.
+(`vault.deriveAt`, missing indexes shown per seed, helpers in `src/shared/hd.ts`), vitest unit tests, node network
+check (genesis block per network).
 
 ## Goals / open items
 
@@ -121,5 +123,5 @@ send-token, live / history labels, per-token balance chart + history token filte
 5. Generic tokens: done, incl. per-token balance chart, history token filter (listed / other) and per-token flows;
    untested end to end with a real broadcast (user).
 6. Custom contract call / raw tx builder for experiments.
-7. Node sanity check: compare genesis block to catch a node added under the wrong network.
+7. ~~Node sanity check~~ done: genesis block compared on test / save / active node (`networks.ts` `genesis`).
 8. ~~Real tests~~ done: vitest for pure logic (`npm test`). Backend calls against Shasta are still ad-hoc tsx scripts.

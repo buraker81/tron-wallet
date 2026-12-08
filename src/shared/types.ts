@@ -378,6 +378,20 @@ export interface NodeState {
   path: string
   /** TRONGRID_API_KEY env var is set (used by built-in TronGrid nodes without a saved key) */
   envKey: boolean
+  /** set by saveNode when the genesis check could not confirm the network (node saved anyway) */
+  warning?: string
+}
+
+/**
+ * Genesis check: block 0 of the node compared with the known genesis of its network.
+ * ok = same chain; mismatch = genesis of another known network (`actual`); unknown = unreachable or a chain
+ * we don't know (private net).
+ */
+export interface NetworkCheck {
+  status: 'ok' | 'mismatch' | 'unknown'
+  actual?: NetworkId
+  genesis?: string
+  error?: string
 }
 
 export interface NodeTestResult {
@@ -385,6 +399,7 @@ export interface NodeTestResult {
   latencyMs: number
   block?: number
   error?: string
+  network?: NetworkCheck
 }
 
 export interface Api {
@@ -413,6 +428,8 @@ export interface Api {
   deleteNode(id: string): Promise<NodeState>
   selectNode(network: NetworkId, id: string): Promise<NodeState>
   testNode(node: NodeConfig): Promise<NodeTestResult>
+  /** genesis check of a saved node (cached per node URL, one request) */
+  checkNode(id: string): Promise<NetworkCheck>
   getNetwork(): Promise<NetworkId>
   setNetwork(n: NetworkId): Promise<NetworkId>
   balances(address: string): Promise<Balances>

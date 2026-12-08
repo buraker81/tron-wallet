@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { AccountPermissions, Balances, LiveActivity, LiveStatus, NetworkId, NodeConfig, NodeState, PublicKey, TokenState, TxReceipt, TxResult, VaultStatus } from '../../shared/types'
+import type { AccountPermissions, Balances, LiveActivity, LiveStatus, NetworkCheck, NetworkId, NodeConfig, NodeState, PublicKey, TokenState, TxReceipt, TxResult, VaultStatus } from '../../shared/types'
 import { TxContext, fmt, short } from './ui'
 import { SendToken, SendTrx } from './components/Send'
 import { TokensModal } from './components/TokensModal'
@@ -58,6 +58,8 @@ export default function App() {
   const [confirm, setConfirm] = useState<{ label: string; resolve: (ok: boolean) => void }>()
   const [copied, setCopied] = useState<string>()
   const [nodes, setNodes] = useState<NodeState>()
+  /** genesis checks per node id (active node at startup / after switching, plus node tests) */
+  const [checks, setChecks] = useState<Record<string, NetworkCheck>>({})
   const [nodesError, setNodesError] = useState<string>()
   const [showNodes, setShowNodes] = useState(false)
   const [tokenState, setTokenState] = useState<TokenState>()
@@ -186,6 +188,24 @@ export default function App() {
     loadKeys().then(refresh)
   }, [loadKeys, refresh])
 
+  // genesis check of the active node: catches a node added under the wrong network (cached in main per URL)
+  const activeSig = (() => {
+    const n = nodes?.nodes.find((x) => x.id === nodes.selected[network])
+    return n ? JSON.stringify([n.id, n.fullHost, n.apiKey, n.apiKeyIn]) : ''
+  })()
+  useEffect(() => {
+    if (!activeSig) return
+    const id = JSON.parse(activeSig)[0] as string
+    let stale = false
+    window.api
+      .checkNode(id)
+      .then((c) => !stale && setChecks((m) => ({ ...m, [id]: c })))
+      .catch(() => {})
+    return () => {
+      stale = true
+    }
+  }, [activeSig])
+
   const switchNetwork = async (n: NetworkId) => {
     await window.api.setNetwork(n)
     setNetwork(n)
@@ -291,11 +311,22 @@ export default function App() {
   const common = { keys, runTx, busy }
 
   const activeNode = nodes?.nodes.find((n) => n.id === nodes.selected[network])
+  const activeCheck = activeNode ? checks[activeNode.id] : undefined
 
   return (
     <TxContext.Provider value={{ keys, from: selected, memoFee, perms }}>
     <div className={`app ${network}`}>
       {network === 'mainnet' && <div className="mainnet-bar">mainnet: transactions are real</div>}
+      {activeNode && activeCheck?.status === 'mismatch' && (
+        <div className="notice-bar error-bar">
+          node {activeNode.name} answers with the genesis block of{' '}
+          {activeCheck.actual ? NETWORK_LABELS[activeCheck.actual] : 'another network'}, not {NETWORK_LABELS[network]}:
+          balances and transactions go to the wrong chain.{' '}
+          <button className="link" onClick={() => setShowNodes(true)}>
+            Fix it in nodes
+          </button>
+        </div>
+      )}
       {activeNode && isKeylessPublicGrid(activeNode, nodes?.envKey) && (
         <div className="notice-bar">
           Public TronGrid without an API key allows ~3 requests/s, so requests are queued and loading is slow.{' '}
@@ -555,7 +586,14 @@ export default function App() {
       )}
 
       {showNodes && nodes && (
-        <NodesModal state={nodes} network={network} onState={onNodes} onClose={() => setShowNodes(false)} />
+        <NodesModal
+          state={nodes}
+          network={network}
+          checks={checks}
+          onCheck={(id, c) => setChecks((m) => ({ ...m, [id]: c }))}
+          onState={onNodes}
+          onClose={() => setShowNodes(false)}
+        />
       )}
 
       {showTokens && tokenState && (

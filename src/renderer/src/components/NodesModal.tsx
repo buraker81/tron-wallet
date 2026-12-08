@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { NetworkId, NodeConfig, NodeState, NodeTestResult } from '../../../shared/types'
+import type { NetworkCheck, NetworkId, NodeConfig, NodeState, NodeTestResult } from '../../../shared/types'
 import { Field } from '../ui'
 
 export const NETWORK_LABELS: Record<NetworkId, string> = { shasta: 'Shasta', nile: 'Nile', mainnet: 'Mainnet' }
@@ -17,11 +17,16 @@ const mask = (k?: string) => (!k ? '—' : k.length <= 8 ? '••••' : `${k
 export function NodesModal({
   state,
   network,
+  checks,
+  onCheck,
   onState,
   onClose
 }: {
   state: NodeState
   network: NetworkId
+  /** genesis checks per saved node id (from App) */
+  checks: Record<string, NetworkCheck>
+  onCheck: (id: string, c: NetworkCheck) => void
   onState: (s: NodeState) => void
   onClose: () => void
 }) {
@@ -29,11 +34,15 @@ export function NodesModal({
   const [reveal, setReveal] = useState<Record<string, boolean>>({})
   const [tests, setTests] = useState<Record<string, NodeTestResult | 'testing'>>({})
   const [error, setError] = useState<string>()
+  const [warning, setWarning] = useState<string>()
 
   const run = async (fn: () => Promise<NodeState>) => {
     setError(undefined)
+    setWarning(undefined)
     try {
-      onState(await fn())
+      const s = await fn()
+      setWarning(s.warning)
+      onState(s)
       return true
     } catch (e: any) {
       setError(e.message)
@@ -45,6 +54,7 @@ export function NodesModal({
     setTests((t) => ({ ...t, [key]: 'testing' }))
     const r = await window.api.testNode(node)
     setTests((t) => ({ ...t, [key]: r }))
+    if (key !== '__form' && r.network) onCheck(key, r.network)
   }
 
   const nets = Object.keys(NETWORK_LABELS) as NetworkId[]
@@ -62,6 +72,7 @@ export function NodesModal({
           Saved locally in <span className="mono">{state.path}</span> (git-ignored, contains API keys).
         </div>
         {error && <div className="error">{error}</div>}
+        {warning && <div className="warn">{warning}</div>}
 
         <table className="nodes">
           <thead>
@@ -108,7 +119,8 @@ export function NodesModal({
                         )}
                       </td>
                       <td>
-                        <TestStatus t={t} />
+                        {(t || !checks[n.id]) && <TestStatus t={t} />}
+                        <NetworkStatus c={t && t !== 'testing' ? t.network : checks[n.id]} network={net} />
                       </td>
                       <td className="nowrap">
                         <button className="link" onClick={() => test(n)}>
@@ -207,11 +219,31 @@ export function NodesModal({
               <button onClick={() => test(editing, '__form')}>Test connection</button>
               <button onClick={() => setEditing(undefined)}>Cancel</button>
               <TestStatus t={tests.__form} />
+              {tests.__form && tests.__form !== 'testing' && (
+                <NetworkStatus c={tests.__form.network} network={editing.network} />
+              )}
             </div>
           </div>
         )}
       </div>
     </div>
+  )
+}
+
+/** Genesis check: same chain / other known network / could not verify. */
+function NetworkStatus({ c, network }: { c?: NetworkCheck; network: NetworkId }) {
+  if (!c) return null
+  if (c.status === 'ok') return <span className="ok small block">network ok (genesis matches)</span>
+  if (c.status === 'mismatch')
+    return (
+      <span className="error small block" title={c.genesis}>
+        wrong network: this is {c.actual ? NETWORK_LABELS[c.actual] : 'another network'}, not {NETWORK_LABELS[network]}
+      </span>
+    )
+  return (
+    <span className="warn small block" title={c.genesis ?? c.error}>
+      network unverified{c.error ? `: ${c.error}` : ''}
+    </span>
   )
 }
 
