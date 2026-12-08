@@ -1,0 +1,28 @@
+# Work state
+
+Single source of truth for what is done and what is in progress. Updated by the coordinating session after each
+merge. Agents working in parallel do **not** edit this file (they report back; the coordinator updates it).
+
+## Done (on origin/main)
+
+| Item | Commit |
+|---|---|
+| Generic tokens: TRC20 / TRC10 list, balances, send-token, live / history / sign-tx labels | dde4feb |
+| Packaging (dmg / nsis / AppImage) | b86c196 |
+| Vault auto-lock 90 min (README + mock updated) | 246288b |
+
+## In progress (background agents, steerable via SendMessage)
+
+| Goal | Agent | Status |
+|---|---|---|
+| G4 vitest for pure logic | tests | running |
+| G5 HD re-derive a specific index | hd-index | running |
+| G6 custom contract call / raw tx builder | contract-call | running |
+| G7 node sanity check (genesis block per network) | node-check | running |
+| G8 token extras: per-token balance chart, history filter by contract | token-extras | running |
+
+## Needs the user
+
+- End-to-end broadcasts on Shasta with funded keys: moved owner send, 2-of-N multisig via sign-tx,
+  delegate / reclaim, claim, non-USDT TRC20 + TRC10 sends.
+- Mainnet TronGrid API key (nodes → TronGrid Mainnet → edit).
