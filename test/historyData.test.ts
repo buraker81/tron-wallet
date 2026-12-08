@@ -2,13 +2,16 @@ import { describe, expect, it } from 'vitest'
 import {
   DAY,
   EMPTY_FILTERS,
+  OTHER_TOKENS,
   applyFilters,
+  cutSeries,
   dayKey,
   dayList,
   feeBuckets,
   inRange,
   kindCounts,
   mergeFeeds,
+  tokenSeries,
   totals,
   usdtSeries
 } from '../src/shared/historyData'
@@ -178,5 +181,56 @@ describe('day series', () => {
     expect(b).toHaveLength(Math.ceil(365 / 7))
     expect(b[0]).toMatchObject({ start: days[0], fee: 2, txs: 1 })
     expect(b[b.length - 1]).toMatchObject({ fee: 1, txs: 1 })
+  })
+})
+
+describe('tokens', () => {
+  const USDT = 'TUsdt'
+  const KK = 'TKkusdt'
+  const days = dayList(5, NOW)
+  const transfers = [
+    item({ txid: 'u1', kind: 'trc20', tokenContract: USDT, isUsdt: true, sign: 1, value: 10, unit: 'usdt', time: NOW - 3 * DAY }),
+    item({ txid: 'k1', kind: 'trc20', tokenContract: KK, sign: 1, value: 50, unit: 'kkusdt', time: NOW - 3 * DAY }),
+    item({ txid: 'k2', kind: 'trc20', tokenContract: KK, sign: -1, value: 20, unit: 'kkusdt', time: NOW - DAY }),
+    item({ txid: 'k3', kind: 'trc20', tokenContract: KK, sign: -1, value: 99, unit: 'kkusdt', time: NOW - DAY, result: 'REVERT' }),
+    item({ txid: 'f1', kind: 'trc20', tokenContract: 'TFake', sign: 1, value: 0.001, unit: 'usdt', time: NOW - 2 * DAY }),
+    item({ txid: 't10', kind: 'trc10', tokenContract: '1000655', sign: 1, value: 7, unit: 'jp', time: NOW - 2 * DAY }),
+    item({ txid: 'trx', kind: 'transfer', sign: 1, value: 3, unit: 'trx', time: NOW - 2 * DAY })
+  ]
+
+  it('tokenSeries rebuilds one contract backwards from the current balance', () => {
+    expect(tokenSeries(transfers, KK, 100, days).map((p) => p.value)).toEqual([70, 120, 120, 100, 100])
+    expect(tokenSeries(transfers, '1000655', 7, days).map((p) => p.value)).toEqual([0, 0, 7, 7, 7])
+  })
+
+  it('tokenSeries with the USDT contract matches usdtSeries', () => {
+    expect(tokenSeries(transfers, USDT, 25, days)).toEqual(usdtSeries(transfers, 25, days))
+  })
+
+  it('cutSeries keeps days from the oldest cached row of an incomplete feed', () => {
+    const pts = tokenSeries(transfers, KK, 100, days)
+    expect(cutSeries(pts, { complete: true, oldest: NOW - DAY }, days)).toEqual({ points: pts })
+    expect(cutSeries(pts, { complete: false, oldest: NOW - 10 * DAY }, days)).toEqual({ points: pts })
+    const cut = cutSeries(pts, { complete: false, oldest: NOW - DAY }, days)
+    expect(cut.cutFrom).toBe(dayKey(NOW - DAY))
+    expect(cut.points.map((p) => p.day)).toEqual(days.slice(-2))
+  })
+
+  it('token filter: one contract, other (unlisted) tokens, none', () => {
+    const listed = new Set([USDT, KK, '1000655'])
+    const ids = (token: string) => applyFilters(transfers, { ...EMPTY_FILTERS, token }, new Map(), listed).map((x) => x.txid)
+    expect(ids(KK)).toEqual(['k1', 'k2', 'k3'])
+    expect(ids('1000655')).toEqual(['t10'])
+    expect(ids(OTHER_TOKENS)).toEqual(['f1'])
+    expect(ids('')).toHaveLength(transfers.length)
+    expect(applyFilters(transfers, { ...EMPTY_FILTERS, token: undefined }, new Map())).toHaveLength(transfers.length)
+  })
+
+  it('totals: in / out per token, successful transfers only; usdt figures stay official-only', () => {
+    const t = totals(transfers)
+    expect(t.tokens.find((f) => f.contract === KK)).toEqual({ contract: KK, unit: 'kkusdt', in: 50, out: 20 })
+    expect(t.tokens.find((f) => f.contract === 'TFake')?.in).toBe(0.001)
+    expect(t.usdtIn).toBe(10)
+    expect(t.tokens.map((f) => f.contract).sort()).toEqual(['1000655', KK, 'TFake', USDT].sort())
   })
 })
