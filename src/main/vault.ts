@@ -18,7 +18,7 @@ const ethers: any = (utils as any).ethersUtils
 
 const KDF = { N: 2 ** 17, r: 8, p: 1 }
 const MAXMEM = 256 * 1024 * 1024
-const AUTO_LOCK_MS = 15 * 60 * 1000
+const AUTO_LOCK_MS = 90 * 60 * 1000
 export const TRON_PATH = (index: number) => `m/44'/195'/0'/0/${index}`
 
 interface StoredMnemonic {

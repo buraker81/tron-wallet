@@ -54,7 +54,7 @@ Besides `keys.json` you can keep keys in an encrypted **vault** (`vault.json` ne
 Both sources show up in the address list (tagged `file`, `hd`, `random`, `imported`, `watch`), and `getKey(id)`
 looks in `keys.json` first, then in the vault.
 
-- Create / unlock / lock from the top of the sidebar. Auto-locks after 15 minutes of inactivity.
+- Create / unlock / lock from the top of the sidebar. Auto-locks after 90 minutes of inactivity.
 - Encryption: scrypt (N=2^17, r=8, p=1) + AES-256-GCM. While unlocked only the derived key is kept in memory
   (main process). Private keys never reach the UI unless you use *show private key* (asks for the password again).
 - **HD seeds**: generate a 12/24-word BIP39 seed or import one (optional BIP39 passphrase), then *derive next*
