@@ -113,7 +113,12 @@ export function isLookalike(a: string, b: string, prefix: number, suffix: number
   return a.slice(1, 1 + prefix) === b.slice(1, 1 + prefix) && a.slice(-suffix) === b.slice(-suffix)
 }
 
-const fmt = (n: number) => (Math.abs(n) >= 1000 ? Math.round(n).toLocaleString('en-US') : String(Math.round(n * 1e6) / 1e6))
+const fmt = (n: number) =>
+  Math.abs(n) >= 1000
+    ? Math.round(n).toLocaleString('en-US')
+    : n !== 0 && Math.abs(n) < 1e-6
+      ? n.toExponential(2)
+      : String(Math.round(n * 1e6) / 1e6)
 
 /** Run every rule over the items (any order). Returns flags newest first. */
 export function detectAnomalies(
