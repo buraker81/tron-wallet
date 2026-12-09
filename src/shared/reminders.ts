@@ -9,7 +9,7 @@ export const CLAIM_INTERVAL_MS = 24 * 3600_000
 export const UNLOCK_WINDOW_MS = 24 * 3600_000
 export const INBOX_WINDOW_MS = 3600_000
 
-export type ReminderKind = 'withdraw' | 'reward' | 'unlock' | 'inbox'
+export type ReminderKind = 'withdraw' | 'reward' | 'unlock' | 'inbox' | 'recurring'
 
 /** where the action button leads (renderer tab ids) */
 export type ReminderTarget =
@@ -17,6 +17,7 @@ export type ReminderTarget =
   | { tab: 'vote' }
   | { tab: 'delegate'; receiver: string; resource: 'ENERGY' | 'BANDWIDTH' }
   | { tab: 'sign-tx'; txid: string }
+  | { tab: 'recurring'; templateId: string }
 
 export interface Reminder {
   /** stable de-dupe key, see ADR 0019 section 1 */
