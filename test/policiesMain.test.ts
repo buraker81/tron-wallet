@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { rmTemp } from './tmp'
 import { existsSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { TronWeb } from 'tronweb'
@@ -38,7 +39,7 @@ vault.initVault(() => process.env.VAULT_FILE!, () => {})
 beforeAll(() => {
   writeFileSync(process.env.KEYS_FILE!, JSON.stringify([{ id: 1, address: ME, privateKey: PK }]))
 })
-afterAll(() => rmSync(dir, { recursive: true, force: true }))
+afterAll(() => rmTemp(dir))
 
 describe('spending policies in main', { timeout: 60_000 }, () => {
   it('no vault, no policy: everything passes', () => {

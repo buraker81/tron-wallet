@@ -1,4 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { rmTemp } from './tmp'
 import { mkdtempSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -21,7 +22,7 @@ const PK = '0123456789abcdef'.repeat(4)
 const WATCH = 'TXyZjVcYurrbE43b2MfMtN34uA3tJL85zy'
 
 vault.initVault(() => path, () => {})
-afterAll(() => rmSync(dir, { recursive: true, force: true }))
+afterAll(() => rmTemp(dir))
 
 const clearContacts = () => contacts.listContacts().contacts.forEach((c) => contacts.deleteContact(c.id))
 
@@ -63,7 +64,7 @@ describe('backup file', { timeout: 60_000 }, () => {
     expect(b.text).not.toContain(PK)
     const file = join(dir, 'b.json')
     writePrivate(file, b.text)
-    expect(statSync(file).mode & 0o777).toBe(0o600)
+    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600) // no unix modes on Windows
 
     await freshVault()
     clearContacts()

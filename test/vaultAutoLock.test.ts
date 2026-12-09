@@ -1,4 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { rmTemp } from './tmp'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,7 +10,7 @@ const path = join(dir, 'vault.json')
 const PW = 'correct horse battery'
 
 vault.initVault(() => path, () => {})
-afterAll(() => rmSync(dir, { recursive: true, force: true }))
+afterAll(() => rmTemp(dir))
 beforeEach(() => {
   vault.lock()
   vault._resetFailures()

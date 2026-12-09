@@ -1,4 +1,5 @@
 // W28 / ADR 0026: stored processed items equal the fresh processRows path; schema / context changes rebuild.
+import { rmTemp } from './tmp'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -82,7 +83,7 @@ const addRow = (id: string, time: number) =>
 beforeAll(() => {
   writeFileSync(process.env.KEYS_FILE!, '[]')
 })
-afterAll(() => rmSync(dir, { recursive: true, force: true }))
+afterAll(() => rmTemp(dir))
 
 describe('stored items', () => {
   it('stored path deep-equals the fresh processRows path', async () => {

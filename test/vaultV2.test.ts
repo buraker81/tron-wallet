@@ -1,4 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { rmTemp } from './tmp'
 import { createCipheriv, randomBytes, scryptSync } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -11,7 +12,7 @@ const PW = 'correct horse battery'
 const ADDR = 'TXyZjVcYurrbE43b2MfMtN34uA3tJL85zy'
 
 vault.initVault(() => path, () => {})
-afterAll(() => rmSync(dir, { recursive: true, force: true }))
+afterAll(() => rmTemp(dir))
 beforeEach(() => {
   vault.lock()
   vault._resetFailures()
@@ -37,7 +38,7 @@ describe('vault format v2', () => {
   it('creates v2 with mode 0600 and unlocks again', async () => {
     await vault.create(PW)
     expect(JSON.parse(readFileSync(path, 'utf8')).version).toBe(2)
-    expect(statSync(path).mode & 0o777).toBe(0o600)
+    if (process.platform !== 'win32') expect(statSync(path).mode & 0o777).toBe(0o600) // no unix modes on Windows
     vault.lock()
     await vault.unlock(PW)
     expect(vault.isUnlocked()).toBe(true)

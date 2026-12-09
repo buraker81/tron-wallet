@@ -1,11 +1,12 @@
 /** Account groups in the encrypted backup (ADR 0046 + 0023). Each "machine" is a fresh module graph with its own files. */
+import { rmTemp } from './tmp'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const root = mkdtempSync(join(tmpdir(), 'backup-groups-'))
-afterAll(() => rmSync(root, { recursive: true, force: true }))
+afterAll(() => rmTemp(root))
 const VPW = 'vault password 1'
 const BPW = 'backup password long'
 const PK = '0123456789abcdef'.repeat(4)

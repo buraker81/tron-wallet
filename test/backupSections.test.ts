@@ -1,11 +1,12 @@
 /** W41: optional backup sections (ADR 0023). Each "machine" is a fresh module graph with its own data files. */
+import { rmTemp } from './tmp'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const root = mkdtempSync(join(tmpdir(), 'backup-sections-'))
-afterAll(() => rmSync(root, { recursive: true, force: true }))
+afterAll(() => rmTemp(root))
 
 const VPW = 'vault password 1'
 const BPW = 'backup password long'

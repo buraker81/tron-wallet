@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { rmTemp } from './tmp'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -63,7 +64,7 @@ beforeAll(async () => {
 afterAll(() => {
   setOfflineFlag(false)
   setLedgerFactory()
-  rmSync(dir, { recursive: true, force: true })
+  rmTemp(dir)
 })
 
 describe('ledger key offline (signLocal)', () => {

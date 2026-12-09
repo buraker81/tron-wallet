@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest'
+import { rmTemp } from './tmp'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -6,7 +7,7 @@ import { backupMetaPath, lastBackupExport, recordBackupExport } from '../src/mai
 
 const dir = mkdtempSync(join(tmpdir(), 'backupmeta-'))
 const vaultFile = join(dir, 'vault.json')
-afterAll(() => rmSync(dir, { recursive: true, force: true }))
+afterAll(() => rmTemp(dir))
 
 describe('backup metadata', () => {
   it('no file means never', () => {
