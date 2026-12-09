@@ -342,6 +342,13 @@ arrow keys move through tab groups and tabs, Up/Down through addresses, Escape c
 dialogs keep focus inside. Errors of a failed action show at the top of the tab, not only in the log. In offline mode
 only sign-tx and messages are available.
 
+## Contacts import / export
+
+Contacts → import / export csv / export json. CSV columns `address,name,note,tags` (tags separated by `;`). Import
+shows a preview first: new, changed, identical, invalid and lookalike-of-an-existing-address rows; new and changed
+are ticked, lookalikes never by default; nothing is deleted or silently overwritten. Contacts have notes and tags
+(filter chips). Labels everywhere follow one order: own key > contact > watch-only > token / contract > Tronscan tag.
+
 ## NFTs (TRC721)
 
 Send → **nfts**: add a collection by contract address; ids come from the contract (Enumerable), the optional
