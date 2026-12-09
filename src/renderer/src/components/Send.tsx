@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Balances, PublicKey, TokenConfig } from '../../../shared/types'
 import { validAmount } from '../../../shared/units'
 import type { RunTx } from '../App'
+import type { TxReview } from './Review'
 import { AddressInput, Field, TxOptionsInput, EMPTY_TX_OPTS, fmt, short, toOpts } from '../ui'
 import { FeeEstimate } from './FeeEstimate'
 import { useRecipientGuard } from './RecipientGuard'
@@ -11,6 +12,7 @@ interface Props {
   keys: PublicKey[]
   runTx: RunTx
   busy: boolean
+  balances?: Balances
 }
 
 /** decimal string without exponent or grouping (for the amount field) */
@@ -18,7 +20,7 @@ const plain = (n: number, d: number) => n.toLocaleString('en-US', { maximumFract
 
 const validTo = (to: string) => to.startsWith('T') && to.length === 34
 
-export function SendTrx({ from, keys, runTx, busy }: Props) {
+export function SendTrx({ from, keys, runTx, busy, balances }: Props) {
   const [to, setTo] = useState('')
   const [amount, setAmount] = useState('')
   const [opts, setOpts] = useState(EMPTY_TX_OPTS)
@@ -27,7 +29,8 @@ export function SendTrx({ from, keys, runTx, busy }: Props) {
 
   const submit = () =>
     runTx(`Send ${amount} TRX #${from.id} → ${short(to)}`, () =>
-      window.api.sendTrx(from.id, to, Number(amount), toOpts(opts))
+      window.api.sendTrx(from.id, to, Number(amount), toOpts(opts)),
+      { action: 'sendTrx', kind: 'trx', to, amount, asset: 'TRX', balance: balances?.trx ?? null, args: [to, Number(amount)], opts: toOpts(opts) } satisfies TxReview
     )
 
   return (
@@ -86,7 +89,8 @@ export function SendToken({
 
   const submit = () =>
     runTx(`Send ${amount} ${token.symbol} #${from.id} → ${short(to)}`, () =>
-      window.api.sendToken(from.id, token.id, to, amount.trim(), toOpts(opts))
+      window.api.sendToken(from.id, token.id, to, amount.trim(), toOpts(opts)),
+      { action: 'sendToken', kind: 'token', to, amount: amount.trim(), asset: token.symbol, balance, args: [token.id, to, amount.trim()], opts: toOpts(opts) } satisfies TxReview
     )
 
   return (

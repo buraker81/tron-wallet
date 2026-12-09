@@ -584,6 +584,7 @@ export type SafetyRule =
   | 'inactive'
   | 'first-time'
   | 'known'
+  | 'amount'
 export interface SafetyFinding {
   rule: SafetyRule
   severity: SafetySeverity

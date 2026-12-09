@@ -20,8 +20,10 @@ import { ContactsModal } from './components/ContactsModal'
 import { ReceiveModal } from './components/Receive'
 import { Quantum } from './components/Quantum'
 import { Palette, type RunnableCommand } from './components/Palette'
+import { REVIEW_KEY, ReviewModal, reviewSetting, type TxReview } from './components/Review'
+import { Batch } from './components/Batch'
 
-const TABS = ['send-trx', 'send-token', 'stake', 'delegate', 'vote', 'permissions', 'contract', 'sign-tx', 'history', 'insights', 'migrate', 'quantum'] as const
+const TABS = ['send-trx', 'send-token', 'stake', 'delegate', 'vote', 'permissions', 'contract', 'sign-tx', 'history', 'insights', 'migrate', 'quantum', 'batch'] as const
 type Tab = (typeof TABS)[number]
 
 interface LogEntry {
@@ -45,7 +47,7 @@ const isKeylessPublicGrid = (n: NodeConfig, envKey?: boolean) =>
   !n.apiKey &&
   !(n.builtin && envKey)
 
-export type RunTx = (label: string, fn: () => Promise<TxResult>) => Promise<TxResult | undefined>
+export type RunTx = (label: string, fn: () => Promise<TxResult>, review?: TxReview) => Promise<TxResult | undefined>
 
 export default function App() {
   const [network, setNetwork] = useState<NetworkId>('shasta')
@@ -63,6 +65,9 @@ export default function App() {
   const [perms, setPerms] = useState<AccountPermissions>()
   const [busy, setBusy] = useState(false)
   const [confirm, setConfirm] = useState<{ label: string; resolve: (ok: boolean) => void }>()
+  const [reviewing, setReviewing] = useState<{ label: string; review: TxReview; resolve: (ok: boolean) => void }>()
+  const [reviewOn, setReviewOn] = useState(reviewSetting)
+  useEffect(() => localStorage.setItem(REVIEW_KEY, reviewOn ? 'on' : 'off'), [reviewOn])
   const [copied, setCopied] = useState<string>()
   const [nodes, setNodes] = useState<NodeState>()
   /** genesis checks per node id (active node at startup / after switching, plus node tests) */
@@ -259,8 +264,16 @@ export default function App() {
   const askConfirm = (label: string) =>
     new Promise<boolean>((resolve) => setConfirm({ label, resolve }))
 
-  const runTx: RunTx = async (label, fn) => {
-    if (networkRef.current === 'mainnet' && !(await askConfirm(label))) return undefined
+  const askReview = (label: string, review: TxReview) =>
+    new Promise<boolean>((resolve) => setReviewing({ label, review, resolve }))
+
+  const runTx: RunTx = async (label, fn, review) => {
+    const mainnet = networkRef.current === 'mainnet'
+    if (review?.preconfirmed) {
+      // the caller already confirmed this tx (batch start)
+    } else if (review && (mainnet || reviewOn)) {
+      if (!(await askReview(label, review))) return undefined
+    } else if (mainnet && !(await askConfirm(label))) return undefined
     setBusy(true)
     const time = new Date().toLocaleTimeString('en-GB')
     const net = networkRef.current
@@ -403,6 +416,14 @@ export default function App() {
           <span key={liveStatus?.block} className="live-dot" />
           {liveOn ? (liveStatus?.block ? `#${liveStatus.block.toLocaleString('en-US')}` : 'live…') : 'live'}
         </button>
+        <button
+          className="ghost"
+          title={network === 'mainnet' ? 'Review before sign is always on for mainnet' : 'Show a review screen (decoded tx, signers, fee, risks) before signing'}
+          disabled={network === 'mainnet'}
+          onClick={() => setReviewOn((v) => !v)}
+        >
+          review {network === 'mainnet' || reviewOn ? 'on' : 'off'}
+        </button>
         <button className="ghost" onClick={() => setShowTokens(true)} disabled={!tokenState}>
           tokens
         </button>
@@ -508,7 +529,7 @@ export default function App() {
                 ))}
               </nav>
               <section className="tab-body">
-                {tab === 'send-trx' && <SendTrx from={selected} {...common} />}
+                {tab === 'send-trx' && <SendTrx from={selected} balances={bal} {...common} />}
                 {tab === 'send-token' && (
                   <SendToken
                     from={selected}
@@ -546,6 +567,9 @@ export default function App() {
                 )}
                 {tab === 'permissions' && <Permissions from={selected} network={network} {...common} />}
                 {tab === 'migrate' && <Migrate from={selected} tokens={tokens} network={network} {...common} />}
+                <div style={{ display: tab === 'batch' ? 'block' : 'none' }}>
+                  <Batch from={selected} tokens={tokens} balances={bal} network={network} {...common} />
+                </div>
               </section>
             </>
           ) : (
@@ -695,6 +719,17 @@ export default function App() {
             { id: 'live', group: 'action', title: `live mode ${liveOn ? 'off' : 'on'}`, run: () => setLiveOn((v) => !v) }
           ]}
           onClose={() => setShowPalette(false)}
+        />
+      )}
+      {reviewing && (
+        <ReviewModal
+          label={reviewing.label}
+          review={reviewing.review}
+          network={network}
+          onDecision={(ok) => {
+            reviewing.resolve(ok)
+            setReviewing(undefined)
+          }}
         />
       )}
       {confirm && (
