@@ -1,6 +1,7 @@
 // Pure helpers for the history tab: merging feeds, ranges, totals and chart series. No React, easy to test.
 import type { HistoryItem, HistoryKind } from './types'
 import { ZERO_FEES, type FeeSplit } from './txtypes'
+import { runSync, sortStable, type Steps } from './chunked'
 
 export const DAY = 86_400_000
 
@@ -22,9 +23,19 @@ export const dayKey = (ms: number) => new Date(ms).toISOString().slice(0, 10)
  * Incoming TRC20 transfers only exist in the TRC20 feed and are added as-is.
  */
 export function mergeFeeds(all: HistoryItem[], trc20: HistoryItem[]): HistoryItem[] {
-  const byId = new Map(all.map((x) => [x.txid, x]))
+  return runSync(mergeFeedsSteps(all, trc20))
+}
+
+/** `mergeFeeds` in slices (see chunked.ts): same result, yields every `slice` items and between sort runs. */
+export function* mergeFeedsSteps(all: readonly HistoryItem[], trc20: readonly HistoryItem[], slice = 8192): Steps<HistoryItem[]> {
+  const byId = new Map<string, HistoryItem>()
+  for (let i = 0; i < all.length; i++) {
+    byId.set(all[i].txid, all[i])
+    if (i % slice === slice - 1) yield
+  }
   const extra: HistoryItem[] = []
-  for (const t of trc20) {
+  for (let i = 0; i < trc20.length; i++) {
+    const t = trc20[i]
     const row = byId.get(t.txid)
     if (row && row.kind === 'contract-call') {
       byId.set(t.txid, {
@@ -43,8 +54,9 @@ export function mergeFeeds(all: HistoryItem[], trc20: HistoryItem[]): HistoryIte
     } else if (!row) {
       extra.push(t)
     }
+    if (i % slice === slice - 1) yield
   }
-  return [...byId.values(), ...extra].sort((a, b) => b.time - a.time)
+  return yield* sortStable([...byId.values(), ...extra], (a, b) => b.time - a.time, slice, slice)
 }
 
 export interface Filters {
@@ -68,6 +80,19 @@ export const EMPTY_FILTERS: Filters = { kinds: [], direction: 'all', result: 'al
 export function inRange(items: HistoryItem[], days: number, now = Date.now()): HistoryItem[] {
   const from = now - days * DAY
   return items.filter((x) => x.time >= from)
+}
+
+/** `inRange` for a list sorted newest first (merged history): binary search, no scan. */
+export function inRangeSorted(items: HistoryItem[], days: number, now = Date.now()): HistoryItem[] {
+  const from = now - days * DAY
+  let lo = 0
+  let hi = items.length // first index with time < from
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (items[mid].time >= from) lo = mid + 1
+    else hi = mid
+  }
+  return lo === items.length ? items : items.slice(0, lo)
 }
 
 /**
@@ -101,8 +126,8 @@ export function applyFilters(
   })
 }
 
-export function kindCounts(items: HistoryItem[]): Map<HistoryKind, number> {
-  const m = new Map<HistoryKind, number>()
+export function kindCounts(items: HistoryItem[], into = new Map<HistoryKind, number>()): Map<HistoryKind, number> {
+  const m = into
   for (const x of items) m.set(x.kind, (m.get(x.kind) ?? 0) + 1)
   return m
 }
@@ -150,9 +175,16 @@ export interface TokenFlow {
 
 /** Fees and resources count only txs this address sent (it paid for them). Flows count TRX transfers and real USDT. */
 export function totals(items: HistoryItem[]): Totals {
+  const b = totalsBuilder()
+  b.add(items)
+  return b.result()
+}
+
+/** `totals` in pieces: `add` slices of the list one after another, then take `result()` (same numbers). */
+export function totalsBuilder(): { add(items: HistoryItem[]): void; result(): Totals } {
   const zeroCounts = Object.fromEntries(Object.keys(ZERO_FEES).map((k) => [k, 0])) as Record<keyof FeeSplit, number>
   const t: Totals = {
-    txs: items.length,
+    txs: 0,
     paid: 0,
     fee: 0,
     fees: { ...ZERO_FEES },
@@ -170,50 +202,58 @@ export function totals(items: HistoryItem[]): Totals {
   }
   const flows = new Map<string, TokenFlow>()
   const seenIn = new Set<string>()
-  for (const x of items) {
-    if (!x.paidByMe && x.direction === 'in' && !seenIn.has(x.txid)) {
-      seenIn.add(x.txid)
-      const inc = t.incoming
-      if (x.kind === 'trc20' && !x.receipt) inc.unknown++
-      else {
-        inc.txs++
-        inc.fee += x.feeTrx
-        for (const k of Object.keys(x.fees) as (keyof FeeSplit)[]) inc.fees[k] += x.fees[k]
-        inc.energy += x.energy
-        inc.bandwidth += x.bandwidth
-        if (x.createdAccount) inc.activations++
+  const add = (items: HistoryItem[]): void => {
+    t.txs += items.length
+    for (const x of items) {
+      if (!x.paidByMe && x.direction === 'in' && !seenIn.has(x.txid)) {
+        seenIn.add(x.txid)
+        const inc = t.incoming
+        if (x.kind === 'trc20' && !x.receipt) inc.unknown++
+        else {
+          inc.txs++
+          inc.fee += x.feeTrx
+          for (const k of Object.keys(x.fees) as (keyof FeeSplit)[]) inc.fees[k] += x.fees[k]
+          inc.energy += x.energy
+          inc.bandwidth += x.bandwidth
+          if (x.createdAccount) inc.activations++
+        }
       }
-    }
-    if (x.result !== 'SUCCESS') t.failed++
-    if (x.paidByMe) {
-      t.paid++
-      t.fee += x.feeTrx
-      for (const k of Object.keys(x.fees) as (keyof FeeSplit)[]) {
-        t.fees[k] += x.fees[k]
-        if (x.fees[k] > 0) t.feeTxs[k]++
+      if (x.result !== 'SUCCESS') t.failed++
+      if (x.paidByMe) {
+        t.paid++
+        t.fee += x.feeTrx
+        for (const k of Object.keys(x.fees) as (keyof FeeSplit)[]) {
+          t.fees[k] += x.fees[k]
+          if (x.fees[k] > 0) t.feeTxs[k]++
+        }
+        if (x.createdAccount) t.accountsCreated++
+        t.energy += x.energy
+        t.bandwidth += x.bandwidth
       }
-      if (x.createdAccount) t.accountsCreated++
-      t.energy += x.energy
-      t.bandwidth += x.bandwidth
-    }
-    if (x.result !== 'SUCCESS' || !x.value) continue
-    if (x.type === 'Transfer') {
-      if (x.sign > 0) t.trxIn += x.value
-      if (x.sign < 0) t.trxOut += x.value
-    }
-    if (x.isUsdt) {
-      if (x.sign > 0) t.usdtIn += x.value
-      if (x.sign < 0) t.usdtOut += x.value
-    }
-    if (x.tokenContract && x.sign) {
-      let fl = flows.get(x.tokenContract)
-      if (!fl) flows.set(x.tokenContract, (fl = { contract: x.tokenContract, unit: x.unit ?? '', in: 0, out: 0 }))
-      if (x.sign > 0) fl.in += x.value
-      else fl.out += x.value
+      if (x.result !== 'SUCCESS' || !x.value) continue
+      if (x.type === 'Transfer') {
+        if (x.sign > 0) t.trxIn += x.value
+        if (x.sign < 0) t.trxOut += x.value
+      }
+      if (x.isUsdt) {
+        if (x.sign > 0) t.usdtIn += x.value
+        if (x.sign < 0) t.usdtOut += x.value
+      }
+      if (x.tokenContract && x.sign) {
+        let fl = flows.get(x.tokenContract)
+        if (!fl) flows.set(x.tokenContract, (fl = { contract: x.tokenContract, unit: x.unit ?? '', in: 0, out: 0 }))
+        if (x.sign > 0) fl.in += x.value
+        else fl.out += x.value
+      }
     }
   }
-  t.tokens = [...flows.values()]
-  return t
+  return {
+    add,
+    result: () => {
+      t.tokens = [...flows.values()]
+      return t
+    }
+  }
 }
 
 export interface SeriesPoint {

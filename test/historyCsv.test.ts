@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CSV_HEADER, historyCsv } from '../src/shared/historyCsv'
+import { CSV_HEADER, historyCsv, historyCsvLine } from '../src/shared/historyCsv'
 import { ZERO_FEES } from '../src/shared/txtypes'
 import type { HistoryItem } from '../src/shared/types'
 
@@ -24,5 +24,15 @@ describe('historyCsv', () => {
   it('quotes commas / quotes and neutralises formulas in notes', () => {
     const out = historyCsv([{ ...base, note: '=HYPERLINK("x"), hi' }])
     expect(out).toContain(`"'=HYPERLINK(""x""), hi"`)
+  })
+})
+
+describe('historyCsvLine', () => {
+  it('historyCsv is the header plus one historyCsvLine per item', () => {
+    const labels = new Map([['TAbc', '#2 savings']])
+    const flags = new Map([['abc', ['poisoning']]])
+    const items = [base, { ...base, note: 'a,b' }]
+    const lines = historyCsv(items, labels, flags).split('\n')
+    expect(lines.slice(1, 3)).toEqual(items.map((x) => historyCsvLine(x, labels, flags)))
   })
 })

@@ -24,38 +24,39 @@ export const CSV_HEADER = [
   'flags'
 ]
 
+/** One CSV line (no newline) of a history item. */
+export function historyCsvLine(x: HistoryItem, labels: Map<string, string>, flags: Map<string, string[]>): string {
+  const amount = x.value === undefined ? '' : x.sign < 0 ? -x.value : x.value
+  return [
+    new Date(x.time).toISOString(),
+    x.txid,
+    x.type,
+    x.kind,
+    x.direction,
+    x.counterparty,
+    x.counterparty ? labels.get(x.counterparty) : '',
+    amount,
+    x.unit,
+    x.tokenContract,
+    x.result,
+    x.feeTrx || '',
+    x.feeTrx ? (x.paidByMe ? 'me' : 'sender') : '',
+    ...FEE_PARTS.map((p) => x.fees[p.key] || ''),
+    x.energy || '',
+    x.bandwidth || '',
+    x.note,
+    (flags.get(x.txid) ?? []).join(' ')
+  ]
+    .map(cell)
+    .join(',')
+}
+
 export function historyCsv(
   items: HistoryItem[],
   labels: Map<string, string> = new Map(),
   flags: Map<string, string[]> = new Map()
 ): string {
   const lines = [CSV_HEADER.join(',')]
-  for (const x of items) {
-    const amount = x.value === undefined ? '' : x.sign < 0 ? -x.value : x.value
-    lines.push(
-      [
-        new Date(x.time).toISOString(),
-        x.txid,
-        x.type,
-        x.kind,
-        x.direction,
-        x.counterparty,
-        x.counterparty ? labels.get(x.counterparty) : '',
-        amount,
-        x.unit,
-        x.tokenContract,
-        x.result,
-        x.feeTrx || '',
-        x.feeTrx ? (x.paidByMe ? 'me' : 'sender') : '',
-        ...FEE_PARTS.map((p) => x.fees[p.key] || ''),
-        x.energy || '',
-        x.bandwidth || '',
-        x.note,
-        (flags.get(x.txid) ?? []).join(' ')
-      ]
-        .map(cell)
-        .join(',')
-    )
-  }
+  for (const x of items) lines.push(historyCsvLine(x, labels, flags))
   return lines.join('\n') + '\n'
 }

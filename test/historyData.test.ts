@@ -9,12 +9,16 @@ import {
   dayList,
   feeBuckets,
   inRange,
+  inRangeSorted,
   kindCounts,
   mergeFeeds,
+  mergeFeedsSteps,
   tokenSeries,
   totals,
+  totalsBuilder,
   usdtSeries
 } from '../src/shared/historyData'
+import { runSync } from '../src/shared/chunked'
 import { ZERO_FEES } from '../src/shared/txtypes'
 import type { HistoryItem } from '../src/shared/types'
 
@@ -232,5 +236,51 @@ describe('tokens', () => {
     expect(t.tokens.find((f) => f.contract === 'TFake')?.in).toBe(0.001)
     expect(t.usdtIn).toBe(10)
     expect(t.tokens.map((f) => f.contract).sort()).toEqual(['1000655', KK, 'TFake', USDT].sort())
+  })
+})
+
+describe('sliced variants (same result as the one-shot functions)', () => {
+  const many = (n: number) =>
+    Array.from({ length: n }, (_, i) =>
+      item({
+        txid: `t${i % (n - 3)}`, // a few duplicate txids: the same tx in both feeds
+        time: NOW - ((i * 7919) % 50) * 3_600_000, // equal times on purpose
+        kind: i % 5 === 0 ? 'contract-call' : i % 7 === 0 ? 'trc20' : 'transfer',
+        direction: i % 3 === 0 ? 'in' : 'out',
+        paidByMe: i % 3 !== 0,
+        sign: i % 3 === 0 ? 1 : -1,
+        value: i % 11 ? i : 0,
+        unit: 'trx',
+        type: i % 2 ? 'Transfer' : 'Other',
+        feeTrx: i % 4 ? 0.5 : 0,
+        fees: { ...ZERO_FEES, bandwidth: i % 4 ? 0.5 : 0 },
+        tokenContract: i % 7 === 0 ? 'TTok' : undefined
+      })
+    )
+
+  it('mergeFeedsSteps = mergeFeeds', () => {
+    const all = many(300)
+    const trc = many(120).map((x, i) => ({ ...x, kind: 'trc20' as const, txid: `t${i * 2}` }))
+    expect(runSync(mergeFeedsSteps(all, trc, 16))).toEqual(mergeFeeds(all, trc))
+  })
+
+  it('totalsBuilder over pieces = totals over everything', () => {
+    const xs = many(500)
+    const b = totalsBuilder()
+    for (let i = 0; i < xs.length; i += 64) b.add(xs.slice(i, i + 64))
+    expect(b.result()).toEqual(totals(xs))
+  })
+
+  it('kindCounts accumulates into a map', () => {
+    const xs = many(100)
+    const m = kindCounts(xs.slice(0, 40))
+    kindCounts(xs.slice(40), m)
+    expect(m).toEqual(kindCounts(xs))
+  })
+
+  it('inRangeSorted = inRange on a newest-first list', () => {
+    const xs = many(400).sort((a, b) => b.time - a.time)
+    for (const days of [0, 1, 2, 30, 1000]) expect(inRangeSorted(xs, days, NOW)).toEqual(inRange(xs, days, NOW))
+    expect(inRangeSorted([], 5, NOW)).toEqual([])
   })
 })

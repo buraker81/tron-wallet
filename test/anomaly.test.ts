@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_ANOMALY_PARAMS, detectAnomalies, isLookalike, severityCounts } from '../src/shared/anomaly'
+import { DEFAULT_ANOMALY_PARAMS, detectAnomalies, detectAnomaliesSteps, isLookalike, severityCounts } from '../src/shared/anomaly'
+import { runSync } from '../src/shared/chunked'
 import { totals } from '../src/shared/historyData'
 import { ZERO_FEES } from '../src/shared/txtypes'
 import type { HistoryItem } from '../src/shared/types'
@@ -128,5 +129,72 @@ describe('blacklisted-sender', () => {
   })
   it('is high severity', () => {
     expect(detectAnomalies([usdtIn(OTHER)], { ...ctx, blacklisted: [OTHER] }).find((a) => a.rule === 'blacklisted-sender')?.severity).toBe('high')
+  })
+})
+
+describe('detectAnomaliesSteps / lookalike index', () => {
+  const rnd = (seed: number) => () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0
+    return seed / 4294967296
+  }
+  const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz123456789'
+  const addr = (r: () => number, head = '', tail = '') => {
+    let mid = ''
+    for (let i = 0; i < 30 - head.length - tail.length; i++) mid += ALPHA[Math.floor(r() * ALPHA.length)]
+    return 'T' + head + mid + tail
+  }
+
+  /** account with many recipients and lookalikes of them (same first 3 / last 4), in shuffled time order */
+  function account() {
+    const r = rnd(42)
+    const real = Array.from({ length: 60 }, () => addr(r))
+    const fakes = real.slice(0, 40).map((a) => addr(r, a.slice(1, 4), a.slice(-4)))
+    const xs: HistoryItem[] = []
+    let t = T0
+    for (const a of real) xs.push(send(a, 10 + r() * 50, (t += 3_600_000)))
+    for (const f of fakes) {
+      xs.push(receive(f, 0.001, (t += 60_000)))
+      if (r() < 0.5) xs.push(send(f, 5, (t += 60_000)))
+    }
+    for (let i = 0; i < 80; i++) xs.push(receive(real[i % 60], 3 + r(), (t += 7_200_000)))
+    return xs.sort(() => r() - 0.5)
+  }
+
+  /** the previous implementation: scan every trusted address for each counterparty */
+  function bruteForcePoisoned(xs: HistoryItem[]): Set<string> {
+    const first = new Map<string, number>([[ME, -Infinity]])
+    for (const x of [...xs].sort((a, b) => a.time - b.time)) {
+      if (x.paidByMe && x.sign < 0 && x.value && x.result === 'SUCCESS' && x.counterparty && !first.has(x.counterparty)) first.set(x.counterparty, x.time)
+    }
+    const trusted = [...first.keys()]
+    const out = new Set<string>()
+    for (const x of xs) {
+      const cp = x.counterparty
+      if (!cp || cp === ME) continue
+      const mine = first.get(cp) ?? Infinity
+      if (trusted.find((t) => t !== cp && (first.get(t) ?? Infinity) < mine && isLookalike(cp, t, 3, 4))) out.add(x.txid)
+    }
+    return out
+  }
+
+  it('flags exactly the txs the full scan flags', () => {
+    const xs = account()
+    const got = new Set(detectAnomalies(xs, ctx).filter((a) => a.rule === 'poisoning').map((a) => a.txid))
+    const want = bruteForcePoisoned(xs)
+    expect(want.size).toBeGreaterThan(20)
+    expect(got).toEqual(want)
+  })
+
+  it('the stepwise run gives the same flags, in the same order', () => {
+    const xs = account()
+    expect(runSync(detectAnomaliesSteps(xs, ctx))).toEqual(detectAnomalies(xs, ctx))
+  })
+
+  it('yields between slices on a long history', () => {
+    const xs = Array.from({ length: 12_000 }, (_, i) => send(FRIEND, 1, T0 + i * 1000))
+    const g = detectAnomaliesSteps(xs, ctx)
+    let yields = 0
+    while (!g.next().done) yields++
+    expect(yields).toBeGreaterThan(3)
   })
 })

@@ -5,6 +5,7 @@
  * them; defaults are conservative so a normal account shows few flags.
  */
 import type { HistoryItem } from './types'
+import { runSync, sortStable, type Steps } from './chunked'
 
 export type Severity = 'high' | 'medium' | 'low'
 
@@ -130,10 +131,22 @@ export function detectAnomalies(
   ctx: AnomalyContext,
   p: AnomalyParams = DEFAULT_ANOMALY_PARAMS
 ): Anomaly[] {
+  return runSync(detectAnomaliesSteps(items, ctx, p))
+}
+
+/** Rows handled between two yields of `detectAnomaliesSteps` */
+const SLICE = 4096
+
+/** `detectAnomalies` in slices (see chunked.ts): same result, yields every SLICE items so the caller can pause. */
+export function* detectAnomaliesSteps(
+  items: readonly HistoryItem[],
+  ctx: AnomalyContext,
+  p: AnomalyParams = DEFAULT_ANOMALY_PARAMS
+): Steps<Anomaly[]> {
   const out: Anomaly[] = []
   const add = (x: HistoryItem, rule: AnomalyRule, severity: Severity, message: string) =>
     out.push({ txid: x.txid, time: x.time, rule, severity, message, counterparty: x.counterparty })
-  const asc = [...items].sort((a, b) => a.time - b.time)
+  const asc = yield* sortStable(items, (a, b) => a.time - b.time, SLICE, SLICE)
   const own = new Set(ctx.own)
   const blacklisted = new Set(ctx.blacklisted ?? [])
 
@@ -147,15 +160,26 @@ export function detectAnomalies(
       firstSent.set(x.counterparty, x.time)
     }
   }
+  yield
   const trusted = new Set(firstSent.keys())
-  const trustedList = [...trusted]
+  // trusted addresses indexed by (length, first characters, last characters): a lookalike can only be in its own
+  // bucket, so a check costs a bucket scan instead of a scan of every trusted address (insertion order is kept,
+  // the first match wins as before)
+  const bucketKey = (a: string): string => `${a.length}|${a.slice(1, 1 + p.poisonPrefix)}|${a.slice(-p.poisonSuffix)}`
+  const buckets = new Map<string, string[]>()
+  for (const t of trusted) {
+    const k = bucketKey(t)
+    const list = buckets.get(k)
+    if (list) list.push(t)
+    else buckets.set(k, [t])
+  }
   const lookalikeOf = new Map<string, string | null>()
   const lookalike = (addr: string): string | undefined => {
     if (!lookalikeOf.has(addr)) {
       const mine = firstSent.get(addr) ?? Infinity
-      const real = trustedList.find(
-        (t) => t !== addr && (firstSent.get(t) ?? Infinity) < mine && isLookalike(addr, t, p.poisonPrefix, p.poisonSuffix)
-      )
+      const real = buckets
+        .get(bucketKey(addr))
+        ?.find((t) => t !== addr && (firstSent.get(t) ?? Infinity) < mine && isLookalike(addr, t, p.poisonPrefix, p.poisonSuffix))
       lookalikeOf.set(addr, real ?? null)
     }
     return lookalikeOf.get(addr) ?? undefined
@@ -174,7 +198,9 @@ export function detectAnomalies(
   // recent arrivals per unit for the sweep rule
   const arrivals: { time: number; unit: string; value: number }[] = []
 
+  let n = 0
   for (const x of asc) {
+    if (++n % SLICE === 0) yield
     const cp = x.counterparty
     const ok = x.result === 'SUCCESS'
 
