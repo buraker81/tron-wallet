@@ -16,6 +16,7 @@ import { SUN, getNetwork, nodeMessage, toBase58, tw } from './client'
 import { findTrc10, findTrc20 } from './tokens'
 import { fromRawUnits, trc10Id } from '../shared/units'
 import { isOffline } from './offlineGuard'
+import { inboxRecord, inboxRemove, inboxUpdateIfPresent } from './inbox'
 import type { NetworkId, TxOptions, TxResult, TxSummary } from '../shared/types'
 
 const MAX_EXPIRE_MIN = 24 * 60 - 1
@@ -129,6 +130,7 @@ export async function execute(
   const signers = opts?.signers?.length ? [...new Set(opts.signers)] : autoSigners(w, id)
   const signed = await signWith(t, tx, signers, w)
   if (signed.weight >= signed.threshold) return broadcast(t, signed.tx)
+  await inboxRecord(signed.tx, 'run').catch(() => {}) // a failing inbox never hides the signed tx
   return pendingResult(signed.tx, signed.weight, signed.threshold)
 }
 
@@ -227,7 +229,7 @@ export function describe(value: any, network: NetworkId): [string, string][] {
 }
 
 /** Signer addresses recovered from the signatures (local, no node). */
-function recoverSigners(tx: any): string[] {
+export function recoverSigners(tx: any): string[] {
   const out: string[] = []
   for (const sig of tx.signature ?? []) {
     try {
@@ -240,7 +242,7 @@ function recoverSigners(tx: any): string[] {
 }
 
 /** Offline mode: everything that can be read from the tx itself, nothing from the chain. */
-function summarizeLocal(tx: any): TxSummary {
+export function summarizeLocal(tx: any): TxSummary {
   const c = tx.raw_data.contract[0]
   const value = c.parameter?.value ?? {}
   return {
@@ -265,7 +267,7 @@ function summarizeLocal(tx: any): TxSummary {
   }
 }
 
-async function summarize(t: TronWeb, tx: any): Promise<TxSummary> {
+export async function summarize(t: TronWeb, tx: any): Promise<TxSummary> {
   const c = tx.raw_data.contract[0]
   const w: any = await t.trx.getSignWeight(tx)
   const value = c.parameter?.value ?? {}
@@ -311,7 +313,9 @@ function signLocal(json: string, signerIds: number[]): { json: string; summary: 
     ;(utils as any).crypto.signTransaction(key.privateKey, tx)
     signed.add(key.address)
   }
-  return { json: JSON.stringify(tx), summary: summarizeLocal(tx) }
+  const summary = summarizeLocal(tx)
+  inboxUpdateIfPresent(tx, summary).catch(() => {})
+  return { json: JSON.stringify(tx), summary }
 }
 
 export async function signTx(json: string, signerIds: number[]): Promise<{ json: string; summary: TxSummary }> {
@@ -321,14 +325,18 @@ export async function signTx(json: string, signerIds: number[]): Promise<{ json:
   if (tx.raw_data.expiration <= Date.now()) throw new Error('Transaction has expired')
   await confirmSigning(tx, getNetwork())
   tx = (await signWith(t, tx, signerIds)).tx
-  return { json: JSON.stringify(tx), summary: await summarize(t, tx) }
+  const summary = await summarize(t, tx)
+  await inboxUpdateIfPresent(tx, summary).catch(() => {})
+  return { json: JSON.stringify(tx), summary }
 }
 
 export async function broadcastTx(json: string): Promise<TxResult> {
   const t = tw()
   const tx = parseTx(json)
   if (tx.raw_data.expiration <= Date.now()) throw new Error('Transaction has expired')
-  return broadcast(t, tx)
+  const r = await broadcast(t, tx)
+  if (r.ok) inboxRemove(tx.txID)
+  return r
 }
 
 export async function getMemoFee(): Promise<number> {

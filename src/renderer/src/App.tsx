@@ -89,6 +89,7 @@ export default function App() {
   }, [tab])
   const [log, setLog] = useState<LogEntry[]>([])
   const [pending, setPending] = useState<PendingEntry[]>([])
+  const [inboxCount, setInboxCount] = useState(0) // W16: multisig inbox badge on the sign-tx tab
   const [signJson, setSignJson] = useState('')
   const [memoFee, setMemoFee] = useState(0)
   const [perms, setPerms] = useState<AccountPermissions>()
@@ -96,6 +97,9 @@ export default function App() {
   const [confirm, setConfirm] = useState<{ label: string; resolve: (ok: boolean) => void }>()
   const [reviewing, setReviewing] = useState<{ label: string; review: TxReview; resolve: (ok: boolean) => void }>()
   const [reviewOn, setReviewOn] = useState(reviewSetting)
+  useEffect(() => {
+    window.api.inboxList(false).then((l) => setInboxCount(l.filter((i) => i.state !== 'expired').length), () => {})
+  }, [network, pending])
   useEffect(() => localStorage.setItem(REVIEW_KEY, reviewOn ? 'on' : 'off'), [reviewOn])
   const [copied, setCopied] = useState<string>()
   const [nodes, setNodes] = useState<NodeState>()
@@ -700,6 +704,7 @@ export default function App() {
                 {GROUPS[groupOf(tab)].tabs.map((t) => (
                   <button key={t} className={t === tab ? 'on' : ''} aria-current={t === tab ? 'page' : undefined} onClick={() => setTab(t)}>
                     {t}
+                    {t === 'sign-tx' && inboxCount > 0 && <span className="tab-badge">{inboxCount}</span>}
                   </button>
                 ))}
               </nav>
@@ -737,6 +742,7 @@ export default function App() {
                     busy={busy}
                     tokens={tokens}
                     offline={!!offline}
+                    onInboxCount={setInboxCount}
                   />
                 )}
                 {tab === 'history' && <History from={selected} keys={keys} network={network} balances={bal} />}

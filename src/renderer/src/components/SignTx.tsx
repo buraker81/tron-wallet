@@ -6,6 +6,7 @@ import { short } from '../ui'
 import type { TxReview } from './Review'
 import { ColdBuild } from './ColdBuild'
 import { QrPlayer, QrScanner } from './ColdQr'
+import { Inbox } from './Inbox'
 
 export interface PendingEntry {
   txid: string
@@ -28,6 +29,8 @@ interface Props {
   tokens: TokenConfig[]
   /** offline mode (ADR 0011): local review and signing only, no broadcast */
   offline: boolean
+  /** W16: number of live inbox items, for the tab badge */
+  onInboxCount: (n: number) => void
 }
 
 const fmtTime = (ms: number) => new Date(ms).toLocaleString('en-GB')
@@ -39,7 +42,7 @@ const left = (ms: number) => {
   return `${(s / 3600).toFixed(1)} h left`
 }
 
-export function SignTx({ keys, network, pending, json, setJson, onUpdated, onDone, runTx, busy, tokens, offline }: Props) {
+export function SignTx({ keys, network, pending, json, setJson, onUpdated, onDone, runTx, busy, tokens, offline, onInboxCount }: Props) {
   const [summary, setSummary] = useState<TxSummary>()
   const [error, setError] = useState<string>()
   const [signers, setSigners] = useState<number[]>([])
@@ -49,6 +52,8 @@ export function SignTx({ keys, network, pending, json, setJson, onUpdated, onDon
   /** where the current json came from (file / camera / built here) and warnings about it */
   const [source, setSource] = useState<{ label?: string; warn?: string; info?: string }>()
   const [, tick] = useState(0)
+  const [inboxTick, setInboxTick] = useState(0)
+  const [inboxMsg, setInboxMsg] = useState<string>()
 
   // re-inspect whenever the json or network changes
   // (the previous summary stays on screen until the new one arrives, so the page does not jump)
@@ -136,6 +141,18 @@ export function SignTx({ keys, network, pending, json, setJson, onUpdated, onDon
     }
   }
 
+  const saveToInbox = async () => {
+    setError(undefined)
+    try {
+      const it = await window.api.inboxAdd(json, source?.info?.includes('· unsigned') || source?.info?.includes('· signed') ? 'envelope' : 'import', source?.label)
+      setInboxTick((x) => x + 1)
+      setInboxMsg(`in inbox: ${it.signers.length} signature${it.signers.length === 1 ? '' : 's'} merged`)
+      setTimeout(() => setInboxMsg(undefined), 4000)
+    } catch (e: any) {
+      setError(e.message)
+    }
+  }
+
   const sign = async () => {
     setWorking(true)
     setError(undefined)
@@ -145,6 +162,7 @@ export function SignTx({ keys, network, pending, json, setJson, onUpdated, onDon
       setSigners([])
       onUpdated(r.summary.txid, r.json)
       setJson(r.json)
+      setInboxTick((x) => x + 1)
     } catch (e: any) {
       setError(e.message)
     } finally {
@@ -170,24 +188,15 @@ export function SignTx({ keys, network, pending, json, setJson, onUpdated, onDon
         setSource({ label, info: 'built here · unsigned' })
       }} />}
 
-      {pending.length > 0 && (
-        <div className="field">
-          <span>waiting for signatures</span>
-          <div className="pending-list">
-            {pending.map((p) => (
-              <button
-                key={p.txid}
-                className={`pending-item ${p.json === json ? 'on' : ''}`}
-                onClick={() => setJson(p.json)}
-              >
-                <span className="mono">{short(p.txid)}</span>
-                <span>{p.label}</span>
-                <span className="muted">{p.network}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+      <Inbox
+        keys={keys}
+        reloadKey={`${network}:${pending.map((p) => p.txid).join(',')}:${inboxTick}`}
+        offline={offline}
+        runTx={runTx}
+        busy={busy}
+        onOpen={setJson}
+        onCount={onInboxCount}
+      />
 
       <div className="row">
         <button className="ghost" onClick={openFile}>
@@ -364,10 +373,13 @@ export function SignTx({ keys, network, pending, json, setJson, onUpdated, onDon
                     ]
                   } satisfies TxReview
                 )
-                if (r?.ok) onDone(txid)
+                if (r?.ok) (onDone(txid), setInboxTick((x) => x + 1))
               }}
             >
               broadcast
+            </button>
+            <button className="ghost" onClick={saveToInbox} title="keep it in the inbox; the same txid merges signatures">
+              {inboxMsg ?? 'save to inbox'}
             </button>
             <button className="ghost" onClick={saveFile}>
               {saved ? 'saved' : 'save file'}

@@ -148,8 +148,28 @@ const abiLoaded = new Set<string>()
 const wait = <T>(v: T, ms = 150) => new Promise<T>((r) => setTimeout(() => r(v), ms))
 const mockMultisig = (opts?: any) => {
   const txid = Math.random().toString(16).slice(2).padEnd(64, 'b')
-  const json = JSON.stringify({ mock: true, txid, signed: [fileKeys[0].address], note: opts?.note, exp: Date.now() + 3600e3 })
+  const json = JSON.stringify({ mock: true, txID: txid, txid, signed: [fileKeys[0].address], note: opts?.note, exp: Date.now() + 3600e3 })
+  inboxSeed().unshift({ tx: JSON.parse(json), created: Date.now(), source: 'run' })
   return wait({ txid, ok: false, message: 'signed 1/2, needs more signatures', pending: { json, txid, weight: 1, threshold: 2 } }, 400)
+}
+// W16 inbox mock: stored as mock txs, items derived on every list so signing updates progress
+let inboxTxs: { tx: any; created: number; source: string; label?: string }[] | undefined
+const inboxSeed = () =>
+  (inboxTxs ??= [
+    { tx: { mock: true, txID: 'a1'.repeat(32), txid: 'a1'.repeat(32), raw_data: { mock: true }, raw_data_hex: '0a02a1', owner: fileKeys[0].address, to: 'TGzz8gjYiYRqpfmDwnLxfgPuLVNmpCswVp', amount: '120 trx', exp: Date.now() + 5 * 3600e3, signed: [fileKeys[0].address] }, created: Date.now() - 3600e3, source: 'run', label: 'TransferContract · to address TGzz8gjYiYRqpfmDwnLxfgPuLVNmpCswVp, amount 120 trx' },
+    { tx: { mock: true, txID: 'b2'.repeat(32), txid: 'b2'.repeat(32), raw_data: { mock: true }, raw_data_hex: '0a02b2', owner: fileKeys[0].address, to: 'TGzz8gjYiYRqpfmDwnLxfgPuLVNmpCswVp', amount: '5000 trx', exp: Date.now() + 40 * 60e3, signed: ['TGzz8gjYiYRqpfmDwnLxfgPuLVNmpCswVp'] }, created: Date.now() - 7200e3, source: 'import', label: 'TransferContract · from a co-signer file' },
+    { tx: { mock: true, txID: 'c3'.repeat(32), txid: 'c3'.repeat(32), raw_data: { mock: true }, raw_data_hex: '0a02c3', owner: fileKeys[0].address, to: fileKeys[1].address, amount: '1 trx', exp: Date.now() - 3600e3, signed: [fileKeys[0].address] }, created: Date.now() - 86400e3, source: 'envelope', label: 'TransferContract · old test' }
+  ])
+const inboxItem = (e: { tx: any; created: number; source: string; label?: string }) => {
+  const sm: any = summarize(JSON.stringify(e.tx))
+  const weight = sm.offline ? undefined : sm.weight
+  const expired = e.tx.exp <= Date.now()
+  return {
+    network, txid: e.tx.txID, json: JSON.stringify(e.tx), owner: sm.owner, kind: sm.contractType,
+    label: e.label ?? `${sm.contractType} · ${e.tx.amount}`, permissionId: sm.permissionId, permissionName: sm.permissionName,
+    threshold: sm.threshold, weight, signers: e.tx.signed, keys: sm.keys, expiration: e.tx.exp, created: e.created, updated: Date.now(),
+    source: e.source, note: e.tx.note, state: expired ? 'expired' : weight !== undefined && weight >= sm.threshold ? 'ready' : 'pending'
+  }
 }
 const OFFLINE_MSG = 'Offline mode is on: no network requests are made. Turn it off to use this feature.'
 let offlineOn = false
@@ -542,6 +562,8 @@ export function installMockApi() {
       const add = ids.map((id) => all.find((k) => k.id === id)!.address).filter((a) => !m.signed.includes(a))
       m.signed = [...m.signed, ...add]
       const j = JSON.stringify(m)
+      const inb = inboxSeed().find((e) => e.tx.txID === m.txID)
+      if (inb) inb.tx = m
       return wait({ json: j, summary: summarize(j) }, 300)
     },
     // W11 cold signing mocks
@@ -573,7 +595,21 @@ export function installMockApi() {
         }
         input.click()
       }),
-    broadcastTx: () => wait({ txid: 'f'.repeat(64), ok: true }, 400),
+    broadcastTx: (json: string) => {
+      const id = unwrapMock(json).txID
+      inboxTxs = inboxSeed().filter((e) => e.tx.txID !== id)
+      return wait({ txid: 'f'.repeat(64), ok: true }, 400)
+    },
+    inboxList: () => wait(inboxSeed().map(inboxItem), 120),
+    inboxAdd: (json: string, source: string, label?: string) => {
+      const m = unwrapMock(json)
+      if (!m.mock) return Promise.reject(new Error('Not a TRON transaction (needs txID, raw_data and raw_data_hex)'))
+      const old = inboxSeed().find((e) => e.tx.txID === m.txID)
+      if (old) old.tx = { ...old.tx, signed: [...new Set([...old.tx.signed, ...m.signed])] }
+      else inboxSeed().unshift({ tx: m, created: Date.now(), source, label })
+      return wait(inboxItem(inboxSeed().find((e) => e.tx.txID === m.txID)!), 100)
+    },
+    inboxRemove: (txid: string) => wait((inboxTxs = inboxSeed().filter((e) => e.tx.txID !== txid), undefined), 50),
     listTokens: () => wait(tokenState),
     addToken: (net: NetworkId, ref: string) => {
       const found = MOCK_CHAIN[ref.trim()]

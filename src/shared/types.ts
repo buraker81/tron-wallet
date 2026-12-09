@@ -127,6 +127,33 @@ export interface TxSummary {
   offline?: boolean
 }
 
+export type InboxState = 'pending' | 'ready' | 'expired'
+export type InboxSource = 'run' | 'import' | 'envelope'
+
+/** W16: a partially signed tx kept in the local inbox (ADR 0016) */
+export interface InboxItem {
+  network: NetworkId
+  txid: string
+  /** tx JSON with the signatures collected so far */
+  json: string
+  owner: string
+  kind: string
+  label: string
+  permissionId: number
+  permissionName: string
+  threshold: number
+  /** undefined when it cannot be computed (offline, permission keys unknown) */
+  weight?: number
+  signers: string[]
+  keys: PermissionKey[]
+  expiration: number
+  created: number
+  updated: number
+  source: InboxSource
+  note?: string
+  state: InboxState
+}
+
 /** W11: an unsigned tx ready to carry to an offline instance */
 export interface UnsignedBuild {
   /** the ColdEnvelope as JSON text (file content / QR payload) */
@@ -566,6 +593,10 @@ export interface Api {
   openTxFile(): Promise<{ path: string; text: string } | undefined>
   signTx(json: string, signerIds: number[]): Promise<{ json: string; summary: TxSummary }>
   broadcastTx(json: string): Promise<TxResult>
+  /** W16: multisig inbox (current network). `refresh` re-reads the weight from the node when online. */
+  inboxList(refresh?: boolean): Promise<InboxItem[]>
+  inboxAdd(json: string, source: InboxSource, label?: string): Promise<InboxItem>
+  inboxRemove(txid: string): Promise<void>
   delegate(
     id: number,
     receiver: string,

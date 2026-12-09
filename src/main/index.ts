@@ -6,6 +6,7 @@ import * as vault from './vault'
 import * as tron from './tron'
 import * as nodes from './nodes'
 import * as multisig from './multisig'
+import * as inbox from './inbox'
 import { estimateTx } from './estimate'
 import * as hist from './history'
 import * as historyCache from './historyCache'
@@ -202,6 +203,9 @@ app.whenReady().then(() => {
   handle('openTxFile', cold.openTxFile)
   handle('signTx', multisig.signTx)
   handle('broadcastTx', multisig.broadcastTx)
+  handle('inboxList', inbox.inboxList)
+  handle('inboxAdd', inbox.inboxAdd)
+  handle('inboxRemove', inbox.inboxRemove)
   handle('delegate', tron.delegate)
   handle('undelegate', tron.undelegate)
   handle('updatePermissions', tron.updatePermissions)
