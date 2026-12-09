@@ -6,6 +6,8 @@ import type { TxReview } from './Review'
 import { Status, AddressInput, Field, TxOptionsInput, EMPTY_TX_OPTS, fmt, short, toOpts } from '../ui'
 import { FeeEstimate } from './FeeEstimate'
 import { useRecipientGuard } from './RecipientGuard'
+import { PayRequestBar, RequestBanner, UnknownTokenBanner, usePayInput, type PayCtx } from './PayRequest'
+import type { PayRequest } from '../../../shared/payUri'
 
 interface Props {
   from: PublicKey
@@ -13,6 +15,8 @@ interface Props {
   runTx: RunTx
   busy: boolean
   balances?: Balances
+  /** payment request hook (paste / scan a tron: URI), see PayRequest.tsx */
+  pay?: PayCtx
 }
 
 /** decimal string without exponent or grouping (for the amount field) */
@@ -20,12 +24,23 @@ const plain = (n: number, d: number) => n.toLocaleString('en-US', { maximumFract
 
 const validTo = (to: string) => to.startsWith('T') && to.length === 34
 
-export function SendTrx({ from, keys, runTx, busy, balances }: Props) {
+export function SendTrx({ from, keys, runTx, busy, balances, pay }: Props) {
   const [to, setTo] = useState('')
   const [amount, setAmount] = useState('')
   const [opts, setOpts] = useState(EMPTY_TX_OPTS)
   const guard = useRecipientGuard(from.address, to, 'trx')
   const valid = validTo(to) && Number(amount) > 0 && guard.ok
+  const input = usePayInput(pay)
+  const [applied, setApplied] = useState<PayRequest>()
+  useEffect(() => {
+    const r = pay?.request
+    if (!r || r.token !== 'trx') return
+    setTo(r.address)
+    setAmount(r.amount ?? '')
+    setOpts((o) => ({ ...o, note: r.memo ?? o.note }))
+    setApplied(r)
+    pay.clear()
+  }, [pay?.request]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const submit = () =>
     runTx(`Send ${amount} TRX #${from.id} → ${short(to)}`, () =>
@@ -35,8 +50,10 @@ export function SendTrx({ from, keys, runTx, busy, balances }: Props) {
 
   return (
     <div className="form">
+      {pay && <PayRequestBar input={input} />}
+      {applied && pay && <RequestBanner request={applied} symbol="TRX" network={pay.network} onClose={() => setApplied(undefined)} />}
       <Field label="To">
-        <AddressInput value={to} onChange={setTo} keys={keys} exclude={from.address} />
+        <AddressInput value={to} onChange={input.wrapAddress(setTo)} keys={keys} exclude={from.address} />
       </Field>
       {guard.node}
       <Field label="Amount (TRX)">
@@ -59,7 +76,8 @@ export function SendToken({
   busy,
   tokens,
   balances,
-  onManage
+  onManage,
+  pay
 }: Props & { tokens: TokenConfig[]; balances?: Balances; onManage: () => void }) {
   const [tokenId, setTokenId] = useState(tokens[0]?.id ?? '')
   const [to, setTo] = useState('')
@@ -77,6 +95,19 @@ export function SendToken({
   const overBalance = amountOk && balance !== null && Number(amount) > balance
   const guard = useRecipientGuard(from.address, to, 'token')
   const valid = !!token && validTo(to) && amountOk && guard.ok
+  const input = usePayInput(pay)
+  const [applied, setApplied] = useState<PayRequest>()
+  const pending = pay?.request && pay.request.token !== 'trx' ? pay.request : undefined
+  const pendingToken = pending && tokens.find((t) => t.address === pending.token)
+  useEffect(() => {
+    if (!pending || !pendingToken) return
+    setTokenId(pendingToken.id)
+    setTo(pending.address)
+    setAmount(pending.amount ?? '')
+    setOpts((o) => ({ ...o, note: pending.memo ?? o.note }))
+    setApplied(pending)
+    pay!.clear()
+  }, [pending, pendingToken]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!token) {
     return (
@@ -95,6 +126,11 @@ export function SendToken({
 
   return (
     <div className="form">
+      {pay && <PayRequestBar input={input} />}
+      {pending && !pendingToken && pay && <UnknownTokenBanner request={pending} pay={pay} />}
+      {applied && pay && (
+        <RequestBanner request={applied} symbol={tokens.find((t) => t.address === applied.token)?.symbol ?? applied.token} network={pay.network} onClose={() => setApplied(undefined)} />
+      )}
       <div className="row">
         <Field label="Token">
           <select value={tokenId} onChange={(e) => setTokenId(e.target.value)}>
@@ -110,7 +146,7 @@ export function SendToken({
         </button>
       </div>
       <Field label="To">
-        <AddressInput value={to} onChange={setTo} keys={keys} exclude={from.address} />
+        <AddressInput value={to} onChange={input.wrapAddress(setTo)} keys={keys} exclude={from.address} />
       </Field>
       {guard.node}
       <Field label={`Amount (${token.symbol})`}>

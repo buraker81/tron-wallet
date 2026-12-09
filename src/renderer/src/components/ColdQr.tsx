@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { encode } from 'uqr'
 import jsQR from 'jsqr'
+import { isPayUri } from '../../../shared/payUri'
 import { addChunk, emptyAssembly, encodeChunks, type Assembly } from '../../../shared/qrChunks'
 
 /** One QR drawn as a single SVG path, always black on white so it scans. */
@@ -108,6 +109,12 @@ export function QrScanner({ onPayload, onClose }: { onPayload: (payload: string)
       const code = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' })
       if (!code || !code.data || code.data === lastText) return
       lastText = code.data
+      // a tron: payment request (W17) is a single plain frame
+      if (isPayUri(code.data)) {
+        stop()
+        onPayload(code.data)
+        return
+      }
       // a transaction that fits in one QR may also be plain JSON
       if (code.data.trimStart().startsWith('{')) {
         stop()

@@ -22,6 +22,8 @@ import { Insights } from './components/Insights'
 import { Migrate } from './components/Migrate'
 import { ContactsModal } from './components/ContactsModal'
 import { ReceiveModal } from './components/Receive'
+import { parsePayUri, type PayRequest } from '../../shared/payUri'
+import type { PayCtx } from './components/PayRequest'
 import { Quantum } from './components/Quantum'
 import { Palette, type RunnableCommand } from './components/Palette'
 import { REVIEW_KEY, ReviewModal, reviewSetting, type TxReview } from './components/Review'
@@ -351,6 +353,20 @@ export default function App() {
     refresh(keysRef.current)
   }
   const tokens = tokenState?.tokens.filter((t) => t.network === network) ?? []
+  const [payReq, setPayReq] = useState<PayRequest>()
+  const pay: PayCtx = {
+    request: payReq,
+    clear: () => setPayReq(undefined),
+    network,
+    onTokens,
+    onPay: (text) => {
+      const p = parsePayUri(text)
+      if (!p.ok) return p.error
+      setPayReq(p.request)
+      setTab(p.request.token === 'trx' ? 'send-trx' : 'send-token')
+      return undefined
+    }
+  }
   const contacts = contactState?.contacts.filter((c) => c.network === 'any' || c.network === network) ?? []
   // Cmd/Ctrl+K opens the command palette from anywhere
   useEffect(() => {
@@ -688,13 +704,14 @@ export default function App() {
                 ))}
               </nav>
               <section className="tab-body">
-                {tab === 'send-trx' && <SendTrx from={selected} balances={bal} {...common} />}
+                {tab === 'send-trx' && <SendTrx from={selected} balances={bal} pay={pay} {...common} />}
                 {tab === 'send-token' && (
                   <SendToken
                     from={selected}
                     tokens={tokens}
                     balances={bal}
                     onManage={() => setShowTokens(true)}
+                    pay={pay}
                     {...common}
                   />
                 )}
@@ -845,6 +862,7 @@ export default function App() {
           id={selected.id}
           label={selected.label}
           network={network}
+          tokens={tokens}
           onClose={() => setShowReceive(false)}
         />
       )}
