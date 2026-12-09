@@ -34,7 +34,8 @@ merge. Agents working in parallel do **not** edit this file (they report back; t
 
 ## In progress
 
-Nothing (phase 4 + W13 merged).
+Phase 5 (ADR 0001): W14 UX pass 2 (`w14-ux2`), W15 recipient intelligence (`w15-recipient-intel`), W16 multisig
+inbox (`w16-multisig-inbox`), W17 payment requests (`w17-payment-requests`).
 
 ## Open (not started)
 
