@@ -169,3 +169,42 @@ incoming txs, key migration, post-quantum (PQC) readiness, UI/UX polish. Fast an
 - Vault: bind the KDF header as AES-GCM AAD (format v2, v1 still readable and upgraded on next save); delay after
   failed password checks. `multisig`: reject txs with `contract.length !== 1`.
 - Dependencies: `overrides` for patched `axios` / `ws` if compatible with TronWeb (tests + Shasta suite must pass).
+
+## Phase 5 (decided 2026-12-09)
+
+| # | Workstream | Owner | Branch |
+|---|---|---|---|
+| W14 | UX pass 2: tab groups, layout shifts, loading / empty states, keyboard | agent (sonnet) | `w14-ux2` |
+| W15 | Recipient intelligence: USDT blacklist (on chain), public address tags, contract facts | agent (sonnet) | `w15-recipient-intel` |
+| W16 | Multisig inbox: local queue of partially signed txs, signature progress, expiry | agent (sonnet) | `w16-multisig-inbox` |
+| W17 | Payment requests: `tron:` URI + QR with amount / token / memo, paste-to-fill | agent (sonnet) | `w17-payment-requests` |
+
+File ownership (to avoid conflicts): W14 owns `App.tsx` layout / tab bar, `styles.css` (others append only),
+`FeeEstimate`; W15 owns `safety.ts`, `shared/sendSafety.ts`; W16 owns `SignTx.tsx` and a new `inbox` module;
+W17 owns the receive modal and adds a small hook into the send forms (append-only).
+
+### W14 decisions
+- Tabs grouped (send · stake/resources · governance · tools · security) as a two-level bar or grouped dropdown that
+  still fits 1024 px; keyboard: Cmd/Ctrl+1..9 for groups, palette unchanged.
+- Fee estimate and other async boxes reserve height (no layout shift); one loading / empty-state style, lowercase.
+- Check every tab in light / dark at 1024 and 1280 in the mock; fix overflow, focus order, contrast.
+
+### W15 decisions
+- USDT blacklist: on-chain constant call `isBlackListed(address)` (mainnet USDT; testnet tokens if the method
+  exists) for recipient and sender of incoming USDT; a blacklisted recipient is a blocking finding (confirm tick).
+- Public tags (mainnet only, optional, cached 24 h): Tronscan account tag / label API; shown as a label next to
+  addresses in recipient checks and history; "scam / phishing" tags are a high finding. Address is sent to
+  Tronscan only when the user enables it (setting, default off; documented as a privacy trade-off).
+- Contract facts: verified source / name from Tronscan when enabled; otherwise on-chain name + "unverified".
+
+### W16 decisions
+- Partially signed txs (from runTx pending, sign-tx imports, cold envelopes) are kept in a local `inbox` table in
+  `cache.sqlite` with network, permission, threshold, weight so far, signers, expiry; list with progress
+  ("1 / 2"), remaining keys this wallet can add, export / import (same envelope as W11), auto-expire.
+- Signing from the inbox goes through the existing `signTx`; broadcasting when the threshold is met.
+
+### W17 decisions
+- Request URI: `tron:<address>?amount=<decimal>&token=<contract|trc10 id|trx>&memo=<text>` (documented as this
+  app's format; no wide standard exists for TRON — check and cite if one does). QR + copy in the receive modal.
+- Pasting a `tron:` URI (or scanning it with the W11 scanner) into a send form fills address / token / amount /
+  memo; unknown tokens are not added silently (offer to add); amounts parsed with `toRawUnits`.
