@@ -390,3 +390,16 @@ Decisions:
 - W41: backup format stays `tron-wallet-backup` v1 with new optional keys (old readers ignore unknown sections; the
   restore preview lists them); every section has its own tick on export and restore; nothing silently overwritten.
 - W42: no behaviour changes; numbers before / after in the final report and `bench/README.md`.
+
+## Phase 16 (decided 2026-12-09)
+
+| # | Workstream | Owner | Branch |
+|---|---|---|---|
+| W43 | Accessibility pass: axe-core checks in the Playwright e2e for every tab and modal (light + dark), keyboard-only walk (focus order, visible focus ring, no traps outside dialogs), contrast fixes in both themes, labels for every control, live regions for async results | agent (sonnet) | `w43-a11y` |
+| W44 | Portfolio over time (mainnet): total USD value of signable accounts per day (30d / 90d / 1y) from cached history + daily TRX balances + W40 price cache; per-asset breakdown, change over the period; watch-only excluded (toggle to include, labelled) | agent (sonnet) | `w44-portfolio` |
+
+Decisions:
+- W43: no visual redesign; fixes keep ADR 0036 rules; axe "serious" / "critical" violations fail e2e, "moderate" listed in the ADR.
+- W44: reuses `priceHistory.ts` (token + date only, never addresses to price APIs); a day with a missing price is
+  shown as a gap, never interpolated; daily TRX balances come from the already-used Tronscan analysis endpoint
+  (it receives the address, as history v2 already does: say so in the UI).
