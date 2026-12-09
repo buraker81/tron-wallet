@@ -6,6 +6,6 @@ import { resolve } from 'node:path'
 export default defineConfig({
   root: resolve(__dirname, '../src/renderer'),
   plugins: [react()],
-  server: { port: 5470, strictPort: true, host: '127.0.0.1' },
+  server: { port: Number(process.env.E2E_PORT) || 5470, strictPort: true, host: '127.0.0.1' },
   clearScreen: false
 })

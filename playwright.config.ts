@@ -1,6 +1,11 @@
 import { defineConfig, devices } from '@playwright/test'
 
-const PORT = 5470
+import { createHash } from 'node:crypto'
+
+// one port per checkout (worktrees of parallel agents would otherwise share 5470 and, with reuseExistingServer,
+// test another checkout's app); E2E_PORT overrides
+const PORT = Number(process.env.E2E_PORT) || 5470 + (createHash('sha1').update(process.cwd()).digest()[0] % 100)
+process.env.E2E_PORT = String(PORT)
 
 export default defineConfig({
   testDir: './e2e',

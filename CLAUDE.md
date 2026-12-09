@@ -74,7 +74,7 @@ Local, git-ignored files next to `keys.json`: `nodes.json`, `tokens.json`, `cont
 - **UI**: `npm run dev` then open `http://localhost:5173` in a browser — without the preload, `mockApi.ts` provides
   fake data (vault, multisig pending flow, history, rate-limit error on mainnet #2, moved-owner scenario on #1).
   Screenshots can't be taken of the Electron window (no screen-recording permission); use the browser preview.
-- E2E: `npm run test:e2e` (Playwright, Chromium, mock renderer on port 5470; `E2E_CHANNEL=chrome` uses system
+- E2E: `npm run test:e2e` (Playwright, Chromium, mock renderer on a port derived from the checkout path, 5470–5569, override `E2E_PORT`; `E2E_CHANNEL=chrome` uses system
   Chrome). Run it after UI changes.
 - Main-process blocking: `npm run bench` (`bench/`, synthetic 100k-row account in git-ignored `bench/.data/`,
   longest event-loop block per IPC call; target < 100 ms). Long pure work runs sliced via `src/shared/chunked.ts`.
