@@ -4,10 +4,29 @@ import type { Balances, MnemonicInfo, NetworkCheck, NetworkId, NodeConfig, NodeS
 import { DEFAULT_OPS } from '../../shared/operations'
 import { DEFAULT_ANOMALY_PARAMS, detectAnomalies, severityCounts } from '../../shared/anomaly'
 import { advise } from '../../shared/advisor'
+import { paramsFromChain, rankSRs, type RankedSr } from '../../shared/voteModel'
 import { historyCsv } from '../../shared/historyCsv'
 import { assessRecipient, looksLikeAddress } from '../../shared/sendSafety'
 import type { Contact, ContactInput, ContactState } from '../../shared/types'
 import { applyFilters, cutSeries, dayList, feeBuckets, inRange, kindCounts, mergeFeeds, tokenSeries, totals } from '../../shared/historyData'
+
+const MOCK_REWARD_PARAMS = [
+  { key: 'getWitnessPayPerBlock', value: 8_000_000 },
+  { key: 'getWitness127PayPerBlock', value: 128_000_000 },
+  { key: 'getMaintenanceTimeInterval', value: 21_600_000 }
+]
+/** 130 SRs, votes falling from 3 bn; brokerage known for the top 60 (as the real backend), a few cheap ones. */
+function mockSrs(): RankedSr[] {
+  const names = ['Poloniex', 'Binance Staking', 'JustLend DAO', 'TRONLink', 'Ankr', 'HTX', 'BitTorrent', 'Sesameseed']
+  return rankSRs(
+    Array.from({ length: 130 }, (_, i) => ({
+      address: i === 7 ? 'TGzz8gjYiYRqpfmDwnLxfgPuLVNmpCswVp' : `TGzz8gjYiYRqpfmDwnLxfgPuLVNmpCs${String(i).padStart(3, '0')}`,
+      name: names[i % 8] + (i >= 8 ? ` ${i}` : ''),
+      votes: Math.round(3_000_000_000 - i * 19_000_000),
+      brokerage: i < 60 ? [0.2, 0.2, 0.1, 0.0, 0.2, 0.5, 0.2, 1.0, 0.3, 0.2, 0.15, 0.2][i % 12] : undefined
+    }))
+  )
+}
 
 const fileKeys: PublicKey[] = [
   { id: 1, address: 'TXyZjVcYurrbE43b2MfMtN34uA3tJL85zy', source: 'file', canSign: true },
@@ -385,14 +404,8 @@ export function installMockApi() {
       network === 'mainnet' && a === fileKeys[1].address
         ? Promise.reject(new Error('Rate limited by api.trongrid.io (HTTP 429). Add an API key for this node (nodes) or wait a moment.'))
         : wait(balances[a] ?? bal(a, 0, 0, false)),
-    listSRs: () =>
-      wait(
-        Array.from({ length: 24 }, (_, i) => ({
-          address: `TGzz8gjYiYRqpfmDwnLxfgPuLVNmpCs${String(i).padStart(3, '0')}`,
-          name: ['Poloniex', 'Binance Staking', 'JustLend DAO', 'TRONLink', 'Ankr', 'HTX', 'BitTorrent', 'Sesameseed'][i % 8] + (i >= 8 ? ` ${i}` : ''),
-          votes: 3_000_000_000 - i * 97_000_000
-        }))
-      ),
+    listSRs: () => wait(mockSrs().map(({ address, name, votes }) => ({ address, name, votes }))),
+    srRewards: () => wait({ srs: mockSrs(), params: paramsFromChain(MOCK_REWARD_PARAMS), fetchedAt: Date.now() }, 600),
     getPermissions: (address: string) =>
       wait({
         // #1's owner was moved to #2 (the scenario: owner = another keys.json address)
