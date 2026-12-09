@@ -15,7 +15,7 @@ import { Delegate } from './components/Delegate'
 import { Permissions } from './components/Permissions'
 import { BalancesPanel } from './components/BalancesPanel'
 import { NETWORK_LABELS, NodesModal } from './components/NodesModal'
-import { CreateVaultModal, UnlockModal, VaultBar, VaultModal } from './components/Vault'
+import { CreateVaultModal, UnlockModal, VaultBar, VaultModal, type VaultSection } from './components/Vault'
 import { AccountActions } from './components/AccountActions'
 import { SignTx, type PendingEntry } from './components/SignTx'
 import { History } from './components/History'
@@ -178,13 +178,16 @@ export default function App() {
 
   const [vault, setVault] = useState<VaultStatus>()
   const [vaultModal, setVaultModal] = useState<'create' | 'unlock' | 'manage'>()
+  const [vaultSection, setVaultSection] = useState<VaultSection>()
   // the checkup re-reads when keys or the vault state change
   const checkupKey = `${vault?.exists}:${vault?.unlocked}:${keys.map((k) => `${k.id}${k.address}`).join(',')}`
   /** fix button of a checkup finding: select the account, then open the tab or modal */
   const openFix = (fix: CheckupFix, account?: number) => {
     if (account !== undefined && keys.some((k) => k.id === account)) setSelectedId(account)
-    if (fix.tab === 'vault') setVaultModal(!vault?.exists ? 'create' : fix.form === 'unlock' || !vault.unlocked ? 'unlock' : 'manage')
-    else if (fix.tab === 'nodes') setShowNodes(true)
+    if (fix.tab === 'vault') {
+      setVaultSection(fix.form === 'backup' ? 'backup' : fix.form === 'import' ? 'keys' : undefined)
+      setVaultModal(!vault?.exists ? 'create' : fix.form === 'unlock' || !vault.unlocked ? 'unlock' : 'manage')
+    } else if (fix.tab === 'nodes') setShowNodes(true)
     else if (fix.tab === 'settings') setShowSettings(true)
     else if ((TABS as string[]).includes(fix.tab)) setTab(fix.tab as Tab)
   }
@@ -993,7 +996,11 @@ export default function App() {
       {vaultModal === 'manage' && vault?.unlocked && (
         <VaultModal
           status={vault}
-          onClose={() => setVaultModal(undefined)}
+          initialSection={vaultSection}
+          onClose={() => {
+            setVaultModal(undefined)
+            setVaultSection(undefined)
+          }}
           onCreated={(ks) => ks[0] && setSelectedId(ks[ks.length - 1].id)}
         />
       )}

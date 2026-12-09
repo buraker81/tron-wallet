@@ -197,14 +197,17 @@ export function UnlockModal({ onClose }: { onClose: () => void }) {
 
 // ---------- manage: seeds, keys, settings ----------
 
-type Section = 'hd' | 'ledger' | 'keys' | 'backup' | 'settings'
+export type VaultSection = 'hd' | 'ledger' | 'keys' | 'backup' | 'settings'
+type Section = VaultSection
 
-export function VaultModal({ status, onClose, onCreated }: {
+export function VaultModal({ status, onClose, onCreated, initialSection }: {
   status: VaultStatus
   onClose: () => void
   onCreated: (keys: PublicKey[]) => void
+  /** section to open on (checkup fix buttons: backup, import) */
+  initialSection?: Section
 }) {
-  const [section, setSection] = useState<Section>('hd')
+  const [section, setSection] = useState<Section>(initialSection ?? 'hd')
   const [secret, setSecret] = useState<{ title: string; secret: string; note?: string }>()
   useEsc(secret ? undefined : onClose)
   return (
