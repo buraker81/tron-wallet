@@ -105,3 +105,27 @@ describe('shasta signer recovery (PQ audit)', () => {
     expect(r.signers.has(GENESIS)).toBe(true)
   })
 })
+
+describe('shasta: recipient checks, advice, prices', () => {
+  it('flags an unactivated recipient and a contract recipient', async () => {
+    const { checkRecipient } = await import('../src/main/safety')
+    const fresh1 = fresh()
+    const a = await checkRecipient(GENESIS, fresh1, 'trx')
+    expect(JSON.stringify(a)).toMatch(/activat/i)
+    const c = await checkRecipient(GENESIS, SHASTA_USDT, 'trx')
+    expect(JSON.stringify(c)).toMatch(/contract/i)
+  })
+
+  it('advice computes resource prices and suggestions', async () => {
+    const { advice } = await import('../src/main/insights')
+    const r = await advice(GENESIS)
+    expect(r.prices.energySun).toBeGreaterThan(0)
+    expect(r.prices.energyPerTrx).toBeGreaterThan(0)
+    expect(Array.isArray(r.suggestions)).toBe(true)
+  })
+
+  it('prices are unsupported on testnets', async () => {
+    const { getPrices } = await import('../src/main/prices')
+    expect((await getPrices('shasta')).unsupported).toBe(true)
+  })
+})
