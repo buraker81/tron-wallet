@@ -89,3 +89,9 @@ What changed: processed items are stored per row (`items` / `items_meta`, ADR 00
 only rows without a stored item are parsed and processed; the chain fee parameters are saved (`fee_params`) and used
 stale-while-revalidate, so the cold load no longer waits for the node; `historyAnomalies` returns the newest 300 per
 severity plus counts and total instead of every anomaly of the range.
+
+## Idle re-run (2026-12-09, after W28, load average ~2.8)
+
+Second run (the first one after the upgrade builds the stored items): cold load 812 ms total, longest block 45 ms.
+Every scenario's longest block ≤ 51 ms; steady-state queries 4–131 ms, export of the whole history 280 ms
+(block 12 ms), new row + query 304–374 ms (block ≤ 10 ms).
