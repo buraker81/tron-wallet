@@ -349,6 +349,13 @@ label), collapsible groups with counts and the TRX total of signable keys (watch
 balances, full keyboard navigation (arrows, Home / End, Enter). Long lists are virtualised. Groups of vault keys are
 stored encrypted in the vault, others in `groups.json`.
 
+## Instant startup
+
+The last known balances, SR list and prices (public data only, `state-cache.json`) are shown at once on startup
+and account switch, marked "saved N min ago" / "updating…" until fresh values arrive. The selected account and
+user actions go first in the request queue; other accounts, history backfill and prices follow. Sending, estimates,
+policies and signing always read fresh data.
+
 ## Diagnostics
 
 Settings → **diagnostics**: main-process event-loop lag (max / p95 over the last minute), memory, the slowest IPC

@@ -42,6 +42,7 @@ merge. Agents working in parallel do **not** edit this file (they report back; t
 | W22 message signing / verify, account name, explicit activation | 3bece03 |
 | W21 Ledger (vault key source, device signing, hash fallback) | merged |
 | W24 Ledger offline signing + message signing | e03455b |
+| W52 perceived speed (last-known state shown at once, request priority: selected account fresh ~1 s vs ~15 s in a 3 req/s simulation) | merged |
 | W51 CI on Windows + macOS (first Windows bench:app: main lag ≤ 20 ms every step, launch 470 ms) · app icon + "Tron Wallet" + Windows installer workflow | merged |
 | W50 history engine in an Electron utility process (main lag ≤ 10 ms per history / insights step; engine restarts on crash) | merged |
 | W49 account list at scale (search, sort, groups, hide zero, keyboard, virtualised) | merged |
