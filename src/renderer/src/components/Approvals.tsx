@@ -215,7 +215,7 @@ export function Approvals({ from, network, runTx, busy, tokens }: Props) {
                 <th>allowance</th>
                 <th>last approve</th>
                 <th>risk</th>
-                <th />
+                <th><span className="sr-only">actions</span></th>
               </tr>
             </thead>
             <tbody>

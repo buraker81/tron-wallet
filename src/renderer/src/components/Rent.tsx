@@ -278,7 +278,7 @@ export function Rent({ from, keys, balances, network, runTx, busy }: Props) {
                   <th>delegated (trx)</th>
                   <th>energy / day</th>
                   <th>deposit left (trx)</th>
-                  <th />
+                  <th><span className="sr-only">actions</span></th>
                 </tr>
               </thead>
               <tbody>

@@ -50,20 +50,27 @@ export function Palette({
 
   return (
     <div className="modal-backdrop palette-backdrop" onClick={onClose}>
-      <div className="modal palette" onClick={(e) => e.stopPropagation()} onKeyDown={onKey}>
+      <div className="modal palette" role="dialog" aria-modal="true" aria-label="command palette" onClick={(e) => e.stopPropagation()} onKeyDown={onKey}>
         <input
           autoFocus
           className="palette-input"
+          role="combobox"
+          aria-label="command"
+          aria-expanded="true"
+          aria-controls="palette-list"
+          aria-autocomplete="list"
+          aria-activedescendant={shown.length ? `palette-opt-${at}` : undefined}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="type a command: go to history, select #2, toggle theme…"
           spellCheck={false}
         />
-        <div className="palette-list" ref={listRef} role="listbox">
-          {shown.length === 0 && <div className="muted pad">no command matches</div>}
+        <div className="palette-list" id="palette-list" ref={listRef} role="listbox" aria-label="commands" tabIndex={-1} onMouseDown={(e) => e.preventDefault()}>
+          {shown.length === 0 && <div className="muted pad" role="status">no command matches</div>}
           {shown.map((c, i) => (
             <div
               key={c.id}
+              id={`palette-opt-${i}`}
               role="option"
               aria-selected={i === at}
               className={`palette-item ${i === at ? 'on' : ''}`}

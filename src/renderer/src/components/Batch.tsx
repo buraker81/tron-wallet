@@ -321,7 +321,7 @@ export function Batch({ from, keys, tokens, balances, network, runTx, busy, pres
             <table className="nodes hist batch-table">
               <thead>
                 <tr>
-                  <th />
+                  <th><span className="sr-only">actions</span></th>
                   <th>line</th>
                   <th>address</th>
                   <th>amount</th>

@@ -260,13 +260,13 @@ export function History({ from, keys, network, balances, onLookup }: {
     <div className="form history">
       {/* status + range */}
       <div className="row center">
-        <nav className="seg">
+        <div className="seg" role="group" aria-label="range">
           {RANGES.map((r) => (
-            <button key={r.id} className={r.id === range ? 'on' : ''} onClick={() => setRange(r.id)}>
+            <button key={r.id} className={r.id === range ? 'on' : ''} aria-pressed={r.id === range} onClick={() => setRange(r.id)}>
               {r.label}
             </button>
           ))}
-        </nav>
+        </div>
         <span className="spacer" />
         <span className="muted small">
           {fmt(res?.cachedTotal ?? 0, 0)} txs cached
@@ -331,21 +331,21 @@ export function History({ from, keys, network, balances, onLookup }: {
       <section className="panel">
         <div className="panel-head">
           <span className="panel-title">balance</span>
-          <nav className="seg small-seg">
-            <button className={series === 'trx' ? 'on' : ''} onClick={() => setSeries('trx')}>
+          <div className="seg small-seg" role="group" aria-label="balance series">
+            <button className={series === 'trx' ? 'on' : ''} aria-pressed={series === 'trx'} onClick={() => setSeries('trx')}>
               trx
             </button>
             {tokenList.map((x) => (
               <button
                 key={x.id}
-                className={x.address === series ? 'on' : ''}
+                className={x.address === series ? 'on' : ''} aria-pressed={x.address === series}
                 onClick={() => setSeries(x.address)}
                 title={`${x.symbol} ${x.type} ${x.address}`}
               >
                 {x.symbol.toLowerCase()}
               </button>
             ))}
-          </nav>
+          </div>
           <span className="spacer" />
           {points.length > 1 && (
             <span>
@@ -461,20 +461,20 @@ export function History({ from, keys, network, balances, onLookup }: {
           ))}
         </div>
         <div className="row center">
-          <nav className="seg">
+          <div className="seg" role="group" aria-label="direction">
             {(['all', 'in', 'out'] as const).map((d) => (
-              <button key={d} className={filters.direction === d ? 'on' : ''} onClick={() => setFilters((f) => ({ ...f, direction: d }))}>
+              <button key={d} className={filters.direction === d ? 'on' : ''} aria-pressed={filters.direction === d} onClick={() => setFilters((f) => ({ ...f, direction: d }))}>
                 {d}
               </button>
             ))}
-          </nav>
-          <nav className="seg">
+          </div>
+          <div className="seg" role="group" aria-label="result">
             {(['all', 'success', 'failed'] as const).map((r) => (
-              <button key={r} className={filters.result === r ? 'on' : ''} onClick={() => setFilters((f) => ({ ...f, result: r }))}>
+              <button key={r} className={filters.result === r ? 'on' : ''} aria-pressed={filters.result === r} onClick={() => setFilters((f) => ({ ...f, result: r }))}>
                 {r}
               </button>
             ))}
-          </nav>
+          </div>
           <select
             aria-label="filter by token"
             value={tokenFilter}
@@ -527,7 +527,7 @@ export function History({ from, keys, network, balances, onLookup }: {
               <tr>
                 <th>time</th>
                 <th>type</th>
-                <th />
+                <th><span className="sr-only">actions</span></th>
                 <th>counterparty</th>
                 <th>amount</th>
                 <th>fee · energy · bw</th>

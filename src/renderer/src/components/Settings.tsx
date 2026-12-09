@@ -59,7 +59,7 @@ export function Settings({
         </div>
         <div className="modal-body">
           <section className="set-sec">
-            <h4>review</h4>
+            <h3>review</h3>
             <label className="check">
               <input type="checkbox" checked={mainnet || reviewOn} disabled={mainnet} onChange={(e) => onReview(e.target.checked)} />
               <span>
@@ -70,12 +70,12 @@ export function Settings({
           </section>
 
           <section className="set-sec">
-            <h4>alerts</h4>
+            <h3>alerts</h3>
             <AlertRules settings={alertSettings} liveOn={liveOn} onChange={onAlerts} />
           </section>
 
           <section className="set-sec">
-            <h4>privacy</h4>
+            <h3>privacy</h3>
             <label className="check">
               <input type="checkbox" checked={publicLabels} onChange={(e) => void setPublicLabels(e.target.checked)} />
               <span>
@@ -97,7 +97,7 @@ export function Settings({
           </section>
 
           <section className="set-sec">
-            <h4>anomaly thresholds</h4>
+            <h3>anomaly thresholds</h3>
             <p className="muted small">
               {changed ? `${changed} of ${keys.length} thresholds differ from the defaults.` : 'Defaults in use.'}
             </p>
@@ -116,18 +116,18 @@ export function Settings({
           </section>
 
           <section className="set-sec">
-            <h4>appearance</h4>
-            <nav className="seg small-seg">
+            <h3>appearance</h3>
+            <div className="seg small-seg" role="group" aria-label="theme">
               {(['light', 'dark'] as const).map((t) => (
-                <button key={t} className={theme === t ? 'on' : ''} onClick={() => onTheme(t)}>
+                <button key={t} className={theme === t ? 'on' : ''} aria-pressed={theme === t} onClick={() => onTheme(t)}>
                   {t}
                 </button>
               ))}
-            </nav>
+            </div>
           </section>
 
           <section className="set-sec">
-            <h4>onboarding</h4>
+            <h3>onboarding</h3>
             <p className="muted small">The get started checklist: vault, key, network, optional TronGrid key.</p>
             <div className="actions">
               <button onClick={onOnboarding}>show get started</button>
@@ -135,7 +135,7 @@ export function Settings({
           </section>
 
           <section className="set-sec">
-            <h4>offline mode</h4>
+            <h3>offline mode</h3>
             <label className="check">
               <input type="checkbox" checked={!!offline} disabled={offline === undefined} onChange={onOffline} />
               <span>

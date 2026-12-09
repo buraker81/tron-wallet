@@ -131,7 +131,7 @@ export function Governance({ from, network }: Props) {
           ) : (
             <>
               <div className="row center">
-                <nav className="seg" aria-label="proposal filter">
+                <div className="seg" role="group" aria-label="proposal filter">
                   {FILTERS.map((f) => (
                     <button
                       key={f}
@@ -144,7 +144,7 @@ export function Governance({ from, network }: Props) {
                       {f} {counts[f]}
                     </button>
                   ))}
-                </nav>
+                </div>
                 <span className="spacer" />
                 <span className="muted small">newest first, approvals out of {ACTIVE_SRS} active SRs</span>
               </div>

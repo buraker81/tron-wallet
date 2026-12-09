@@ -253,20 +253,20 @@ export function Insights({
           <span className="flag medium">! {counts.medium}</span>
           <span className="flag low">· {counts.low}</span>
           <span className="spacer" />
-          <nav className="seg small-seg">
+          <div className="seg small-seg" role="group" aria-label="severity">
             {(['all', 'high', 'medium', 'low'] as const).map((s) => (
-              <button key={s} className={sev === s ? 'on' : ''} onClick={() => setSev(s)}>
+              <button key={s} className={sev === s ? 'on' : ''} aria-pressed={sev === s} onClick={() => setSev(s)}>
                 {s}
               </button>
             ))}
-          </nav>
-          <nav className="seg small-seg">
+          </div>
+          <div className="seg small-seg" role="group" aria-label="range">
             {RANGES.map((r) => (
-              <button key={r.id} className={range === r.id ? 'on' : ''} onClick={() => setRange(r.id)}>
+              <button key={r.id} className={range === r.id ? 'on' : ''} aria-pressed={range === r.id} onClick={() => setRange(r.id)}>
                 {r.label}
               </button>
             ))}
-          </nav>
+          </div>
         </div>
         {error && <div className="error">{error}</div>}
         {!anoms && !error && <Loading />}
