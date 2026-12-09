@@ -342,6 +342,14 @@ arrow keys move through tab groups and tabs, Up/Down through addresses, Escape c
 dialogs keep focus inside. Errors of a failed action show at the top of the tab, not only in the log. In offline mode
 only sign-tx and messages are available.
 
+## Recurring payments
+
+Send → **recurring**: templates (payer, recipient, token, amount, memo; weekly, monthly on day N clipped to the month
+end, or every N days, in local time). Due and overdue ones show in the due list. "prepare" fills the send form (or the
+batch tab when several are due for one payer); you review and sign as usual, the app never signs by itself. A
+period counts as paid when a matching successful tx sent by this app is in the history cache, else "mark paid" /
+"skip this period". Stored in `recurring.json` (not in the encrypted backup).
+
 ## Contacts import / export
 
 Contacts → import / export csv / export json. CSV columns `address,name,note,tags` (tags separated by `;`). Import
