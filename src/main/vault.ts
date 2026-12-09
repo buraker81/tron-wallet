@@ -483,7 +483,7 @@ export function exportForBackup(sel: { mnemonicIds: string[]; keyIds: number[] }
     if (k.hd) {
       if (sel.mnemonicIds.includes(k.hd.mnemonicId))
         keys.push({ label: k.label, address: k.address, source: 'hd', hd: { mnemonicId: k.hd.mnemonicId, index: k.hd.index } })
-    } else if (sel.keyIds.includes(k.id)) {
+    } else if (sel.keyIds.includes(k.id) && k.source !== 'ledger') {
       keys.push({ label: k.label, address: k.address, source: k.source as BackupKeyEntry['source'], privateKey: k.privateKey })
     }
   }
