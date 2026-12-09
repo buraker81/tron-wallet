@@ -24,18 +24,18 @@ merge. Agents working in parallel do **not** edit this file (they report back; t
 | PQ audit by recovered signers, live fake-token rule, sent txids persisted, staked portfolio value | 5f26361, ed21118, 585873d, 42b6a5c |
 | Insights cost planner | 854834d |
 | W9 permission wizard (templates) + permission health (advisor) | 089cf06 |
+| W8 approvals center (allowances, revoke, bulk revoke) | 4738322 |
+| W7 review modal on every form + UX pass (tab bar, header, focus) | 9ee0b6f |
 | G6 contract tab: read (decoded) / send via `contractCall` builder, estimate with revert reason | cfb1bf7 |
 
 ## In progress
 
-W7 review on every form + UX pass (`w7-review-ux`), W8 approvals center (`w8-approvals`).
-
-Previously: nothing. Last integration check on origin/main: build green, `npm test` 193/193, `npm run test:shasta` 10/10,
-Electron dev start clean.
+W10 contract ABI (`w10-contract-abi`), W11 cold signing (`w11-cold-signing`), W12 vote optimizer
+(`w12-vote-optimizer`), W13 security hardening from the audit (`w13-hardening`).
 
 ## Open (not started)
 
-- Review modal for the other forms (stake, delegate, vote, contract, permissions); today send-trx / send-token / batch.
+- UX leftovers (ADR 0007): vote fee estimate nudges the list, mixed-case loading text in older tabs, tab grouping.
 
 
 - Contract tab extras: tuples / nested arrays, ABI fetch from chain, raw tx JSON builder.
