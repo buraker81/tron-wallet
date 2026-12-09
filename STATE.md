@@ -31,7 +31,7 @@ Electron dev start clean.
 ## Open (not started)
 
 - Review modal for the other forms (stake, delegate, vote, contract, permissions); today send-trx / send-token / batch.
-- Live alerts: fake-token rule live (needs metadata for unlisted contracts).
+
 - Portfolio: optionally count staked / unstaking TRX.
 
 - Contract tab extras: tuples / nested arrays, ABI fetch from chain, raw tx JSON builder.

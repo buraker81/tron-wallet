@@ -8,10 +8,10 @@ import { ANOMALY_RULES, DEFAULT_ANOMALY_PARAMS, SEVERITY_ORDER, isLookalike } fr
 import type { AnomalyParams, Severity } from './anomaly'
 import type { LiveActivity, NetworkId } from './types'
 
-export type LiveAlertRule = 'poisoning' | 'zero-value' | 'dust' | 'large-out' | 'sweep' | 'external-out'
+export type LiveAlertRule = 'poisoning' | 'zero-value' | 'fake-token' | 'dust' | 'large-out' | 'sweep' | 'external-out'
 
 export const LIVE_ALERT_RULES: { rule: LiveAlertRule; label: string; hint: string }[] = [
-  ...(['poisoning', 'zero-value', 'dust', 'large-out', 'sweep'] as const).map((rule) => {
+  ...(['poisoning', 'zero-value', 'fake-token', 'dust', 'large-out', 'sweep'] as const).map((rule) => {
     const r = ANOMALY_RULES.find((x) => x.rule === rule)!
     return { rule, label: r.label, hint: r.hint }
   }),
@@ -59,6 +59,10 @@ export interface LiveAlertContext {
   recentIn: { time: number; unit: string; value: number }[]
   /** true when this process broadcast the tx */
   sentByApp: (txid: string) => boolean
+  /** listed tokens of the network (fake-token rule) */
+  listed?: { contract: string; symbol: string }[]
+  /** on-chain symbol of the token contract of this activity, when it isn't listed */
+  tokenSymbol?: string
 }
 
 const fmt = (n: number) =>
@@ -122,6 +126,14 @@ export function checkLiveActivity(
 
   if (a.zero && !startedHere) {
     add('zero-value', 'high', `0-amount token transfer${cp ? ` involving ${cp}` : ''} started by someone else`)
+  }
+
+  if (a.tokenContract && ctx.tokenSymbol && ctx.listed?.length) {
+    const sym = ctx.tokenSymbol.trim().toLowerCase()
+    const real = ctx.listed.find((t) => t.symbol.toLowerCase() === sym)
+    if (real && real.contract !== a.tokenContract) {
+      add('fake-token', 'high', `"${ctx.tokenSymbol}" from contract ${a.tokenContract}, not the listed ${real.contract}`)
+    }
   }
 
   if (ok && a.direction === 'in' && !startedHere && hasAmount && a.amount! > 0 && cp && ctx.historyKnown && !trusted.has(cp)) {

@@ -5,6 +5,9 @@
  */
 import { BrowserWindow, Notification } from 'electron'
 import { contactsFor } from './contacts'
+import { contractRead } from './contract'
+import { getNetwork } from './client'
+import { tokensFor } from './tokens'
 import { liveContext } from './historyCache'
 import { listKeys } from './key'
 import { wasSent } from './sentTxs'
@@ -82,6 +85,25 @@ function notify(alerts: LiveAlert[]): void {
 }
 
 /** Evaluate the hits of one tick. Never throws: alerts must not break live mode. */
+const symbols = new Map<string, string | null>()
+
+/** symbol() of a token contract that isn't listed (cached per network + contract; null when unreadable). */
+async function symbolOf(network: string, contract: string): Promise<string | undefined> {
+  const key = `${network}:${contract}`
+  if (!symbols.has(key)) {
+    if (symbols.size > 2000) symbols.clear()
+    try {
+      if (getNetwork() !== network) return undefined // node of another network: try again next time
+      const r = await contractRead({ contract, signature: 'symbol()', values: [], callValue: '0', feeLimit: '1' }, contract, 'string')
+      const v = r.ok ? r.decoded?.[0]?.value : undefined
+      symbols.set(key, v ? v : null)
+    } catch {
+      symbols.set(key, null)
+    }
+  }
+  return symbols.get(key) ?? undefined
+}
+
 export async function evaluateHits(hits: LiveActivity[]): Promise<LiveAlert[]> {
   const found: LiveAlert[] = []
   try {
@@ -91,6 +113,9 @@ export async function evaluateHits(hits: LiveActivity[]): Promise<LiveAlert[]> {
       const recentIn = arrivals.get(h.address) ?? []
       arrivals.set(h.address, recentIn)
       const contacts = contactsFor(h.network).map((c) => c.address)
+      const listed = tokensFor(h.network).map((t) => ({ contract: t.address, symbol: t.symbol }))
+      const unlisted = h.tokenContract && !listed.some((t) => t.contract === h.tokenContract)
+      const tokenSymbol = unlisted ? await symbolOf(h.network, h.tokenContract!) : undefined
       found.push(
         ...checkLiveActivity(h, {
           own,
@@ -99,7 +124,9 @@ export async function evaluateHits(hits: LiveActivity[]): Promise<LiveAlert[]> {
           historyKnown: data.known,
           medians: data.medians,
           recentIn,
-          sentByApp: wasSent
+          sentByApp: wasSent,
+          listed,
+          tokenSymbol
         })
       )
       noteArrival(recentIn, h)

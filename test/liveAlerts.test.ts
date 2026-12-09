@@ -210,3 +210,15 @@ describe('settings, dedupe, notifications', () => {
     expect(notificationText([...alerts, ...alerts]).title).toContain('2 alerts')
   })
 })
+
+describe('fake-token', () => {
+  const listed = [{ contract: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', symbol: 'USDT' }]
+  it('flags a listed symbol from another contract', () => {
+    const a = base({ type: 'USDT transfer', unit: 'usdt', tokenContract: 'TFakeContract1111111111111111111111' })
+    expect(rules(a, ctx({ listed, tokenSymbol: 'usdt' }))).toContain('fake-token')
+  })
+  it('does not flag the real contract or other symbols', () => {
+    expect(rules(base({ tokenContract: listed[0].contract }), ctx({ listed, tokenSymbol: 'USDT' }))).not.toContain('fake-token')
+    expect(rules(base({ tokenContract: 'TOther' }), ctx({ listed, tokenSymbol: 'MEME' }))).not.toContain('fake-token')
+  })
+})
