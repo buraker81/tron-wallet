@@ -155,12 +155,13 @@ export function* detectAnomaliesSteps(
   // the fake one after paying the real one: the poisoning worked).
   const firstSent = new Map<string, number>()
   for (const a of own) firstSent.set(a, -Infinity)
-  for (const x of asc) {
+  for (let i = 0; i < asc.length; i++) {
+    const x = asc[i]
     if (x.paidByMe && x.sign < 0 && x.value && x.result === 'SUCCESS' && x.counterparty && !firstSent.has(x.counterparty)) {
       firstSent.set(x.counterparty, x.time)
     }
+    if (i % SLICE === SLICE - 1) yield
   }
-  yield
   const trusted = new Set(firstSent.keys())
   // trusted addresses indexed by (length, first characters, last characters): a lookalike can only be in its own
   // bucket, so a check costs a bucket scan instead of a scan of every trusted address (insertion order is kept,

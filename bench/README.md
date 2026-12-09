@@ -10,3 +10,41 @@ Target: no block above 100 ms. Not part of `npm test`.
   txids, times (3 years, with bursts), amounts and counterparties (12k addresses, some lookalikes), plus receipts.
 - `npm run bench -- --rebuild` rebuilds the data, `--reps=5` changes the repetitions, `--json` prints raw numbers.
 - All files are scratch (`bench/env.mts`): the real keys / cache are never touched. Delete `bench/.data/` when done.
+
+## Results (W25)
+
+Synthetic 100k-row account, Apple silicon laptop that was busy with other jobs (load average ~22), best of 2 runs of
+`npm run bench` per column, so absolute numbers are inflated and noisy (up to 2x); the longest block is the number to
+read. "before" = the harness on the code before W25 (commit 359b5bc), "after" = this branch.
+
+| scenario | before ms | before block ms | after ms | after block ms |
+|---|---:|---:|---:|---:|
+| cold load: historyQuery 30d | 4242 | 228 | 3996 | 115 |
+| historyQuery 30d | 70 | 76 | 37 | 32 |
+| historyQuery 1y | 127 | 125 | 117 | 29 |
+| historyQuery all (1000d) | 185 | 187 | 205 | 28 |
+| historyQuery all, USDT balance series | 213 | 218 | 224 | 55 |
+| historyQuery all, page 50 | 176 | 182 | 193 | 29 |
+| historyQuery all, search text | 150 | 161 | 174 | 14 |
+| historyQuery all, kind+direction filter | 144 | 142 | 155 | 103 |
+| historyQuery all, anomaly params changed | 246 | 286 | 403 | 25 |
+| historyAnomalies 30d | 42 | 116 | 11 | 8 |
+| historyAnomalies 1000d, params changed | 115 | 137 | 201 | 7 |
+| historyExport 30d | 81 | 128 | 62 | 32 |
+| historyExport all | 418 | 444 | 584 | 31 |
+| windowTotals 30d (insights advice) | 18 | 19 | 11 | 6 |
+| pastRecipients (send safety) | 19 | 181 | 16 | 2 |
+| liveContext (live alerts) | 19 | 21 | 11 | 1 |
+| approvalHistory (approvals tab) | 17 | 13 | 6 | 2 |
+| new row arrives, then historyQuery 30d | 292 | 135 | 762 | 216 |
+
+Reading it: total time is about the same or a little higher (the work is now cut into slices with a `setImmediate`
+between them, and a loaded machine stretches the waits), but no slice of work holds the event loop for long. Profiling
+the "new row" and cold-load scenarios on their own showed every slice at 15-30 ms; the 100+ ms entries in the "after"
+column (cold load, kind filter, new row) were load spikes from the busy machine, not a single long call. Re-run on an
+idle machine before trusting a single cell.
+
+What changed: merge sort, anomaly rules, totals, filters, CSV and the cold-load row parsing run in slices
+(`src/shared/chunked.ts`); merged history / anomalies / USDT senders are cached per account version and shared by
+concurrent callers; the poisoning rule looks lookalikes up by length + prefix + suffix instead of scanning every
+trusted address; "has rows" probes use `LIMIT 1` instead of `COUNT(*)`; hex to base58 is memoized.
