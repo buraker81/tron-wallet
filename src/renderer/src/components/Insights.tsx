@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { AdviceResult, NetworkId, PublicKey } from '../../../shared/types'
+import type { AdviceResult, Balances, NetworkId, PublicKey } from '../../../shared/types'
+import { planCost, type PlanInput } from '../../../shared/planner'
 import {
   ANOMALY_RULES,
   DEFAULT_ANOMALY_PARAMS,
@@ -36,12 +37,14 @@ export function Insights({
   from,
   keys,
   network,
-  onTab
+  onTab,
+  balances
 }: {
   from?: PublicKey
   keys: PublicKey[]
   network: NetworkId
   onTab: (tab: string) => void
+  balances?: Balances
 }) {
   const [range, setRange] = useState<RangeId>('90d')
   const [sev, setSev] = useState<Severity | 'all'>('all')
@@ -161,6 +164,8 @@ export function Insights({
           </div>
         )}
       </div>
+
+      {advice && <Planner prices={advice.prices} balances={balances} />}
 
       {/* incoming fees */}
       {inc && (
@@ -307,6 +312,77 @@ export function Insights({
             ))}
           </ul>
         </details>
+      </div>
+    </div>
+  )
+}
+
+const PLAN_KEY = 'costPlan'
+const PLAN_FIELDS: { key: keyof PlanInput; label: string }[] = [
+  { key: 'usdtExistingPerDay', label: 'usdt sends / day (holder)' },
+  { key: 'usdtNewPerDay', label: 'usdt sends / day (new holder)' },
+  { key: 'trxPerDay', label: 'trx sends / day' },
+  { key: 'newAccountsPerDay', label: 'new accounts / day' }
+]
+
+/** What a planned daily volume costs: burn vs stake, at the chain's current prices and this account's resources. */
+function Planner({ prices, balances }: { prices: AdviceResult['prices']; balances?: Balances }) {
+  const [plan, setPlan] = useState<PlanInput>(() => {
+    try {
+      return { usdtExistingPerDay: 10, usdtNewPerDay: 0, trxPerDay: 0, newAccountsPerDay: 0, ...JSON.parse(localStorage.getItem(PLAN_KEY) ?? '{}') }
+    } catch {
+      return { usdtExistingPerDay: 10, usdtNewPerDay: 0, trxPerDay: 0, newAccountsPerDay: 0 }
+    }
+  })
+  const have = { energy: balances?.energy.limit ?? 0, bandwidth: balances?.bandwidth.limit ?? 600 }
+  const r = planCost(plan, prices, have)
+  const set = (k: keyof PlanInput, v: string) => {
+    const next = { ...plan, [k]: Math.max(0, Number(v) || 0) }
+    setPlan(next)
+    localStorage.setItem(PLAN_KEY, JSON.stringify(next))
+  }
+  return (
+    <div className="panel">
+      <div className="panel-head">
+        <span className="panel-title">cost planner</span>
+        <span className="big">{fmt(r.burnTrx30 + r.activationTrx30, 2)} trx / 30d</span>
+        <span className="spacer" />
+        <span className="muted small">with your current resources ({fmt(have.energy, 0)} energy · {fmt(have.bandwidth, 0)} bandwidth / day)</span>
+      </div>
+      <div className="param-grid">
+        {PLAN_FIELDS.map((f) => (
+          <label key={f.key} className="small">
+            <span className="muted">{f.label}</span>
+            <input className="mono" type="number" min={0} step="any" value={plan[f.key]} onChange={(e) => set(f.key, e.target.value)} />
+          </label>
+        ))}
+      </div>
+      <div className="kv">
+        <div className="kv-row">
+          <dt>needed per day</dt>
+          <dd>
+            {fmt(r.energyPerDay, 0)} energy · {fmt(r.bytesPerDay, 0)} bandwidth
+          </dd>
+        </div>
+        <div className="kv-row">
+          <dt>burned if not covered</dt>
+          <dd>{fmt(r.burnTrx30, 2)} trx / 30d</dd>
+        </div>
+        <div className="kv-row" title="activation fees can't be avoided by staking">
+          <dt>account activations</dt>
+          <dd>{fmt(r.activationTrx30, 2)} trx / 30d</dd>
+        </div>
+        <div className="kv-row">
+          <dt>or stake instead</dt>
+          <dd>
+            {r.stakeEnergyTrx || r.stakeBandwidthTrx
+              ? `${fmt(r.stakeEnergyTrx, 0)} trx for energy · ${fmt(r.stakeBandwidthTrx, 0)} trx for bandwidth (trx stays yours, 14-day unstake)`
+              : 'already covered'}
+          </dd>
+        </div>
+      </div>
+      <div className="muted small">
+        Typical usage: usdt transfer ~65k energy (~130k to an address without usdt), ~345 bytes; trx transfer ~267 bytes.
       </div>
     </div>
   )

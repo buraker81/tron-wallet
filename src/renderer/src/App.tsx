@@ -640,7 +640,7 @@ export default function App() {
                 )}
                 {tab === 'history' && <History from={selected} keys={keys} network={network} balances={bal} />}
                 {tab === 'insights' && (
-                  <Insights from={selected} keys={keys} network={network} onTab={(t) => setTab(t as Tab)} />
+                  <Insights from={selected} keys={keys} network={network} onTab={(t) => setTab(t as Tab)} balances={bal} />
                 )}
                 {tab === 'permissions' && <Permissions from={selected} network={network} {...common} />}
                 {tab === 'migrate' && <Migrate from={selected} tokens={tokens} network={network} {...common} />}
