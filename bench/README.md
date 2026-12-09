@@ -5,6 +5,10 @@
 `perf_hooks.monitorEventLoopDelay` did not report a 200 ms synchronous block on Node 24, so a plain sampler is used).
 Target: no block above 100 ms. Not part of `npm test`.
 
+Since W50 (ADR 0047) the history engine runs in its own process in the app; `npm run bench` still loads it
+in-process (`src/main/historyEngine.ts` with the host of `src/main/historyHost.ts`), so it measures the engine's own
+blocking, which is now the engine process's lag, not the main process's. `npm run bench:app` reports both.
+
 - First run builds `bench/.data/` (ignored by version control, ~300 MB): the Shasta genesis account is synced once
   (network), then inflated to 100k rows (50 % tx feed, 30 % TRC20, 20 % USDT) by copying real rows with new
   txids, times (3 years, with bursts), amounts and counterparties (12k addresses, some lookalikes), plus receipts.
@@ -152,6 +156,50 @@ arrays + string tables; every query, totals, buckets, kind counts, token series 
 columns; `HistoryItem`s are rebuilt only for rows that leave the main process. Raw row counts are stored
 (`row_counts`) instead of a `COUNT(*)` per query; sync inserts / item writes are chunked by time; cold item pages are
 200 rows, receipts are read in pages.
+
+# W50: history engine in a utility process (ADR 0047)
+
+Same 100k-row bench account, Apple silicon laptop, load average 5-10 (other sessions running). "before" = `main` at
+54fd252, "after" = this branch; 3 runs of `npm run bench:app` each, range of the per-step worst main-process lag
+(10 ms timer lateness). "engine" = the history engine process's own lag max / heap in the same step (diagnostics
+channel, reset after every step).
+
+| step | before main lag | after main lag | after engine lag | after engine heap MB |
+|---|---:|---:|---:|---:|
+| startup | 59-82 | 61-67 | 3-8 | 16 |
+| history open (cold) | 14-19 | 6-15 | 5-12 | 19-20 |
+| history 90d | 9-12 | 4-11 | 2-6 | 19-20 |
+| history 1y | 11-21 | 3-22 | 2-4 | 25-26 |
+| history all | 6-13 | 4-12 | 2-3 | 19-20 |
+| history next page | 6-12 | 2-8 | 2-3 | 27 |
+| insights | 17-83 | 11-15 | 3-6 | 29 |
+| back to send | 5-13 | 8-9 | 7-8 | 16 |
+| history again (warm) | 17-24 | 9-15 | 3-5 | 17-18 |
+
+Main heap: 20-42 MB before, 20-25 MB after; main rss 269-313 MB before, 223-237 MB after (the ~22 MB index and its
+garbage live in the engine process now: engine rss 108 MB idle, 162-199 MB with the account loaded).
+
+Reading it:
+
+- Every history / insights step is at or under 15 ms in 23 of 24 runs; one `history 1y` run showed 22 ms. A profiled
+  walk (V8 sampling profiler in the main process, 100 us) found no main-process JS run longer than 2.4 ms during
+  history use (range clicks, sync in the background), and with the profiler running the same timer never saw more
+  than 3 ms: the remaining 10-20 ms readings are the timer thread not being scheduled on the busy machine, not work.
+- The startup step's ~60 ms is the native `BrowserWindow.show()` of the first window (profiled: no JS in that
+  window), the same before and after; it happens once, before the window is usable.
+- Insights was 17-83 ms before: the vote optimizer's greedy rounds (15-30 ms each, ADR 0042 "Results") now yield
+  every 8 candidates.
+- `npm run bench` (engine in-process, same scenarios) is unchanged: cold load 555-569 ms (block 43-45 ms, Node's first
+  TLS context for the fee parameter request, which in the app is made by the main process at startup), every other
+  scenario block <= 28 ms (search text), export of the whole history 333-351 ms in slices <= 9 ms.
+
+Equality: `historyQuery` (30d / 1y / 1000d / 2000d, USDT series, page 5, search, kind + direction filter, anomaly
+params), `historyAnomalies` x2, `historyExport` (30d, all: 22 MB), `windowTotals`, `counterparties` x2,
+`pastRecipients`, `liveContext`, `approvalHistory`, `recentIncoming` / `recentOutgoing`, `topCounterparties`,
+`historyAll`, then the same 23 after three inserted rows: 46 results hashed with a fixed clock, before (old
+`historyCache.ts`) and after (`historyEngine.ts` in-process): all identical. Through the real app (renderer -> preload
+-> main -> engine process, old build vs new build, back to back on copies of the same cache): 10 results (queries,
+anomalies, the 22 MB streamed export, counterparties) identical.
 
 # Startup benchmark (W42)
 
