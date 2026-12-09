@@ -631,3 +631,9 @@ label.check.align-end { padding-bottom: var(--s2); }
 /* states: empty / status text is always left-aligned */
 .status.empty { text-align: left; }
 .sr-row .r { text-align: right; }
+
+/* invoices (W39, ADR 0037) */
+.invoices { gap: var(--s3); }
+.inv-detail { display: flex; flex-direction: column; gap: var(--s3); border-top: 1px solid var(--line); padding-top: var(--s2); }
+.inv-uri { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; flex: 1; }
+.small-btn.on { border-color: var(--ink-2); color: var(--ink-2); }

@@ -36,6 +36,7 @@ import { syncNftSettings } from './nftSettings'
 import { Nfts } from './components/Nfts'
 import { focusDue } from './dueFocus'
 import { Recurring } from './components/Recurring'
+import { Invoices } from './components/Invoices'
 import { batchText, type RecurringTemplate } from '../../shared/recurring'
 import type { Reminder } from '../../shared/reminders'
 import { Approvals } from './components/Approvals'
@@ -51,7 +52,7 @@ const GROUPS = [
   { id: 'send', tabs: ['send-trx', 'send-token', 'nfts', 'batch', 'recurring'] },
   { id: 'stake', tabs: ['stake', 'delegate', 'rent', 'vote'] },
   { id: 'tools', tabs: ['contract', 'approvals', 'governance', 'sign-tx', 'lookup', 'messages'] },
-  { id: 'records', tabs: ['history', 'insights'] },
+  { id: 'records', tabs: ['history', 'insights', 'invoices'] },
   { id: 'security', tabs: ['checkup', 'permissions', 'policies', 'migrate'] }
 ] as const
 type Tab = (typeof GROUPS)[number]['tabs'][number]
@@ -924,6 +925,7 @@ export default function App() {
                 {!offlineBlocked && tab === 'governance' && <Governance from={selected} network={network} />}
                 {!offlineBlocked && tab === 'approvals' && <Approvals from={selected} tokens={tokens} network={network} {...common} />}
                 {!offlineBlocked && tab === 'migrate' &&<Migrate from={selected} tokens={tokens} network={network} {...common} />}
+                {!offlineBlocked && tab === 'invoices' && <Invoices keys={keys} tokens={tokens} network={network} selected={selected} />}
                 {!offlineBlocked && tab === 'recurring' && (
                   <Recurring from={selected} keys={keys} tokens={tokens} network={network} onPrepare={prepareRecurring} onPrepareBatch={prepareRecurringBatch} onChanged={() => loadReminders()} />
                 )}

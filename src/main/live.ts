@@ -15,6 +15,7 @@ import { TronWeb } from 'tronweb'
 import { SUN, getNetwork, tw } from './client'
 import { findTrc10, findTrc20 } from './tokens'
 import { evaluateHits } from './alerts'
+import { invoiceLive } from './invoices'
 import { fromRawUnits, trc10Id } from '../shared/units'
 import type { LiveActivity, LiveStatus, NetworkId } from '../shared/types'
 
@@ -139,6 +140,7 @@ async function tick(): Promise<void> {
     if (hits.length) {
       send('live-activity', hits)
       void evaluateHits(hits)
+      void invoiceLive(hits)
     }
     setStatus({ ok: true, network, block: n, blockTime: Number(head.block_header.raw_data.timestamp), error: undefined })
   } catch (e: any) {

@@ -14,7 +14,7 @@ writeFileSync(f('keys.json'), JSON.stringify([{ id: 1, address: 'TXyZjVcYurrbE43
 const env = {
   ...process.env,
   KEYS_FILE: f('keys.json'), NODES_FILE: f('nodes.json'), VAULT_FILE: f('vault.json'), TOKENS_FILE: f('tokens.json'),
-  CONTACTS_FILE: f('contacts.json'), OFFLINE_FILE: f('offline.json'), NFTS_FILE: f('nfts.json'), RECURRING_FILE: f('recurring.json')
+  CONTACTS_FILE: f('contacts.json'), OFFLINE_FILE: f('offline.json'), NFTS_FILE: f('nfts.json'), RECURRING_FILE: f('recurring.json'), INVOICES_FILE: f('invoices.json')
 }
 const logs = []
 const app = await electron.launch({ args: [resolve('.'), `--user-data-dir=${f('ud')}`], env })

@@ -313,6 +313,40 @@ test('recurring: due templates show in the due list; mark paid clears the item',
   await expect(page.getByTestId('rec-r_rent')).toContainText('marked by hand')
 })
 
+// ---- W39: invoices (ADR 0037) ----
+
+test('invoices: create, a matching payment arrives and the state becomes paid; a payment of another amount waits for attach', async ({ page }) => {
+  const errors = await open(page)
+  await page.locator('nav[aria-label="tab groups"] button').nth(3).click()
+  await page.locator('nav[aria-label="tabs"] button', { hasText: 'invoices' }).click()
+  // seeded: one invoice with a possible payment of another amount
+  await expect(page.getByTestId('inv-inv_a').getByTestId('inv-state')).toHaveText('open')
+  await expect(page.getByTestId('inv-inv_b').getByTestId('inv-state')).toHaveText('expired')
+
+  await page.getByRole('button', { name: 'new invoice' }).first().click()
+  await page.getByPlaceholder('order 17').fill('web order')
+  await page.getByLabel('amount').fill('12.5')
+  await page.getByRole('button', { name: 'create invoice' }).click()
+  const row = page.locator('[data-testid^="inv-inv_"]', { hasText: 'web order' })
+  await expect(row.getByTestId('inv-state')).toHaveText('open')
+  await expect(row.getByTestId('inv-uri')).toContainText('amount=12.5')
+
+  // the payment arrives (mock stand-in for a live hit / history row)
+  await page.evaluate(() => (window as any).__mockInvoicePay('TXyZjVcYurrbE43b2MfMtN34uA3tJL85zy', '12.5'))
+  // the live alert reloads the list and lands in the log
+  await expect(row.getByTestId('inv-state')).toHaveText('paid')
+  await expect(page.locator('.log .log-row', { hasText: 'invoice "web order": paid 12.5 TRX' })).toHaveCount(1)
+
+  // the seeded 40 TRX invoice only has a 15 TRX payment: listed as a candidate, counted after attach
+  const seeded = page.getByTestId('inv-inv_a')
+  await expect(seeded.getByTestId('inv-state')).toHaveText('open')
+  await seeded.getByRole('button', { name: 'details' }).click()
+  await expect(seeded.getByTestId('inv-candidate')).toHaveCount(1)
+  await seeded.getByRole('button', { name: 'attach' }).click()
+  await expect(seeded.getByTestId('inv-state')).toHaveText('underpaid')
+  expect(errors.filter((e) => !/Failed to load resource|favicon/i.test(e))).toEqual([])
+})
+
 test('spending policy: a send over the daily limit is blocked, a large one needs the typed phrase', async ({ page }) => {
   const errors = await open(page)
   const to = page.locator('.form input[placeholder="T..."]')

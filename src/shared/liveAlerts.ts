@@ -8,7 +8,8 @@ import { ANOMALY_RULES, DEFAULT_ANOMALY_PARAMS, SEVERITY_ORDER, isLookalike } fr
 import type { AnomalyParams, Severity } from './anomaly'
 import type { LiveActivity, NetworkId } from './types'
 
-export type LiveAlertRule = 'poisoning' | 'zero-value' | 'fake-token' | 'dust' | 'large-out' | 'sweep' | 'external-out'
+/** 'invoice' is raised by invoices.ts (W39), not by checkLiveActivity; it has no toggle in LIVE_ALERT_RULES */
+export type LiveAlertRule = 'poisoning' | 'zero-value' | 'fake-token' | 'dust' | 'large-out' | 'sweep' | 'external-out' | 'invoice'
 
 export const LIVE_ALERT_RULES: { rule: LiveAlertRule; label: string; hint: string }[] = [
   ...(['poisoning', 'zero-value', 'fake-token', 'dust', 'large-out', 'sweep'] as const).map((rule) => {

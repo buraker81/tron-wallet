@@ -59,6 +59,9 @@ const VALID: Record<string, unknown[][]> = {
     [{ label: 'w', network: 'nile', from: A, to: B, token: '1000655', amount: '1', memo: '', schedule: { type: 'weekly', weekday: 3 }, startDate: '2026-01-01' }]
   ],
   recurringDelete: [['r1']], recurringSettle: [['r1', '2026-02-01', 'paid']],
+  invoiceList: [[]], invoiceExport: [[]], invoiceDelete: [['inv_1']], invoiceMarkPaid: [['inv_1', true]],
+  invoiceAttach: [['inv_1', 'a'.repeat(64), true]],
+  invoiceSave: [[{ label: 'order', network: 'shasta', address: A, token: 'trx', amount: '12.5', memo: 'INV-1', expireMinutes: 60 }]],
   sendTrx: [[0, B, 1.5], [0, B, 1, opts]], sendToken: [[0, 'shasta:trc20:' + B, A, '12.5', opts]],
   stake: [[0, 100, 'ENERGY']], unstake: [[0, 5.5, 'BANDWIDTH', opts]], withdrawUnfrozen: [[0], [0, opts]], cancelUnstakes: [[0]], claimRewards: [[0, opts]],
   delegate: [[0, B, 10, 'ENERGY', 0], [0, B, 10, 'ENERGY', 28800, opts]], undelegate: [[0, B, 10, 'ENERGY']],

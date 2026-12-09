@@ -6,6 +6,7 @@ import type { ResourcePrices, Suggestion } from './advisor'
 import type { SrRewards } from './voteModel'
 import type { Reminder } from './reminders'
 import type { RecurringInput, RecurringTemplate } from './recurring'
+import type { InvoiceInput, InvoiceView } from './invoices'
 import type { LiveAlert, LiveAlertSettings } from './liveAlerts'
 import type { LedgerConfig } from './ledger'
 import type { TxLookup } from './txlookup'
@@ -859,6 +860,14 @@ export interface Api {
   recurringSave(input: RecurringInput): Promise<RecurringState>
   recurringDelete(id: string): Promise<RecurringState>
   recurringSettle(id: string, date: string, kind: 'paid' | 'skipped' | 'open'): Promise<RecurringState>
+  /** W39 invoices: saved payment requests with detection (history cache + live); never signs or sends */
+  invoiceList(): Promise<InvoiceView[]>
+  invoiceSave(input: InvoiceInput): Promise<InvoiceView[]>
+  invoiceDelete(id: string): Promise<InvoiceView[]>
+  invoiceAttach(id: string, txid: string, on: boolean): Promise<InvoiceView[]>
+  invoiceMarkPaid(id: string, on: boolean): Promise<InvoiceView[]>
+  /** CSV of the current network's invoices through a main-process save dialog; undefined when cancelled */
+  invoiceExport(): Promise<{ path: string; count: number } | undefined>
   /** on-chain + local checks of a typed recipient (never blocks, the UI decides) */
   checkRecipient(from: string, to: string, kind: 'trx' | 'token' | 'call' | 'delegate' | 'nft', token?: string): Promise<RecipientCheck>
   /** W15: allow third-party label lookups (tronscan, mainnet only; sends the recipient address there). Default off. */

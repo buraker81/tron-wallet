@@ -287,6 +287,16 @@ const recurringInput = obj({
   startDate: date
 })
 
+const invoiceInput = obj({
+  label: str({ min: 1, max: 200 }),
+  network,
+  address: typedAddress,
+  token: str({ max: 100 }),
+  amount: str({ max: 80 }),
+  memo: str({ max: 2000 }),
+  expireMinutes: num({ min: 0, max: 525_600 })
+})
+
 const backupSelection = obj({
   mnemonicIds: arr(id, { max: 200 }),
   keyIds: arr(keyId, { max: 5000 }),
@@ -438,6 +448,13 @@ export const IPC_SCHEMAS: Record<string, ArgsSchema> = {
   recurringSave: [recurringInput],
   recurringDelete: [id],
   recurringSettle: [id, date, oneOf('paid', 'skipped', 'open')],
+  // invoices (W39)
+  invoiceList: none,
+  invoiceSave: [invoiceInput],
+  invoiceDelete: [id],
+  invoiceAttach: [id, txid, bool],
+  invoiceMarkPaid: [id, bool],
+  invoiceExport: none,
   // signs or moves value
   sendTrx: [keyId, typedAddress, trxAmount, txOptions],
   sendToken: [keyId, id, typedAddress, decimalAmount, txOptions],

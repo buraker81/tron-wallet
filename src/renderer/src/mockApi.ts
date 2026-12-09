@@ -12,6 +12,7 @@ import {
 import { toRawUnits } from '../../shared/units'
 import { runCheckup, type AccountFacts, type CheckupResult } from '../../shared/checkup'
 import { computeReminders, sortReminders } from '../../shared/reminders'
+import { changedStates, describeEval, evaluateAll, validateInvoice, type Invoice, type InvoiceInput, type InvoiceView, type Payment } from '../../shared/invoices'
 import { addDays, localYmd, recurringReminders, validateInput, type RecurringInput, type RecurringTemplate } from '../../shared/recurring'
 import { paramsFromChain, rankSRs, type RankedSr } from '../../shared/voteModel'
 import { historyCsv } from '../../shared/historyCsv'
@@ -611,6 +612,53 @@ const recurringMockSave = (input: RecurringInput): RecurringState => {
 const recurringMockDue = (addresses: string[]) =>
   recurringReminders(network, recurringState.templates.filter((t) => addresses.includes(t.from)), Date.now(), (tok) => (tok.toLowerCase() === 'trx' ? 'TRX' : (tokenState.tokens.find((x) => x.address === tok)?.symbol ?? tok)))
 
+// ---- W39: invoices (mirrors main/invoices.ts; `window.__mockInvoicePay(address, amount, memo?)` simulates an arriving payment) ----
+const mockInvoices: Invoice[] = EMPTY ? [] : [
+  { id: 'inv_a', label: 'order 17', network: 'shasta', address: fileKeys[0].address, token: 'trx', decimals: 6, symbol: 'TRX', amount: '40', memo: '', createdAt: Date.now() - 3600e3, expiresAt: Date.now() + 23 * 3600e3, attached: [] },
+  { id: 'inv_b', label: 'old consulting', network: 'shasta', address: fileKeys[0].address, token: 'trx', decimals: 6, symbol: 'TRX', amount: '5', memo: 'C-3', createdAt: Date.now() - 48 * 3600e3, expiresAt: Date.now() - 24 * 3600e3, attached: [] }
+]
+let mockInvoicePayments: Payment[] = EMPTY ? [] : [
+  { txid: 'c1'.repeat(32), time: Date.now() - 1800e3, network: 'shasta', address: fileKeys[0].address, token: 'trx', amount: '15', ok: true }
+]
+const invoiceMockViews = (): InvoiceView[] => {
+  const ev = evaluateAll(mockInvoices, mockInvoicePayments.filter((p) => p.network === network), Date.now())
+  return mockInvoices.map((i) => ({ ...i, eval: ev[i.id] }))
+}
+const invoiceMockFind = (id: string) => {
+  const i = mockInvoices.find((x) => x.id === id)
+  if (!i) throw new Error('Invoice not found')
+  return i
+}
+const invoiceMockSave = (input: InvoiceInput): InvoiceView[] => {
+  const k = fileKeys.concat(vaultKeys).find((x) => x.address === input.address)
+  if (!k) throw new Error("The receiving address is not one of this wallet's accounts")
+  const tk = input.token === 'trx' ? undefined : tokenState.tokens.find((t) => t.network === input.network && t.address === input.token)
+  if (input.token !== 'trx' && !tk) throw new Error(`Token ${input.token} is not listed on ${input.network}: add it in the tokens dialog first`)
+  const decimals = tk?.decimals ?? 6
+  const err = validateInvoice(input, decimals)
+  if (err) throw new Error(err)
+  const now = Date.now()
+  mockInvoices.push({
+    id: `inv_${Math.random().toString(36).slice(2, 8)}`, label: input.label.trim(), network: input.network, address: input.address, token: input.token, decimals,
+    symbol: tk?.symbol ?? 'TRX', amount: input.amount, memo: input.memo, createdAt: now, expiresAt: input.expireMinutes > 0 ? now + input.expireMinutes * 60_000 : 0, attached: []
+  })
+  return invoiceMockViews()
+}
+if (typeof window !== 'undefined') {
+  ;(window as any).__mockInvoicePay = (address: string, amount: string, memo?: string, token = 'trx') => {
+    const p: Payment = { txid: Math.random().toString(16).slice(2).padEnd(64, 'd'), time: Date.now(), network, address, token, amount, ...(memo ? { memo } : {}), ok: true }
+    const before = evaluateAll(mockInvoices, mockInvoicePayments, Date.now())
+    mockInvoicePayments = [...mockInvoicePayments, p]
+    const after = evaluateAll(mockInvoices, mockInvoicePayments, Date.now())
+    const alerts = changedStates(before, after).flatMap((id) => {
+      const inv = mockInvoices.find((i) => i.id === id)!
+      return inv.address === address ? [{ key: `${p.txid}:${id}`, rule: 'invoice', severity: 'low', message: `invoice "${inv.label}": ${describeEval(after[id], inv)}`, network, txid: p.txid, address, time: Date.now() }] : []
+    })
+    if (alerts.length) alertListeners.alert.forEach((cb) => cb(alerts))
+    return p.txid
+  }
+}
+
 const saveMockContact = (c: ContactInput): ContactState => {
   const label = c.label.trim()
   if (!label) throw new Error('A contact needs a label')
@@ -1161,6 +1209,21 @@ export function installMockApi() {
       contactState = { ...contactState, contacts: list }
       return wait({ state: contactState, result: { added, updated, skipped: indexes.length - added - updated } })
     },
+    invoiceList: () => wait(invoiceMockViews()),
+    invoiceSave: (input: InvoiceInput) => { try { return wait(invoiceMockSave(input)) } catch (e) { return Promise.reject(e) } },
+    invoiceDelete: (id: string) => { mockInvoices.splice(mockInvoices.indexOf(invoiceMockFind(id)), 1); return wait(invoiceMockViews()) },
+    invoiceAttach: (id: string, txid: string, on: boolean) => {
+      const i = invoiceMockFind(id)
+      i.attached = on ? [...new Set([...i.attached, txid])] : i.attached.filter((x) => x !== txid)
+      return wait(invoiceMockViews())
+    },
+    invoiceMarkPaid: (id: string, on: boolean) => {
+      const i = invoiceMockFind(id)
+      if (on) i.manual = { at: Date.now() }
+      else delete i.manual
+      return wait(invoiceMockViews())
+    },
+    invoiceExport: () => wait(invoiceMockViews().length ? { path: '/Users/you/Downloads/tron-wallet-invoices.csv', count: invoiceMockViews().length } : undefined),
     recurringList: () => wait(recurringState),
     recurringSave: (input: RecurringInput) => { try { return wait(recurringMockSave(input)) } catch (e) { return Promise.reject(e) } },
     recurringDelete: (id: string) => wait((recurringState = { ...recurringState, templates: recurringState.templates.filter((t) => t.id !== id) })),

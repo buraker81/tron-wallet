@@ -31,6 +31,7 @@ import { lookupTx } from './txlookup'
 import * as contacts from './contacts'
 import * as contactsIo from './contactsIo'
 import * as recurring from './recurring'
+import * as invoices from './invoices'
 import * as nft from './nft'
 import { checkRecipient } from './safety'
 import { configureIntel, historyLabels } from './intel'
@@ -290,6 +291,12 @@ app.whenReady().then(() => {
   handle('recurringSave', recurring.recurringSave)
   handle('recurringDelete', recurring.recurringDelete)
   handle('recurringSettle', recurring.recurringSettle)
+  handle('invoiceList', invoices.invoiceList)
+  handle('invoiceSave', invoices.invoiceSave)
+  handle('invoiceDelete', invoices.invoiceDelete)
+  handle('invoiceAttach', invoices.invoiceAttach)
+  handle('invoiceMarkPaid', invoices.invoiceMarkPaid)
+  handle('invoiceExport', invoices.invoiceExport)
   handle('checkRecipient', checkRecipient)
   handle('intelConfigure', configureIntel)
   handle('nftCollections', nft.listCollections)
