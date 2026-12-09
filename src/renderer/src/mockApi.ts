@@ -288,6 +288,14 @@ let contactState: ContactState = {
   path: '/Users/you/projects/tron_wallet/contacts.json',
   contacts: [{ id: 'c_demo', label: 'exchange', address: 'TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL', network: 'any', note: 'deposit address' }]
 }
+// open allowances of the mock account (W8 approvals tab)
+const MAX_UINT = (2n ** 256n - 1n).toString()
+const mockApprovals = [
+  { token: 'TG3XXyExBkPp9nzdajDZsozEu4BkaSJozs', symbol: 'USDT', spender: 'TKcEU8ekq2ZoFzLSGFYCUY6aocJBX9X31b', isContract: true, allowance: MAX_UINT, lastTime: Date.now() - 12 * 86_400_000 },
+  { token: 'TG3XXyExBkPp9nzdajDZsozEu4BkaSJozs', symbol: 'USDT', spender: 'TWd4WrZ9wn84f5x1hZhL4DHvk738ns5jwb', isContract: false, allowance: '250000000', lastTime: Date.now() - 40 * 86_400_000 },
+  { token: 'TE6doBoThGLMmdQzRXLQaYvikbD5FZ2hti', symbol: 'KKUSDT', spender: 'TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL', isContract: true, allowance: '1500000', lastTime: Date.now() - 150 * 86_400_000 },
+  { token: 'TG3XXyExBkPp9nzdajDZsozEu4BkaSJozs', symbol: 'USDT', spender: 'TMuA6YqfCeX8EhbfYEg5y7S4DqzSJireY9', isContract: true, allowance: '0', lastTime: Date.now() - 200 * 86_400_000 }
+]
 /** addresses "paid before" in the mock history */
 const MOCK_PAST = ['TWd4WrZ9wn84f5x1hZhL4DHvk738ns5jwb']
 const mockContactsFor = () => contactState.contacts.filter((c) => c.network === 'any' || c.network === network)
@@ -530,7 +538,29 @@ export function installMockApi() {
       const types = (outputs ?? '').split(',').map((x) => x.trim()).filter(Boolean)
       return wait({ ok: true, energyUsed: 541, raw, decoded: types.length ? [{ type: types[0], value }] : undefined }, 300)
     },
-    contractCall: tx,
+    contractCall: (id: number, call: any, opts?: any) => {
+      // revoke = approve(spender, 0): always succeeds in the mock and zeroes the row
+      if (/^approve\(/.test(String(call?.signature).replace(/\s+/g, '')) && call.values?.[1] === '0') {
+        mockApprovals.forEach((a) => a.token === call.contract && a.spender === call.values[0] && (a.allowance = '0'))
+        return wait({ txid: Math.random().toString(16).slice(2).padEnd(64, 'b'), ok: true }, 500)
+      }
+      return tx(id, call, opts)
+    },
+    approvals: (_address: string, extra: { token: string; spender: string }[] = [], _fresh?: boolean) => {
+      const now = Date.now()
+      const rows = mockApprovals.map((a) => {
+        const unlimited = BigInt(a.allowance) >= 2n ** 128n
+        const label = a.spender === 'TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL' ? 'exchange' : undefined
+        const old = a.lastTime > 0 && now - a.lastTime > 90 * 86_400_000
+        const flags = a.allowance === '0' ? [] : ([
+          ...(unlimited ? ['unlimited'] : []), ...(a.isContract ? [] : ['not-contract']), ...(label ? [] : ['unknown-spender']), ...(old ? ['stale'] : [])
+        ] as any[])
+        const risk = a.allowance === '0' ? 'ok' : flags.includes('not-contract') || (unlimited && !label) ? 'high' : flags.length ? 'medium' : 'ok'
+        return { token: a.token, symbol: a.symbol, decimals: 6, spender: a.spender, label, spenderIsContract: a.isContract, allowance: a.allowance, unlimited, lastTime: a.lastTime, lastTxid: 'a'.repeat(64), flags, risk }
+      })
+      const added = extra.map((e) => ({ token: e.token, symbol: 'TKN', decimals: 6, spender: e.spender, spenderIsContract: true, allowance: '5000000', unlimited: false, lastTime: 0, lastTxid: '', flags: ['unknown-spender'], risk: 'medium' }))
+      return wait({ rows: [...rows, ...added], skipped: 0, historyKnown: true, readAt: now }, 700)
+    },
     listContacts: () => wait(contactState),
     saveContact: (c: ContactInput) => { try { return wait(saveMockContact(c)) } catch (e) { return Promise.reject(e) } },
     deleteContact: (id: string) => wait((contactState = { ...contactState, contacts: contactState.contacts.filter((c) => c.id !== id) })),

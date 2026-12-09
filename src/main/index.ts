@@ -15,6 +15,7 @@ import * as alerts from './alerts'
 import * as prices from './prices'
 import * as tokens from './tokens'
 import { contractRead } from './contract'
+import { approvals } from './approvals'
 import * as contacts from './contacts'
 import { checkRecipient } from './safety'
 import * as pqc from './pqc'
@@ -157,6 +158,7 @@ app.whenReady().then(() => {
   handle('explorerUrl', tron.explorerUrl)
   handle('contractRead', contractRead)
   handle('contractCall', tron.contractCall)
+  handle('approvals', approvals)
   handle('listContacts', contacts.listContacts)
   handle('saveContact', contacts.saveContact)
   handle('deleteContact', contacts.deleteContact)
