@@ -364,3 +364,17 @@ Decisions:
   rental's real cost (rent + deposit / security, refund on return) before signing. No other rental marketplaces
   (off-chain, custodial, or API-key based).
 - W38: no new features; changes are visual / copy / consistency only; e2e and test:electron must stay green.
+
+## Phase 14 (decided 2026-12-09)
+
+| # | Workstream | Owner | Branch |
+|---|---|---|---|
+| W39 | Invoices: create a payment request (amount, token, memo/reference, expiry) per receiving address, detect the matching incoming payment (live mode + history), states open / paid / underpaid / overpaid / expired, list + CSV export; share as `tron:` URI / QR | agent (sonnet) | `w39-invoices` |
+| W40 | Accounting export: per-account CSV of every transfer with fees and USD value at the time (daily close), cost basis summary per token (FIFO), mainnet only; price source documented, cached locally, no address ever sent to the price API | agent (sonnet) | `w40-accounting` |
+
+Decisions:
+- W39: matching by exact amount + token + receiving address inside the validity window (memo match when present);
+  ambiguous matches are shown, never auto-settled. Stored in `invoices.json` (git-ignored), no network beyond what
+  live / history already read.
+- W40: historical prices requested by token + date only (no addresses); missing prices are left empty, never
+  guessed; the CSV says which source and close time were used. Not tax advice (label it).
