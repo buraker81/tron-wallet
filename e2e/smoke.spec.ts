@@ -356,3 +356,23 @@ test('policies tab: shows the rules, a loosening is scheduled with a countdown a
   await pending.getByRole('button', { name: 'cancel scheduled change' }).click()
   await expect(pending).toHaveCount(0)
 })
+
+test('rent: testnet shows the comparison without a rent option; mainnet shows rates and a review', async ({ page }) => {
+  const errors = await open(page)
+  await page.locator('nav[aria-label="tab groups"] button').nth(1).click()
+  await page.locator('nav[aria-label="tabs"] button', { hasText: 'rent' }).click()
+  await expect(page.locator('.tab-body')).toContainText(/only available on mainnet/)
+  await expect(page.locator('.tab-body')).toContainText('burn')
+  await expect(page.getByRole('button', { name: 'rent energy' })).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'mainnet', exact: true }).click()
+  await expect(page.locator('.tab-body')).toContainText('TU2MJ5Veik1LRAgjeSzEdvmDYx7mefJZvd')
+  await expect(page.locator('.tab-body')).toContainText(/% of the delegated trx per day/)
+  await page.getByRole('button', { name: 'rent energy' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('rent energy (justlend dao)')
+  await expect(dialog).toContainText(/fee reserve/)
+  await expect(dialog).toContainText(/charged per second/)
+  await page.getByRole('button', { name: 'cancel', exact: true }).click()
+  expect(errors.filter((e) => !/Failed to load resource|favicon/i.test(e))).toEqual([])
+})
