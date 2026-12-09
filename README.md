@@ -333,6 +333,12 @@ link and QR (this app's format, modelled on BIP-21; no TRON standard exists; *pl
 Pasting such a link into a send form's address field (or *paste request* / *scan request*) fills the form; an
 unlisted token is only added after *add token*. Nothing is sent until you press send.
 
+## Settings
+
+The header *settings* button (or the palette) opens one place for: review screen, live alert rules and quiet mode,
+privacy (Tronscan public labels, USD prices), anomaly thresholds, theme, offline mode. With public labels on
+(mainnet), history shows Tronscan tags of counterparties; incoming USDT from blacklisted senders is flagged.
+
 ## Navigation
 
 Tabs are grouped: send · stake · tools · records · security; Cmd/Ctrl+1..5 switch groups (last tab per group),

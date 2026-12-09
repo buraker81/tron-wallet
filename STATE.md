@@ -33,12 +33,14 @@ merge. Agents working in parallel do **not** edit this file (they report back; t
 | W17 payment requests (`tron:` URI + QR, paste / scan to fill) | a6ad954 |
 | W16 multisig inbox (pending txs in sqlite, progress, export, badge) | a5df68a |
 | W15 recipient intelligence (USDT blacklist, optional Tronscan tags / contract facts) | merged |
+| PQC removed on request | 4a3301b |
+| W18 settings modal, history labels, blacklisted-sender anomaly | merged |
 | W7 review modal on every form + UX pass (tab bar, header, focus) | 9ee0b6f |
 | G6 contract tab: read (decoded) / send via `contractCall` builder, estimate with revert reason | cfb1bf7 |
 
 ## In progress
 
-Nothing (phase 5 merged).
+W19 reminders (`w19-reminders`), W20 e2e tests (`w20-e2e`).
 
 ## Open (not started)
 
