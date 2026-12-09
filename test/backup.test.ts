@@ -53,7 +53,8 @@ const selectAll = () => ({
 
 beforeEach(() => vault._resetFailures())
 
-describe('backup file', () => {
+// scrypt N=2^17 per backup and vault op: seconds each on a loaded machine, beyond vitest's 5 s default
+describe('backup file', { timeout: 60_000 }, () => {
   it('round trips seeds, keys, watch-only and contacts into an empty vault', async () => {
     await populate()
     const b = await buildBackup(selectAll(), VPW, BPW)
