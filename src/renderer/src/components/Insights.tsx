@@ -58,6 +58,12 @@ export function Insights({
   const [range, setRange] = useState<RangeId>('90d')
   const [sev, setSev] = useState<Severity | 'all'>('all')
   const [params, setParams] = useState<AnomalyParams>(loadAnomalyParams)
+  // the detection runs over the whole history: wait until the number inputs stop changing
+  const [applied, setApplied] = useState<AnomalyParams>(params)
+  useEffect(() => {
+    const t = setTimeout(() => setApplied(params), 400)
+    return () => clearTimeout(t)
+  }, [params])
   const [anoms, setAnoms] = useState<Anomaly[]>()
   const [advice, setAdvice] = useState<AdviceResult>()
   const [error, setError] = useState<string>()
@@ -76,7 +82,7 @@ export function Insights({
     if (!address) return
     try {
       setError(undefined)
-      setAnoms(await window.api.historyAnomalies(address, days, params))
+      setAnoms(await window.api.historyAnomalies(address, days, applied))
     } catch (e: any) {
       setError(e.message)
     }
@@ -95,7 +101,7 @@ export function Insights({
   useEffect(() => {
     setAnoms(undefined)
     void loadAnoms()
-  }, [address, network, days, params])
+  }, [address, network, days, applied])
   useEffect(() => {
     void loadAdvice()
   }, [address, network])

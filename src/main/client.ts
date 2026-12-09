@@ -45,7 +45,17 @@ export function tw(): TronWeb {
   return t
 }
 
-export const toBase58 = (addr: string): string => (addr.startsWith('T') ? addr : TronWeb.address.fromHex(addr))
+// hex → base58 hashes twice (sha256) per address; history rows repeat the same few addresses, so memoize
+const b58 = new Map<string, string>()
+export const toBase58 = (addr: string): string => {
+  if (addr.startsWith('T')) return addr
+  let a = b58.get(addr)
+  if (a === undefined) {
+    if (b58.size >= 100_000) b58.clear()
+    b58.set(addr, (a = TronWeb.address.fromHex(addr) as string))
+  }
+  return a
+}
 
 /** Decode a node error message (often hex encoded). */
 export function nodeMessage(res: any, fallback: string): string {

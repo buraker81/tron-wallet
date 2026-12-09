@@ -266,7 +266,7 @@ interface Account {
 }
 const MAX_ACCOUNTS = 3
 /** rows parsed per step of a cold load; between steps the event loop runs (window messages, IPC) */
-const LOAD_BATCH = 500
+const LOAD_BATCH = 250
 /** let pending events run (keeps the window responsive during long work in the main process) */
 const yieldNow = () => new Promise<void>((r) => setImmediate(r))
 const accounts = new Map<string, Account>()
@@ -305,9 +305,11 @@ async function account(network: string, address: string): Promise<Account> {
     }
     // receipts: one query (the table stays small: at most RECEIPT_BUDGET new rows per sync)
     const rec = new Map((d.prepare('SELECT * FROM receipts WHERE network=?').all(network) as any[]).map((r) => [String(r.txid), r]))
+    let seen = 0
     for (const x of acc.tokens.values()) {
       const r = isIncoming(x) ? rec.get(x.txid) : undefined
       if (r) applyReceipt(x, r)
+      if (++seen % 10_000 === 0) await yieldNow()
     }
     accounts.set(key, acc)
     while (accounts.size > MAX_ACCOUNTS) accounts.delete(accounts.keys().next().value!)
