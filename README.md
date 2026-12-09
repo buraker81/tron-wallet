@@ -341,6 +341,29 @@ arrow keys move through tab groups and tabs, Up/Down through addresses, Escape c
 dialogs keep focus inside. Errors of a failed action show at the top of the tab, not only in the log. In offline mode
 only sign-tx and messages are available.
 
+## NFTs (TRC721)
+
+Send → **nfts**: add a collection by contract address; ids come from the contract (Enumerable), the optional
+Tronscan indexer (settings → privacy, off by default) or ids you type, each checked with `ownerOf`. Metadata loads
+only on click (the metadata host sees your IP); images only when "load nft images" is on. Sending uses
+`safeTransferFrom` with the usual review, recipient checks and fee estimate. Local / private hosts are refused,
+also when a public name resolves to one.
+
+## Tx lookup
+
+Tools → **lookup**: paste a txid or a Tronscan link (also from the command palette, or "decode" on a history row) to
+see type, result / revert reason, parties with labels, amounts (TRX, TRC10, TRC20, NFT, approvals), the decoded
+call (contract ABI, else a table of common methods, labelled as such), events, internal transfers, fee split and
+the anomaly rules that apply to a single tx (poisoning, dust, zero-value, fake token, approvals...). Read-only.
+
+## Security checkup
+
+Security → **checkup**: a 0-100 score over every account this wallet can sign for, with findings by severity and a
+fix button: single-key owner on a funded account, broad active permissions, unlimited approvals (worse for
+unverified spenders), blacklisted account or frequent counterparties, vault never / long not backed up, plaintext
+keys in keys.json, seeds without passphrase, mainnet node without API key. Watch-only entries are listed, not
+scored; on testnets every severity is one step lower.
+
 ## Governance
 
 Tools → **governance** (read-only): chain parameters with readable values (trx, durations, on/off), `*` on the ones
