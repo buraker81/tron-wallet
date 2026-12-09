@@ -6,11 +6,12 @@
 import { _electron as electron } from 'playwright'
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 
 import { fileURLToPath } from 'node:url'
-const ROOT = fileURLToPath(new URL('..', import.meta.url))
+// resolve() drops the trailing separator: on Windows a quoted arg ending in \ escapes its closing quote
+const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const BUDGET_FILE = join(ROOT, 'bench/requests.budget.json')
 const update = process.argv.includes('--update')
 const dir = mkdtempSync(join(tmpdir(), 'tron-wallet-bench-req-'))

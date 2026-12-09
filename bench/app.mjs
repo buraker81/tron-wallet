@@ -9,11 +9,12 @@
 //   writes a markdown table to $GITHUB_STEP_SUMMARY when set. Data folder: BENCH_DATA (default bench/.data).
 import { _electron as electron } from 'playwright'
 import { mkdtempSync, writeFileSync, existsSync, appendFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
-const ROOT = fileURLToPath(new URL('..', import.meta.url))
+// resolve() drops the trailing separator: on Windows a quoted arg ending in \ escapes its closing quote
+const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const args = process.argv.slice(2)
 const JSON_OUT = args.includes('--json')
 const MAX_LAG = Number(args.find((a) => a.startsWith('--max-lag='))?.slice(10) || 0)
