@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { Suspense, lazy, useState } from 'react'
 import type { NetworkId, TokenState } from '../../../shared/types'
 import { isPayUri, type PayRequest } from '../../../shared/payUri'
-import { QrScanner } from './ColdQr'
+// the camera scanner pulls in the QR decoder (~250 KB source): load it when scanning starts (W42)
+const QrScanner = lazy(() => import('./ColdQr').then((m) => ({ default: m.QrScanner })))
 
 /** What App hands to the send forms (see docs/decisions/0017-payment-requests.md). */
 export interface PayCtx {
@@ -57,13 +58,15 @@ export function PayRequestBar({ input }: { input: ReturnType<typeof usePayInput>
       </div>
       {input.err && <div className="warn small">! {input.err}</div>}
       {scan && (
-        <QrScanner
-          onClose={() => setScan(false)}
-          onPayload={(text) => {
-            setScan(false)
-            input.submit(text)
-          }}
-        />
+        <Suspense fallback={<div className="muted small">starting camera…</div>}>
+          <QrScanner
+            onClose={() => setScan(false)}
+            onPayload={(text) => {
+              setScan(false)
+              input.submit(text)
+            }}
+          />
+        </Suspense>
       )}
     </div>
   )

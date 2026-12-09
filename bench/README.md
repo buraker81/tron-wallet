@@ -95,3 +95,22 @@ severity plus counts and total instead of every anomaly of the range.
 Second run (the first one after the upgrade builds the stored items): cold load 812 ms total, longest block 45 ms.
 Every scenario's longest block ≤ 51 ms; steady-state queries 4–131 ms, export of the whole history 280 ms
 (block 12 ms), new row + query 304–374 ms (block ≤ 10 ms).
+
+# Startup benchmark (W42)
+
+`npm run build && npm run bench:startup` launches the real built app (Playwright `_electron`, scratch data files, one
+throwaway key, Shasta) 5 times (`--runs=N`, `--json`) and prints the median and range of each stage in ms since the main
+process was created: `mainLoaded` (all main modules imported), `appReady`, `handlers`, `windowCreated`, `readyToShow`,
+`didFinishLoad`, `rendererBoot` (bundle evaluated), `fcp` (first contentful paint), `interactive` (App committed, tab bar
+in the DOM), `tabClickMs` (a tab click handled), plus the renderer bundle sizes (entry chunk, total) and main / preload
+size. Nothing in the measured stages waits for the network. The first launch after a reboot or rebuild is slower (cold
+file cache); read the range, not only the median. Results and what changed: `docs/decisions/0039-startup.md`.
+
+Before / after (alternating builds, 7 runs per cell, median ms, machine busy so absolute numbers are noisy):
+
+| | before | after |
+|---|---:|---:|
+| ready-to-show | 518-526 | 445-459 |
+| first contentful paint | 569-584 | 497-500 |
+| interactive | 535-547 | 461-462 |
+| renderer entry chunk | 1516 KB | 330 KB (741 KB total in 32 lazy chunks) |

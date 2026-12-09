@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, session, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, nativeTheme, session, shell } from 'electron'
 import { dirname, join } from 'node:path'
 import { existsSync, mkdirSync } from 'node:fs'
 import { getAddress, listKeys, keysPath, loadFileKeys } from './key'
@@ -55,6 +55,10 @@ function createWindow(): void {
     width: 1200,
     height: 820,
     title: 'Tron Wallet',
+    // W42: created hidden and shown once the page has painted its first frame (themed by main.tsx before render), so
+    // there is no white flash in dark theme; backgroundColor (the --bg of the OS theme) covers resizes and reloads
+    show: false,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#131312' : '#f4f3ee',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -68,7 +72,13 @@ function createWindow(): void {
     }
   })
   mark('windowCreated')
-  win.once('ready-to-show', () => mark('readyToShow'))
+  win.once('ready-to-show', () => {
+    mark('readyToShow')
+    win.show()
+  })
+  // never leave the app invisible if the first paint doesn't come (failed load, hung renderer)
+  const showLate = setTimeout(() => !win.isDestroyed() && !win.isVisible() && win.show(), 5000)
+  win.once('closed', () => clearTimeout(showLate))
   win.webContents.once('did-finish-load', () => mark('didFinishLoad'))
   const appUrl = process.env.ELECTRON_RENDERER_URL
   win.webContents.setWindowOpenHandler(({ url }) => {

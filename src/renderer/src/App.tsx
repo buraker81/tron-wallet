@@ -1,51 +1,58 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import type { AccountPermissions, Balances, ContactState, LiveActivity, LiveStatus, NetworkCheck, NetworkId, NodeConfig, NodeState, PublicKey, TokenState, TxReceipt, TxResult, VaultStatus } from '../../shared/types'
 import type { LedgerPrompt, PriceResult } from '../../shared/types'
 import { DEFAULT_ALERT_SETTINGS, type LiveAlert, type LiveAlertSettings } from '../../shared/liveAlerts'
 import { fmtUsd, sumValues, valueBalances } from '../../shared/portfolio'
-import { Settings } from './components/Settings'
 import { EmptyState, TxContext, fmt, short } from './ui'
 import { ONBOARDING_KEY, Onboarding, onboardingSteps } from './components/Onboarding'
 import { useModalA11y } from './modalA11y'
 import { SendToken, SendTrx } from './components/Send'
-import { TokensModal } from './components/TokensModal'
-import { Stake } from './components/Stake'
-import { Rent } from './components/Rent'
-import { Vote } from './components/Vote'
-import { Delegate } from './components/Delegate'
-import { Permissions } from './components/Permissions'
 import { BalancesPanel } from './components/BalancesPanel'
 import { NETWORK_LABELS, NodesModal } from './components/NodesModal'
 import { CreateVaultModal, UnlockModal, VaultBar, VaultModal, type VaultSection } from './components/Vault'
 import { AccountActions } from './components/AccountActions'
-import { SignTx, type PendingEntry } from './components/SignTx'
-import { History } from './components/History'
-import { Contract } from './components/Contract'
-import { Messages } from './components/Messages'
-import { Insights } from './components/Insights'
-import { Migrate } from './components/Migrate'
-import { ContactsModal } from './components/ContactsModal'
-import { ReceiveModal } from './components/Receive'
+import type { PendingEntry } from './components/SignTx'
 import { parsePayUri, type PayRequest } from '../../shared/payUri'
 import type { PayCtx } from './components/PayRequest'
-import { Palette, type RunnableCommand } from './components/Palette'
+import type { RunnableCommand } from './components/Palette'
 import { REVIEW_KEY, ReviewModal, reviewSetting, type TxReview } from './components/Review'
-import { Batch } from './components/Batch'
 import { syncPublicLabels, useShowPrices } from './intelSettings'
 import { syncNftSettings } from './nftSettings'
-import { Nfts } from './components/Nfts'
 import { focusDue } from './dueFocus'
-import { Recurring } from './components/Recurring'
-import { Invoices } from './components/Invoices'
+import { whenIdle } from './idle'
 import { batchText, type RecurringTemplate } from '../../shared/recurring'
 import type { Reminder } from '../../shared/reminders'
-import { Approvals } from './components/Approvals'
-import { Governance } from './components/Governance'
-import { Lookup, type LookupRequest } from './components/Lookup'
+import type { LookupRequest } from './components/Lookup'
 import { parseTxRef } from '../../shared/txlookup'
-import { Checkup } from './components/Checkup'
 import type { CheckupFix } from '../../shared/checkup'
-import { Policies } from './components/Policies'
+
+// Tabs and modals load on first use (W42, ADR 0039): the entry chunk holds only the shell and the default tab.
+const Settings = lazy(() => import('./components/Settings').then((m) => ({ default: m.Settings })))
+const TokensModal = lazy(() => import('./components/TokensModal').then((m) => ({ default: m.TokensModal })))
+const Stake = lazy(() => import('./components/Stake').then((m) => ({ default: m.Stake })))
+const Rent = lazy(() => import('./components/Rent').then((m) => ({ default: m.Rent })))
+const Vote = lazy(() => import('./components/Vote').then((m) => ({ default: m.Vote })))
+const Delegate = lazy(() => import('./components/Delegate').then((m) => ({ default: m.Delegate })))
+const Permissions = lazy(() => import('./components/Permissions').then((m) => ({ default: m.Permissions })))
+const SignTx = lazy(() => import('./components/SignTx').then((m) => ({ default: m.SignTx })))
+const History = lazy(() => import('./components/History').then((m) => ({ default: m.History })))
+const Contract = lazy(() => import('./components/Contract').then((m) => ({ default: m.Contract })))
+const Messages = lazy(() => import('./components/Messages').then((m) => ({ default: m.Messages })))
+const Insights = lazy(() => import('./components/Insights').then((m) => ({ default: m.Insights })))
+const Migrate = lazy(() => import('./components/Migrate').then((m) => ({ default: m.Migrate })))
+const ContactsModal = lazy(() => import('./components/ContactsModal').then((m) => ({ default: m.ContactsModal })))
+const ReceiveModal = lazy(() => import('./components/Receive').then((m) => ({ default: m.ReceiveModal })))
+const Palette = lazy(() => import('./components/Palette').then((m) => ({ default: m.Palette })))
+const Batch = lazy(() => import('./components/Batch').then((m) => ({ default: m.Batch })))
+const Nfts = lazy(() => import('./components/Nfts').then((m) => ({ default: m.Nfts })))
+const Recurring = lazy(() => import('./components/Recurring').then((m) => ({ default: m.Recurring })))
+const Invoices = lazy(() => import('./components/Invoices').then((m) => ({ default: m.Invoices })))
+const Approvals = lazy(() => import('./components/Approvals').then((m) => ({ default: m.Approvals })))
+const Governance = lazy(() => import('./components/Governance').then((m) => ({ default: m.Governance })))
+const Lookup = lazy(() => import('./components/Lookup').then((m) => ({ default: m.Lookup })))
+const Checkup = lazy(() => import('./components/Checkup').then((m) => ({ default: m.Checkup })))
+const Policies = lazy(() => import('./components/Policies').then((m) => ({ default: m.Policies })))
+
 
 // tab groups (ADR 0014): the single source of truth for the tab bar, Cmd/Ctrl+1..9 and the palette
 const GROUPS = [
@@ -93,6 +100,9 @@ export default function App() {
   const [balances, setBalances] = useState<Record<string, Balances>>({})
   const [loading, setLoading] = useState(false)
   const [tab, setTab] = useState<Tab>('send-trx')
+  // batch keeps its form state while hidden (as before), but is only loaded and mounted once it has been opened
+  const batchSeen = useRef(false)
+  if (tab === 'batch') batchSeen.current = true
   // last tab opened per group, so Cmd/Ctrl+N returns to where you were
   const lastInGroup = useRef<Record<number, Tab>>({})
   useEffect(() => { lastInGroup.current[groupOf(tab)] = tab }, [tab])
@@ -115,9 +125,10 @@ export default function App() {
   const [confirm, setConfirm] = useState<{ label: string; resolve: (ok: boolean) => void }>()
   const [reviewing, setReviewing] = useState<{ label: string; review: TxReview; resolve: (ok: boolean) => void }>()
   const [reviewOn, setReviewOn] = useState(reviewSetting)
-  useEffect(() => {
-    window.api.inboxList(false).then((l) => setInboxCount(l.filter((i) => i.state !== 'expired').length), () => {})
-  }, [network, pending])
+  useEffect(
+    () => whenIdle(() => window.api.inboxList(false).then((l) => setInboxCount(l.filter((i) => i.state !== 'expired').length), () => {})),
+    [network, pending]
+  )
   useEffect(() => localStorage.setItem(REVIEW_KEY, reviewOn ? 'on' : 'off'), [reviewOn])
   const [copied, setCopied] = useState<string>()
   const [nodes, setNodes] = useState<NodeState>()
@@ -249,8 +260,8 @@ export default function App() {
       .catch(() => {})
   }, [])
 
-  useEffect(syncPublicLabels, [])
-  useEffect(syncNftSettings, [])
+  useEffect(() => whenIdle(syncPublicLabels), [])
+  useEffect(() => whenIdle(syncNftSettings), [])
 
   useEffect(() => {
     localStorage.setItem('alerts', JSON.stringify(alertSettings))
@@ -284,10 +295,11 @@ export default function App() {
         .catch((e) => alive && setPriceResult({ network, prices: {}, error: e.message }))
     setPriceResult(undefined)
     if (offline !== false || !showPrices) return
-    load()
+    const cancel = whenIdle(load) // after balances had their turn
     const t = setInterval(load, 300_000)
     return () => {
       alive = false
+      cancel()
       clearInterval(t)
     }
   }, [network, offline, showPrices])
@@ -376,12 +388,15 @@ export default function App() {
     if (!activeSig) return
     const id = JSON.parse(activeSig)[0] as string
     let stale = false
-    window.api
-      .checkNode(id)
-      .then((c) => !stale && setChecks((m) => ({ ...m, [id]: c })))
-      .catch(() => {})
+    const cancel = whenIdle(() =>
+      window.api
+        .checkNode(id)
+        .then((c) => !stale && setChecks((m) => ({ ...m, [id]: c })))
+        .catch(() => {})
+    )
     return () => {
       stale = true
+      cancel()
     }
   }, [activeSig])
 
@@ -526,9 +541,12 @@ export default function App() {
   }, [])
   useEffect(() => {
     if (offline !== false) { setReminders([]); return }
-    loadReminders()
+    const cancel = whenIdle(() => loadReminders())
     const t = setInterval(() => loadReminders(), 600_000)
-    return () => clearInterval(t)
+    return () => {
+      cancel()
+      clearInterval(t)
+    }
   }, [addressKey, network, offline, loadReminders])
   const openReminder = async (r: Reminder) => {
     if (r.target.tab === 'sign-tx') {
@@ -877,6 +895,7 @@ export default function App() {
                     offline; go online to use the rest.
                   </EmptyState>
                 )}
+                <Suspense fallback={<p className="muted">loading…</p>}>
                 {!offlineBlocked && tab === 'send-trx' && <SendTrx from={selected} balances={bal} pay={pay} {...common} />}
                 {!offlineBlocked && tab === 'send-token' && (
                   <SendToken
@@ -930,9 +949,12 @@ export default function App() {
                 {!offlineBlocked && tab === 'recurring' && (
                   <Recurring from={selected} keys={keys} tokens={tokens} network={network} onPrepare={prepareRecurring} onPrepareBatch={prepareRecurringBatch} onChanged={() => loadReminders()} />
                 )}
-                <div style={{ display: tab === 'batch' && !offlineBlocked ? 'block' : 'none' }}>
-                  <Batch from={selected} tokens={tokens} balances={bal} network={network} preset={batchPreset} {...common} />
-                </div>
+                {batchSeen.current && (
+                  <div style={{ display: tab === 'batch' && !offlineBlocked ? 'block' : 'none' }}>
+                    <Batch from={selected} tokens={tokens} balances={bal} network={network} preset={batchPreset} {...common} />
+                  </div>
+                )}
+                </Suspense>
               </section>
             </>
           ) : (
@@ -1036,6 +1058,7 @@ export default function App() {
         />
       )}
 
+      <Suspense fallback={null}>
       {showNodes && nodes && (
         <NodesModal
           state={nodes}
@@ -1134,6 +1157,7 @@ export default function App() {
           onClose={() => setShowPalette(false)}
         />
       )}
+      </Suspense>
       {reviewing && (
         <ReviewModal
           label={reviewing.label}
