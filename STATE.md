@@ -29,13 +29,15 @@ merge. Agents working in parallel do **not** edit this file (they report back; t
 | W12 vote optimizer (APR estimate, split optimizer, advisor) | merge after 8ffdf2e |
 | W10 contract ABI (load from chain, method picker, tuples / nested arrays, proxy) | 41076f1 |
 | W11 cold signing (offline mode, unsigned export, file / animated QR) | b0b0fcf |
+| W14 UX pass 2 (tab groups, shortcuts, Status component, reserved heights, contrast) | a513895 |
+| W17 payment requests (`tron:` URI + QR, paste / scan to fill) | a6ad954 |
+| W16 multisig inbox (pending txs in sqlite, progress, export, badge) | a5df68a |
 | W7 review modal on every form + UX pass (tab bar, header, focus) | 9ee0b6f |
 | G6 contract tab: read (decoded) / send via `contractCall` builder, estimate with revert reason | cfb1bf7 |
 
 ## In progress
 
-Phase 5 (ADR 0001): W14 UX pass 2 (`w14-ux2`), W15 recipient intelligence (`w15-recipient-intel`), W16 multisig
-inbox (`w16-multisig-inbox`), W17 payment requests (`w17-payment-requests`).
+W15 recipient intelligence (`w15-recipient-intel`).
 
 ## Open (not started)
 

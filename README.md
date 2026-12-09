@@ -324,6 +324,24 @@ your tron power (max SRs, max share per SR, keep current votes) and compares TRX
    existing signers) → sign with chosen keys → export the signed tx the same ways.
 3. Online: import the signed tx → the usual sign-tx inspect / broadcast (signer weight checked there).
 
+## Multisig inbox
+
+Partially signed txs (a send below the threshold, an imported tx saved with *save to inbox*) are kept in the
+**sign-tx** inbox: progress (`1 / 2 weight`), expiry, which wallet keys can still sign; *sign*, *broadcast* when
+ready, *export* (file / animated QR, as in cold signing), *remove*. The badge on the tools group counts them.
+
+## Payment requests
+
+The receive modal can add an amount, token and memo: it shows a `tron:<address>?amount=&token=&memo=&network=`
+link and QR (this app's format, modelled on BIP-21; no TRON standard exists; *plain address* QR for other wallets).
+Pasting such a link into a send form's address field (or *paste request* / *scan request*) fills the form; an
+unlisted token is only added after *add token*. Nothing is sent until you press send.
+
+## Navigation
+
+Tabs are grouped: send · stake · tools · records · security; Cmd/Ctrl+1..5 switch groups (last tab per group),
+Cmd/Ctrl+K opens the command palette.
+
 ## Security
 
 Sandboxed renderer, navigation and permission requests denied (camera only for QR scanning), external links only

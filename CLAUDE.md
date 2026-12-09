@@ -141,7 +141,7 @@ from live hits, `liveAlerts.ts`), portfolio USD values (Tronscan price list, mai
 Shasta integration suite, insights cost planner, permission wizard (templates, lock-out checks) + permission
 health findings (also advisor suggestions), approvals center (revoke), vote optimizer, contract ABI
 (picker, tuples, proxy), cold signing (offline mode, file / animated QR), security hardening (sandbox, mainnet
-native confirm, vault v2).
+native confirm, vault v2), tab groups + Cmd/Ctrl+1..5, multisig inbox (sign-tx), payment requests (`tron:` URI).
 
 ## Goals / open items
 
