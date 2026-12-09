@@ -11,7 +11,8 @@ import { getPermissions } from './tron'
 import { listKeys } from './key'
 import { permissionHealth } from '../shared/permissionHealth'
 import { srRewards } from './srRewards'
-import { voteAdvice } from '../shared/voteModel'
+import { voteAdviceSteps } from '../shared/voteModel'
+import { runYielding } from '../shared/chunked'
 import type { Balances } from '../shared/types'
 import { burnedEnergyPerDay, compareEnergy, rentSuggestion, rentalContract } from '../shared/rental'
 import { readRates } from './rental'
@@ -97,11 +98,12 @@ async function rentSuggestions(address: string, burnedFeeTrx: number, pr: Resour
 async function voteSuggestions(b: Balances): Promise<Suggestion[]> {
   try {
     if (b.votes.length === 0 || b.tronPower < 1) return []
-    const a = voteAdvice({
-      power: b.tronPower,
-      current: Object.fromEntries(b.votes.map((v) => [v.address, v.count])),
-      rewards: await srRewards()
-    })
+    const rewards = await srRewards()
+    // the optimizer runs ~1 s for a full SR list: in slices, so the main process keeps answering (W45)
+    const a = await runYielding(
+      voteAdviceSteps({ power: b.tronPower, current: Object.fromEntries(b.votes.map((v) => [v.address, v.count])), rewards }),
+      () => new Promise<void>((r) => setImmediate(r))
+    )
     if (!a) return []
     const f = (n: number) => (Math.round(n * 100) / 100).toLocaleString('en-US')
     return [

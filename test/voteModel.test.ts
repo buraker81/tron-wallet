@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  aprFor, blocksPerDay, evaluate, optimize, paramsFromChain, rankSRs, voteAdvice, withoutVotes,
+  aprFor, blocksPerDay, evaluate, optimize, optimizeSteps, paramsFromChain, rankSRs, voteAdvice, withoutVotes,
   type RewardParams, type SrInput
 } from '../src/shared/voteModel'
 
@@ -94,6 +94,17 @@ describe('optimize', () => {
   it('only SRs with a known brokerage are candidates', () => {
     const r = optimize(P, srs, base)
     for (const a of Object.keys(r.allocation)) expect(Number(a.slice(1))).toBeLessThan(60)
+  })
+  it('runs in slices (one greedy round per step) with the same result', () => {
+    const g = optimizeSteps(P, srs, base)
+    let steps = 0
+    let r = g.next()
+    while (!r.done) {
+      steps++
+      r = g.next()
+    }
+    expect(steps).toBeGreaterThan(10)
+    expect(r.value).toEqual(optimize(P, srs, base))
   })
   it('reports what cannot be placed when N * cap is too tight', () => {
     const r = optimize(P, srs, { ...base, maxSRs: 2, maxShare: 0.3 })

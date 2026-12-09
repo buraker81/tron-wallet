@@ -3,6 +3,7 @@
  * and its brokerage, and suggests a vote split. Always an estimate: missed blocks, rank changes and brokerage
  * changes are not modelled.
  */
+import { runSync, type Steps } from './chunked'
 
 export interface RewardParams {
   /** TRX per block for the producing SR (getWitnessPayPerBlock) */
@@ -133,6 +134,14 @@ export interface OptimizeResult {
 }
 
 export function optimize(params: RewardParams, srs: SrInput[], o: OptimizeOptions): OptimizeResult {
+  return runSync(optimizeSteps(params, srs, o))
+}
+
+/**
+ * `optimize` in slices (chunked.ts): yields after every greedy round. A round re-ranks the SR list once per candidate,
+ * so the whole run took ~1 s in the main process (insights advice, W45); a round is a few ms.
+ */
+export function* optimizeSteps(params: RewardParams, srs: SrInput[], o: OptimizeOptions): Steps<OptimizeResult> {
   const current = Object.fromEntries(Object.entries(o.current).filter(([, v]) => v > 0))
   const base = withoutVotes(srs, current)
   const currentDaily = evaluate(params, base, current)
@@ -166,6 +175,7 @@ export function optimize(params: RewardParams, srs: SrInput[], o: OptimizeOption
     alloc[best] = (alloc[best] ?? 0) + bestAdd
     budget -= bestAdd
     cur = evaluate(params, base, alloc)
+    yield
   }
   const allocation = Object.fromEntries(Object.entries(alloc).filter(([, v]) => v > 0))
   return { allocation, suggestedDaily: evaluate(params, base, allocation), currentDaily, unallocated: budget }
@@ -182,9 +192,14 @@ export const ADVICE_MIN_DAILY = 0.5
 
 /** Advisor rule: the current split earns notably less than the optimizer's default suggestion. */
 export function voteAdvice(i: VoteAdviceInput): { currentDaily: number; suggestedDaily: number } | undefined {
+  return runSync(voteAdviceSteps(i))
+}
+
+/** `voteAdvice` in slices (see optimizeSteps). */
+export function* voteAdviceSteps(i: VoteAdviceInput): Steps<{ currentDaily: number; suggestedDaily: number } | undefined> {
   const voted = Object.values(i.current).reduce((s, v) => s + v, 0)
   if (i.power < 1 || voted <= 0) return undefined
-  const r = optimize(i.rewards.params, i.rewards.srs, { power: i.power, maxSRs: 10, maxShare: 0.25, keepCurrent: false, current: i.current })
+  const r = yield* optimizeSteps(i.rewards.params, i.rewards.srs, { power: i.power, maxSRs: 10, maxShare: 0.25, keepCurrent: false, current: i.current })
   const gain = r.suggestedDaily - r.currentDaily
   if (gain < ADVICE_MIN_DAILY || r.suggestedDaily < r.currentDaily * (1 + ADVICE_MIN_GAIN)) return undefined
   return { currentDaily: r.currentDaily, suggestedDaily: r.suggestedDaily }
