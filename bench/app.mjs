@@ -1,6 +1,7 @@
 // Real-app responsiveness on the 100k-row bench account (`npm run bench:app`, after `npm run build` and `npm run bench`
 // once so bench/.data exists): main-process event-loop lag (10 ms timer lateness), renderer long tasks and memory
-// after each step of a history / insights walk. Scratch key/node files; the bench cache is read, never the real one.
+// after each step of a history / insights walk (`heap` = V8 heap, `arrayBuffers` = typed arrays outside it, e.g. the
+// columnar history index of ADR 0042). Scratch key/node files; the bench cache is read, never the real one.
 import { _electron as electron } from 'playwright'
 import { mkdtempSync, writeFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -23,9 +24,9 @@ await page.evaluate(() => {
   new PerformanceObserver((l) => { for (const e of l.getEntries()) globalThis.__lt.push(Math.round(e.duration)) }).observe({ entryTypes: ['longtask'] })
 })
 const report = async (label) => {
-  const main = await app.evaluate(() => { const l = globalThis.__lag; globalThis.__lag = []; const m = process.memoryUsage(); return { max: Math.round(Math.max(0, ...l)), over50: l.filter((x) => x > 50).length, heap: Math.round(m.heapUsed / 1e6), rss: Math.round(m.rss / 1e6) } })
+  const main = await app.evaluate(() => { const l = globalThis.__lag; globalThis.__lag = []; const m = process.memoryUsage(); return { max: Math.round(Math.max(0, ...l)), over50: l.filter((x) => x > 50).length, heap: Math.round(m.heapUsed / 1e6), ab: Math.round(m.arrayBuffers / 1e6), rss: Math.round(m.rss / 1e6) } })
   const r = await page.evaluate(() => { const t = globalThis.__lt; globalThis.__lt = []; return { long: t.length, max: Math.max(0, ...t), sum: t.reduce((a, b) => a + b, 0), heap: Math.round((performance.memory?.usedJSHeapSize || 0) / 1e6) } })
-  console.log(label.padEnd(28), 'main lag max', main.max, 'ms (>50ms x' + main.over50 + ') heap', main.heap, 'rss', main.rss, '| renderer longtasks', r.long, 'max', r.max, 'sum', r.sum, 'heap', r.heap)
+  console.log(label.padEnd(28), 'main lag max', main.max, 'ms (>50ms x' + main.over50 + ') heap', main.heap, 'arrayBuffers', main.ab, 'rss', main.rss, '| renderer longtasks', r.long, 'max', r.max, 'sum', r.sum, 'heap', r.heap)
 }
 await page.waitForTimeout(3000); await report('startup')
 const groups = page.locator('nav[aria-label="tab groups"] button')

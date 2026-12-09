@@ -143,10 +143,29 @@ export function* detectAnomaliesSteps(
   ctx: AnomalyContext,
   p: AnomalyParams = DEFAULT_ANOMALY_PARAMS
 ): Steps<Anomaly[]> {
-  const out: Anomaly[] = []
-  const add = (x: HistoryItem, rule: AnomalyRule, severity: Severity, message: string) =>
-    out.push({ txid: x.txid, time: x.time, rule, severity, message, counterparty: x.counterparty })
   const asc = yield* sortStable(items, (a, b) => a.time - b.time, SLICE, SLICE)
+  return yield* detectAnomaliesAscSteps(asc.length, (i) => asc[i], ctx, p)
+}
+
+/** The fields of a history item the anomaly rules read. */
+export type AnomalyInput = Pick<
+  HistoryItem,
+  'txid' | 'time' | 'counterparty' | 'paidByMe' | 'sign' | 'value' | 'result' | 'kind' | 'isUsdt' | 'unit' | 'tokenContract' | 'feeTrx' | 'approval'
+>
+
+/**
+ * The rules over `n` items given oldest first (ties in the order a stable ascending sort leaves them) through `at(i)`.
+ * `at` may return the same object every call (a view over columns, W45): an item is never kept after its turn.
+ */
+export function* detectAnomaliesAscSteps(
+  n: number,
+  at: (i: number) => AnomalyInput,
+  ctx: AnomalyContext,
+  p: AnomalyParams = DEFAULT_ANOMALY_PARAMS
+): Steps<Anomaly[]> {
+  const out: Anomaly[] = []
+  const add = (x: AnomalyInput, rule: AnomalyRule, severity: Severity, message: string) =>
+    out.push({ txid: x.txid, time: x.time, rule, severity, message, counterparty: x.counterparty })
   const own = new Set(ctx.own)
   const blacklisted = new Set(ctx.blacklisted ?? [])
 
@@ -155,8 +174,8 @@ export function* detectAnomaliesSteps(
   // the fake one after paying the real one: the poisoning worked).
   const firstSent = new Map<string, number>()
   for (const a of own) firstSent.set(a, -Infinity)
-  for (let i = 0; i < asc.length; i++) {
-    const x = asc[i]
+  for (let i = 0; i < n; i++) {
+    const x = at(i)
     if (x.paidByMe && x.sign < 0 && x.value && x.result === 'SUCCESS' && x.counterparty && !firstSent.has(x.counterparty)) {
       firstSent.set(x.counterparty, x.time)
     }
@@ -199,9 +218,9 @@ export function* detectAnomaliesSteps(
   // recent arrivals per unit for the sweep rule
   const arrivals: { time: number; unit: string; value: number }[] = []
 
-  let n = 0
-  for (const x of asc) {
-    if (++n % SLICE === 0) yield
+  for (let i = 0; i < n; i++) {
+    if ((i + 1) % SLICE === 0) yield
+    const x = at(i)
     const cp = x.counterparty
     const ok = x.result === 'SUCCESS'
 

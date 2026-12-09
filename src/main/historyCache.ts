@@ -16,30 +16,49 @@ import { dirname, join } from 'node:path'
 import { keysPath } from './key'
 import { getNetwork, tw } from './client'
 import { balanceHistory as fetchBalanceHistory, fetchRaw, processContext, processRows, rowTime, rowUid, setFeeStore, type Feed } from './history'
-import { clearItems, createItemTables, loadFeedItems, storeItems } from './historyStore'
+import {
+  bumpRowCount,
+  clearItems,
+  countRows,
+  createItemTables,
+  loadFeedItems,
+  moveRowCount,
+  saveRowCount,
+  storeItems,
+  storedRowCount
+} from './historyStore'
 import { listKeys, signableKeys } from './key'
 import { NETWORKS } from './networks'
 import { tokensFor } from './tokens'
 import { contactsFor } from './contacts'
 import { buildLabels } from '../shared/labels'
+import { cutSeries, dayList, type Filters, type Totals } from '../shared/historyData'
 import {
-  applyFilters,
-  cutSeries,
-  dayList,
-  feeBuckets,
-  inRangeSorted,
-  kindCounts,
-  mergeFeedsSteps,
-  tokenSeries,
-  totalsBuilder,
-  type Filters,
-  type Totals
-} from '../shared/historyData'
-import { ZERO_FEES } from '../shared/txtypes'
+  DIRS,
+  F_APPROVAL,
+  F_PAID,
+  F_RECEIPT,
+  F_TOKEN,
+  F_USDT,
+  HistoryColumns,
+  anomalyView,
+  ascendingOrder,
+  buildMergedSteps,
+  dayNumbers,
+  itemOf,
+  mergedItem,
+  rangeTotalsSteps,
+  scanQuerySteps,
+  sourceRows,
+  tokenSeriesSteps,
+  type MergedView,
+  type ReceiptRow,
+  type ScanResult
+} from '../shared/historyColumns'
 import { CSV_HEADER, historyCsvLine } from '../shared/historyCsv'
 import { runYielding, sortStable, type Steps } from '../shared/chunked'
 import { checkSenders, knownBlacklisted } from './intel'
-import { ANOMALY_CAP, DEFAULT_ANOMALY_PARAMS, capAnomalies, detectAnomaliesSteps, severityCounts, type Anomaly, type AnomalyParams, type AnomalyResult } from '../shared/anomaly'
+import { ANOMALY_CAP, DEFAULT_ANOMALY_PARAMS, capAnomalies, detectAnomaliesAscSteps, severityCounts, type Anomaly, type AnomalyParams, type AnomalyResult } from '../shared/anomaly'
 import type {
   BalanceHistory,
   HistoryFeedStatus,
@@ -51,6 +70,8 @@ import type {
 } from '../shared/types'
 
 const FEEDS: Feed[] = ['all', 'trc20', 'usdt']
+const DIR_IN = DIRS.indexOf('in')
+const DIR_OUT = DIRS.indexOf('out')
 /** rows fetched per backfill run and feed (the USDT feed gets more: the USDT chart needs its whole range) */
 const BUDGET: Record<Feed, number> = { all: 5000, trc20: 5000, usdt: 20000 }
 /** re-read this much before `newest` on forward sync, in case rows with the same timestamp arrived late */
@@ -115,13 +136,52 @@ function open(): DatabaseSync {
 
 // ---------- sync state ----------
 
+/**
+ * Raw row count of a feed (W45): kept in `row_counts` by `insert` (historyStore.ts), so no COUNT(*) walks the index
+ * on every query. An unknown count is counted in slices (`knownCount`) and stored unless an insert raced with it
+ * (`countEpoch`); meanwhile the status shows the loaded index's count of the feed.
+ */
+const countEpoch = new Map<string, number>()
+const counting = new Map<string, Promise<number>>()
+const countKey = (network: string, address: string, feed: string) => `${network}:${address}:${feed}`
+
+function rowCount(network: string, address: string, feed: Feed): number {
+  const n = storedRowCount(open(), network, address, feed)
+  if (n !== undefined) return n
+  void knownCount(network, address, feed).catch(() => undefined)
+  return accounts.get(`${network}:${address}`)?.cols.feedRows[feed] ?? 0
+}
+
+/** The feed's raw row count without a long synchronous call: stored, else counted in slices (and stored). */
+function knownCount(network: string, address: string, feed: Feed): Promise<number> {
+  const k = countKey(network, address, feed)
+  const pending = counting.get(k)
+  if (pending) return pending
+  const p = (async () => {
+    const d = open()
+    let counted = 0
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const n = storedRowCount(d, network, address, feed)
+      if (n !== undefined) return n
+      const epoch = countEpoch.get(k)
+      counted = await countRows(d, network, address, feed, yieldNow)
+      if (countEpoch.get(k) === epoch) {
+        saveRowCount(d, network, address, feed, counted)
+        return counted
+      }
+    }
+    return counted // inserts kept racing (a long sync): the next caller counts again
+  })().finally(() => counting.delete(k))
+  counting.set(k, p)
+  return p
+}
+
 function state(network: string, address: string, feed: Feed): HistoryFeedStatus {
   const d = open()
   const s: any = d.prepare('SELECT newest, oldest, complete, synced_at FROM sync WHERE network=? AND address=? AND feed=?').get(network, address, feed)
-  const c: any = d.prepare('SELECT COUNT(*) AS n FROM rows WHERE network=? AND address=? AND feed=?').get(network, address, feed)
   return {
     feed,
-    count: Number(c?.n ?? 0),
+    count: rowCount(network, address, feed),
     newest: s?.newest ?? undefined,
     oldest: s?.oldest ?? undefined,
     complete: !!s?.complete,
@@ -130,7 +190,10 @@ function state(network: string, address: string, feed: Feed): HistoryFeedStatus 
 }
 
 function saveState(network: string, address: string, s: HistoryFeedStatus): void {
-  open()
+  const d = open()
+  const prev: any = d.prepare('SELECT synced_at FROM sync WHERE network=? AND address=? AND feed=?').get(network, address, s.feed)
+  moveRowCount(d, network, address, s.feed, prev?.synced_at ?? null, s.syncedAt ?? null)
+  d
     .prepare(
       `INSERT INTO sync (network, address, feed, newest, oldest, complete, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (network, address, feed) DO UPDATE SET
@@ -139,34 +202,63 @@ function saveState(network: string, address: string, s: HistoryFeedStatus): void
     .run(network, address, s.feed, s.newest ?? null, s.oldest ?? null, s.complete ? 1 : 0, s.syncedAt ?? null)
 }
 
-/** Insert rows, ignoring ones already stored. Returns the new rows and the time span of the page. */
-function insert(
+/** rows per write transaction; the event loop gets a turn whenever WRITE_SLICE_MS of writing has passed */
+const WRITE_CHUNK = 10
+const WRITE_SLICE_MS = 12
+
+/**
+ * Run `write(from, to)` over [0, n) in chunks of WRITE_CHUNK, yielding whenever WRITE_SLICE_MS has passed. A sync
+ * page of 200 `INSERT OR IGNORE`s in one go took ~100 ms on a cold file cache (W45).
+ */
+async function chunkedWrites(n: number, write: (from: number, to: number) => void): Promise<void> {
+  let start = performance.now()
+  for (let i = 0; i < n; i += WRITE_CHUNK) {
+    if (performance.now() - start >= WRITE_SLICE_MS) {
+      await yieldNow()
+      start = performance.now()
+    }
+    write(i, Math.min(n, i + WRITE_CHUNK))
+  }
+}
+
+/**
+ * Insert rows, ignoring ones already stored. Returns the new rows and the time span of the page. Written in chunks
+ * with the event loop free in between (see chunkedWrites).
+ */
+async function insert(
   network: string,
   address: string,
   feed: Feed,
   rows: any[]
-): { added: number; fresh: any[]; min?: number; max?: number } {
+): Promise<{ added: number; fresh: any[]; min?: number; max?: number }> {
   const d = open()
   const stmt = d.prepare('INSERT OR IGNORE INTO rows (network, address, feed, uid, time, raw) VALUES (?, ?, ?, ?, ?, ?)')
   let added = 0
   const fresh: any[] = []
   let min: number | undefined
   let max: number | undefined
-  d.exec('BEGIN')
-  try {
-    for (const r of rows) {
-      const t = rowTime(feed, r)
-      const n = Number(stmt.run(network, address, feed, rowUid(feed, r), t, JSON.stringify(r)).changes)
-      added += n
-      if (n) fresh.push(r)
-      min = min === undefined ? t : Math.min(min, t)
-      max = max === undefined ? t : Math.max(max, t)
+  const k = countKey(network, address, feed)
+  await chunkedWrites(rows.length, (from, to) => {
+    let chunkAdded = 0
+    d.exec('BEGIN')
+    try {
+      for (const r of rows.slice(from, to)) {
+        const t = rowTime(feed, r)
+        const n = Number(stmt.run(network, address, feed, rowUid(feed, r), t, JSON.stringify(r)).changes)
+        chunkAdded += n
+        if (n) fresh.push(r)
+        min = min === undefined ? t : Math.min(min, t)
+        max = max === undefined ? t : Math.max(max, t)
+      }
+      bumpRowCount(d, network, address, feed, chunkAdded)
+      d.exec('COMMIT')
+    } catch (e) {
+      d.exec('ROLLBACK')
+      throw e
     }
-    d.exec('COMMIT')
-  } catch (e) {
-    d.exec('ROLLBACK')
-    throw e
-  }
+    if (chunkAdded) countEpoch.set(k, (countEpoch.get(k) ?? 0) + 1)
+    added += chunkAdded
+  })
   if (fresh.length) void addToAccount(network, address, feed, fresh)
   return { added, fresh, min, max }
 }
@@ -200,7 +292,7 @@ async function syncFeed(network: string, address: string, feed: Feed, job: { sto
     do {
       const page = await fetchRaw(address, feed, { fingerprint: fp, min: s.newest - OVERLAP_MS })
       lastSource = { host: page.source, fallback: page.fallback }
-      const r = insert(network, address, feed, page.rows)
+      const r = await insert(network, address, feed, page.rows)
       if (r.max !== undefined) s.newest = Math.max(s.newest, r.max)
       added += r.added
       if (r.added) progress(address, network, feed, added, 'new')
@@ -217,7 +309,7 @@ async function syncFeed(network: string, address: string, feed: Feed, job: { sto
     do {
       const page = await fetchRaw(address, feed, { fingerprint: fp, max })
       lastSource = { host: page.source, fallback: page.fallback }
-      const r = insert(network, address, feed, page.rows)
+      const r = await insert(network, address, feed, page.rows)
       fetched += page.rows.length
       added += r.added
       if (r.min !== undefined) s.oldest = s.oldest === undefined ? r.min : Math.min(s.oldest, r.min)
@@ -261,40 +353,50 @@ export function stopHistorySync(address: string): void {
   if (job) job.stop = true
 }
 
-// ---------- read: in-memory account cache + queries ----------
+// ---------- read: columnar account index + queries ----------
 
 /**
- * Processed items of an account, kept once in memory (main process) and updated incrementally as sync inserts rows,
- * so a query never re-parses the whole history. Only the page and the aggregates go to the renderer.
- * A few accounts are kept (LRU); others are reloaded from SQLite when needed.
+ * Processed history of an account as a columnar index (ADR 0042, src/shared/historyColumns.ts): typed arrays and
+ * string tables, a few MB for 100k rows, updated incrementally as sync inserts rows. No `HistoryItem` objects are
+ * kept: queries run over the columns and only the rows that leave the main process (a page, an export, small lists)
+ * are rebuilt as items. Indexes are kept by memory (LRU within INDEX_BUDGET), so portfolio / insights walking every
+ * account no longer reload them.
  */
 interface Account {
-  all: Map<string, HistoryItem>
-  tokens: Map<string, HistoryItem>
-  /** bumped whenever rows or receipts change; derived caches below are valid for one version */
-  version: number
-  /** merged + sorted view (newest first), rebuilt lazily after changes */
-  merged?: HistoryItem[]
-  mergedPending?: Promise<HistoryItem[]>
+  cols: HistoryColumns
+  /** merged view (mergeFeeds order), valid for one `cols.rowsVersion` */
+  view?: MergedView
+  viewPending?: Promise<MergedView>
   anomalies?: Anomaly[]
   anomalyKey?: string
-  /** new rows arrived since `anomalies` was computed */
+  /** rows or receipts changed since `anomalies` was computed */
   anomaliesStale?: boolean
   anomalyPending?: { key: string; promise: Promise<Anomaly[]> }
-  /** the two maps as arrays (for the token series), valid for one version */
-  arrays?: { version: number; all: HistoryItem[]; tokens: HistoryItem[] }
   /** incoming USDT senders, newest first (own keys not yet excluded) */
   senders?: { version: number; list: string[] }
-  /** senders of incoming USDT found blacklisted (W18), from the intel cache */
-  blacklisted?: string[]
   /** per feed: the processing context the stored items are valid for (absent = do not write new items) */
   storeCtx: Partial<Record<Feed, string>>
 }
-const MAX_ACCOUNTS = 3
+/** memory for loaded indexes (a 100k-row account takes ~10 MB); the least recently used ones beyond it are dropped */
+const INDEX_BUDGET = 96 * 1024 * 1024
 /** let pending events run (keeps the window responsive during long work in the main process) */
 const yieldNow = () => new Promise<void>((r) => setImmediate(r))
 const accounts = new Map<string, Account>()
 const loading = new Map<string, Promise<Account>>()
+
+const accountBytes = (a: Account): number =>
+  a.cols.memBytes() + (a.view ? a.view.order.byteLength + a.view.overlay.byteLength : 0) + (a.anomalies?.length ?? 0) * 300
+
+/** Drop least recently used indexes while over budget (the most recent one always stays). */
+function evict(): void {
+  let total = 0
+  for (const a of accounts.values()) total += accountBytes(a)
+  for (const [k, a] of accounts) {
+    if (total <= INDEX_BUDGET || accounts.size <= 1) break
+    total -= accountBytes(a)
+    accounts.delete(k)
+  }
+}
 
 async function account(network: string, address: string): Promise<Account> {
   const key = `${network}:${address}`
@@ -308,26 +410,27 @@ async function account(network: string, address: string): Promise<Account> {
   if (pending) return pending
   const p = (async () => {
     const d = open()
-    const acc: Account = { version: 0, all: new Map(), tokens: new Map(), storeCtx: {} }
-    // processed items come from the `items` table (ADR 0026); only rows without a stored item are parsed and processed.
-    // Everything runs in slices with the event loop free in between (a 100k-row account used to block the main
-    // process for seconds and Windows then marked the window "Not Responding")
-    for (const feed of ['all', 'trc20', 'usdt'] as Feed[]) {
-      const target = feed === 'all' ? acc.all : acc.tokens
+    const cols = new HistoryColumns()
+    const acc: Account = { cols, storeCtx: {} }
+    // processed items come from the `items` table (ADR 0026) straight into the columns; only rows without a stored
+    // item are parsed and processed. Everything runs in slices with the event loop free in between.
+    for (const feed of FEEDS) {
       const ctx = await processContext(feed)
-      const r = await loadFeedItems(d, network, address, feed, ctx, (rows) => processRows(address, feed, rows), target, yieldNow)
+      const sink = { set: (uid: string, item: HistoryItem) => cols.set(feed, uid, item) }
+      const total = await knownCount(network, address, feed)
+      const r = await loadFeedItems(d, network, address, feed, ctx, (rows) => processRows(address, feed, rows), sink, yieldNow, total)
       if (r.writable) acc.storeCtx[feed] = ctx
     }
     // receipts: one query (the table stays small: at most RECEIPT_BUDGET new rows per sync)
-    const rec = new Map((d.prepare('SELECT * FROM receipts WHERE network=?').all(network) as any[]).map((r) => [String(r.txid), r]))
     let seen = 0
-    for (const x of acc.tokens.values()) {
-      const r = isIncoming(x) ? rec.get(x.txid) : undefined
-      if (r) applyReceipt(x, r)
+    for (const rec of d.prepare('SELECT * FROM receipts WHERE network=?').all(network) as any[]) {
+      const tid = cols.txids.find(String(rec.txid))
+      if (tid >= 0) for (const r of cols.tokenRows(tid)) if (cols.isIncoming(r)) cols.patchReceipt(r, rec)
       if (++seen % 10_000 === 0) await yieldNow()
     }
+    cols.compact()
     accounts.set(key, acc)
-    while (accounts.size > MAX_ACCOUNTS) accounts.delete(accounts.keys().next().value!)
+    evict()
     return acc
   })()
   loading.set(key, p)
@@ -343,137 +446,87 @@ async function addToAccount(network: string, address: string, feed: Feed, rows: 
   const acc = accounts.get(`${network}:${address}`)
   if (!acc) return
   const items = await processRows(address, feed, rows)
-  const target = feed === 'all' ? acc.all : acc.tokens
-  rows.forEach((r, i) => target.set(rowUid(feed, r), items[i]))
+  const uids = rows.map((r) => rowUid(feed, r))
+  uids.forEach((uid, i) => acc.cols.set(feed, uid, items[i]))
   // persist while the processing context is still the one the account was loaded with; otherwise the next cold load
   // finds the rows without items and processes them
   const want = acc.storeCtx[feed]
   if (want && (await processContext(feed)) === want) {
     try {
-      storeItems(open(), network, address, feed, rows.map((r) => rowUid(feed, r)), items)
+      await chunkedWrites(uids.length, (from, to) => storeItems(open(), network, address, feed, uids.slice(from, to), items.slice(from, to)))
     } catch {
       // the store is only a cache: raw rows stay the source of truth
     }
   }
-  acc.version++
-  acc.merged = undefined
   // anomalies are recomputed lazily; while a sync runs the previous result is kept (see accountAnomalies)
   acc.anomaliesStale = true
-}
-
-function arraysOf(acc: Account): { all: HistoryItem[]; tokens: HistoryItem[] } {
-  if (acc.arrays?.version !== acc.version) acc.arrays = { version: acc.version, all: [...acc.all.values()], tokens: [...acc.tokens.values()] }
-  return acc.arrays
 }
 
 /** Run a long pure computation in slices, letting the event loop run between them. */
 const sliced = <T>(g: Steps<T>): Promise<T> => runYielding(g, yieldNow)
 
-/** The merged, sorted history of an account; concurrent callers share one build, built in slices. */
-async function mergedOf(acc: Account): Promise<HistoryItem[]> {
-  if (acc.merged) return acc.merged
-  if (!acc.mergedPending) {
-    const v = acc.version
-    const p = sliced(mergeFeedsSteps([...acc.all.values()], [...acc.tokens.values()]))
+/** The merged view (mergeFeeds order) of an account; concurrent callers share one build, built in slices. */
+async function viewOf(acc: Account): Promise<MergedView> {
+  const c = acc.cols
+  if (acc.view && acc.view.version === c.rowsVersion) return acc.view
+  if (!acc.viewPending) {
+    const v = c.rowsVersion
+    const p = sliced(buildMergedSteps(c))
       .then((m) => {
         // rows that arrived while merging make this result stale: hand it to the callers, but don't keep it
-        if (acc.version === v) acc.merged = m
-        return m
+        const view = { ...m, version: v }
+        if (c.rowsVersion === v) acc.view = view
+        return view
       })
       .finally(() => {
-        acc.mergedPending = undefined
+        acc.viewPending = undefined
       })
-    acc.mergedPending = p
+    acc.viewPending = p
   }
-  return acc.mergedPending
+  return acc.viewPending
 }
 
-/** Visit every item of both feeds (no copy of the maps), yielding every few thousand items. */
-async function eachItem(acc: Account, fn: (x: HistoryItem) => void, size = 10_000): Promise<void> {
+/** Visit every source row (the `all` feed rows, then the token rows, in insertion order), yielding now and then. */
+async function eachRow(acc: Account, fn: (r: number) => void, size = 20_000): Promise<void> {
   let n = 0
-  for (const map of [acc.all, acc.tokens]) {
-    for (const x of map.values()) {
-      fn(x)
-      if (++n % size === 0) await yieldNow()
-    }
+  for (const r of sourceRows(acc.cols)) {
+    fn(r)
+    if (++n % size === 0) await yieldNow()
   }
 }
 
-/** Run `fn` over slices of `items`, yielding between slices. */
-async function eachSlice<T>(items: T[], fn: (slice: T[]) => void, size = 5000): Promise<void> {
-  if (items.length <= size) return fn(items)
-  for (let i = 0; i < items.length; i += size) {
-    fn(items.slice(i, i + size))
-    await yieldNow()
+/** Rebuild the items of rows (in order), yielding every `size` items. */
+async function itemsOf(rows: ArrayLike<number>, make: (r: number) => HistoryItem, size = 2000): Promise<HistoryItem[]> {
+  const out: HistoryItem[] = new Array(rows.length)
+  for (let i = 0; i < rows.length; i++) {
+    out[i] = make(rows[i])
+    if (i % size === size - 1) await yieldNow()
   }
-}
-
-const filtersActive = (f: Filters): boolean =>
-  f.kinds.length > 0 || !!f.token || f.direction !== 'all' || f.result !== 'all' || f.search.trim() !== ''
-
-async function filterSliced(items: HistoryItem[], f: Filters, labels: Map<string, string>, listed: ReadonlySet<string>): Promise<HistoryItem[]> {
-  if (!filtersActive(f)) return items
-  const out: HistoryItem[] = []
-  await eachSlice(items, (s) => {
-    for (const x of applyFilters(s, f, labels, listed)) out.push(x)
-  })
   return out
-}
-
-async function totalsSliced(items: HistoryItem[]): Promise<Totals> {
-  const b = totalsBuilder()
-  await eachSlice(items, (s) => b.add(s))
-  return b.result()
 }
 
 // ---------- incoming fees (receipts) ----------
 
 /** receipts fetched per sync run (keyless mainnet TronGrid does ~3 req/s) */
 const RECEIPT_BUDGET = 300
-const SUN = 1_000_000
-
-/** An incoming token transfer started by someone else: its fees are only known from the tx receipt. */
-const isIncoming = (x: HistoryItem) => !x.paidByMe && x.direction === 'in' && x.kind === 'trc20'
-
-interface ReceiptRow {
-  fee: number
-  net_fee: number
-  energy_fee: number
-  energy: number
-  bandwidth: number
-}
-
-function applyReceipt(x: HistoryItem, r: ReceiptRow): void {
-  const fee = Number(r.fee) / SUN
-  const bandwidth = Number(r.net_fee) / SUN
-  const energy = Number(r.energy_fee) / SUN
-  x.feeTrx = fee
-  x.fees = { ...ZERO_FEES, bandwidth, energy, other: Math.max(0, Math.round((fee - bandwidth - energy) * 1e6) / 1e6) }
-  x.energy = Number(r.energy)
-  x.bandwidth = Number(r.bandwidth)
-  x.receipt = true
-}
 
 /**
  * Read the receipts of incoming token transfers (newest first, budgeted) so the fees their senders burned are known.
- * Stored per network; applied to the in-memory account as they arrive.
+ * Stored per network; applied to the in-memory index as they arrive.
  */
 async function enrichIncoming(network: string, address: string, job: { stop: boolean }): Promise<void> {
   const acc = await account(network, address)
+  const c = acc.cols
   const todo: string[] = []
-  const seen = new Set<string>()
-  // only the incoming transfers without a receipt are sorted (same order as sorting everything: the sort is stable)
-  const pending = [...acc.tokens.values()].filter((x) => isIncoming(x) && !x.receipt)
-  const byTxid = new Map<string, HistoryItem[]>()
-  for (const x of pending) {
-    const l = byTxid.get(x.txid)
-    if (l) l.push(x)
-    else byTxid.set(x.txid, [x])
-  }
-  for (const x of await sliced(sortStable(pending, (a, b) => b.time - a.time))) {
-    if (seen.has(x.txid)) continue
-    seen.add(x.txid)
-    todo.push(x.txid)
+  const seen = new Set<number>()
+  // the incoming transfers without a receipt, newest first (stable: insertion order on ties, as before)
+  const pending: number[] = []
+  for (let r = 0; r < c.n; r++) if (c.flags[r] & F_TOKEN && c.isIncoming(r) && !(c.flags[r] & F_RECEIPT)) pending.push(r)
+  for (const r of await sliced(sortStable(pending, (a, b) => c.time[b] - c.time[a]))) {
+    const tid = c.tx[r]
+    if (seen.has(tid)) continue
+    seen.add(tid)
+    todo.push(c.txids.str(tid))
     if (todo.length >= RECEIPT_BUDGET) break
   }
   const ins = open().prepare(
@@ -492,9 +545,8 @@ async function enrichIncoming(network: string, address: string, job: { stop: boo
       bandwidth: Number(info.receipt?.net_usage ?? 0)
     }
     ins.run(network, txid, r.fee, r.net_fee, r.energy_fee, r.energy, r.bandwidth)
-    for (const x of byTxid.get(txid) ?? []) applyReceipt(x, r)
-    acc.version++
-    acc.merged = undefined
+    const tid = c.txids.find(txid)
+    if (tid >= 0) for (const row of c.tokenRows(tid)) if (c.isIncoming(row) && !(c.flags[row] & F_RECEIPT)) c.patchReceipt(row, r)
     acc.anomaliesStale = true // the sync keeps serving the previous flags until it ends (see accountAnomalies)
     done++
     if (done % 10 === 0) progress(address, network, 'receipts', done, 'older')
@@ -502,18 +554,20 @@ async function enrichIncoming(network: string, address: string, job: { stop: boo
   if (done) progress(address, network, 'receipts', done, 'older')
 }
 
-/** distinct counterparties of incoming USDT transfers (newest first), own keys excluded; cached per account version */
+/** distinct counterparties of incoming USDT transfers (newest first), own keys excluded; cached per index version */
 async function usdtSenders(acc: Account, own: Set<string>): Promise<string[]> {
-  let c = acc.senders
-  if (!c || c.version !== acc.version) {
-    const v = acc.version
+  const c = acc.cols
+  let s = acc.senders
+  if (!s || s.version !== c.version) {
+    const v = c.version
     // sort only the incoming USDT rows: same order as sorting every token row (the sort is stable)
-    const rows = [...acc.tokens.values()].filter((x) => x.isUsdt && x.sign > 0 && x.counterparty)
-    const sorted = await sliced(sortStable(rows, (a, b) => b.time - a.time))
-    c = { version: v, list: [...new Set(sorted.map((x) => x.counterparty!))] }
-    acc.senders = c
+    const rows: number[] = []
+    for (let r = 0; r < c.n; r++) if (c.flags[r] & F_TOKEN && c.flags[r] & F_USDT && c.sign[r] > 0 && c.cp[r] >= 0) rows.push(r)
+    const sorted = await sliced(sortStable(rows, (a, b) => c.time[b] - c.time[a]))
+    s = { version: v, list: [...new Set(sorted.map((r) => c.str(c.cp[r])!))] }
+    acc.senders = s
   }
-  return c.list.filter((a) => !own.has(a))
+  return s.list.filter((a) => !own.has(a))
 }
 
 const ownSet = (): Set<string> => {
@@ -540,7 +594,7 @@ async function enrichBlacklist(network: string, address: string, job: { stop: bo
 
 /** Anomalies over the whole cached history (cached per account until rows change or params differ). */
 async function accountAnomalies(network: string, address: string, acc: Account, params: AnomalyParams): Promise<Anomaly[]> {
-  const merged = await mergedOf(acc)
+  const view = await viewOf(acc)
   const usdt = NETWORKS[network as NetworkId]?.usdt
   const blacklisted = usdt ? knownBlacklisted(network, usdt, await usdtSenders(acc, ownSet())) : []
   const key = JSON.stringify(params) + '|' + blacklisted.join(',')
@@ -557,11 +611,13 @@ async function accountAnomalies(network: string, address: string, acc: Account, 
     // keys file unreadable: no own addresses
   }
   const listed = tokensFor(network as NetworkId).map((t) => ({ contract: t.address, symbol: t.symbol }))
-  const v = acc.version
-  const promise: Promise<Anomaly[]> = sliced(detectAnomaliesSteps(merged, { own, listed, blacklisted }, params))
+  const c = acc.cols
+  const v = c.version
+  const asc = ascendingOrder(view, c.time)
+  const promise: Promise<Anomaly[]> = sliced(detectAnomaliesAscSteps(asc.length, anomalyView(c, view, asc), { own, listed, blacklisted }, params))
     .then((list) => {
       // a result for older rows is still returned, but only a current one is kept as the cache
-      if (acc.version === v) {
+      if (c.version === v) {
         acc.anomalies = list
         acc.anomalyKey = key
         acc.anomaliesStale = false
@@ -601,18 +657,27 @@ function keyLabels(network: NetworkId = getNetwork()): Map<string, string> {
   return new Map(Object.entries(buildLabels({ keys, contacts })).map(([a, l]) => [a, l.text]))
 }
 
+/** Range + filters over the merged view (one pass over the columns). */
+async function scan(acc: Account, view: MergedView, network: NetworkId, days: number, filters: Filters, labels: Map<string, string>): Promise<ScanResult> {
+  const list = dayList(days)
+  const listed = new Set(tokensFor(network).map((t) => t.address))
+  return sliced(
+    scanQuerySteps(acc.cols, view, { from: Date.now() - days * 86_400_000, filters, labels, listed, days: list, dayNums: dayNumbers(list) })
+  )
+}
+
 /** One page of the account's history plus everything the history tab shows for the range and filters. */
 export async function historyQuery(address: string, q: HistoryQuery): Promise<HistoryQueryResult> {
   const network = getNetwork()
   const acc = await account(network, address)
-  // local reference: a sync may add rows (and drop acc.merged) while this query yields
-  const merged = await mergedOf(acc)
-  const ranged = inRangeSorted(merged, q.days)
-  const listed = new Set(tokensFor(network).map((t) => t.address))
-  const filtered = await filterSliced(ranged, q.filters, keyLabels(network), listed)
+  const c = acc.cols
+  // local reference: a sync may add rows (and replace acc.view) while this query yields
+  const view = await viewOf(acc)
+  const s = await scan(acc, view, network, q.days, q.filters, keyLabels(network))
   const days = dayList(q.days)
+  const dayNums = dayNumbers(days)
   const pageSize = Math.max(10, Math.min(500, Math.floor(q.pageSize) || 100))
-  const pages = Math.max(1, Math.ceil(filtered.length / pageSize))
+  const pages = Math.max(1, Math.ceil(s.total / pageSize))
   const page = Math.max(0, Math.min(pages - 1, Math.floor(q.page) || 0))
 
   // balance per day for each listed token, rebuilt from its cached transfers back from today's balance.
@@ -620,20 +685,19 @@ export async function historyQuery(address: string, q: HistoryQuery): Promise<Hi
   // TRC20 feed for other TRC20 tokens, the "all" feed for TRC10 (TransferAsset txs).
   const status = FEEDS.map((f) => state(network, address, f))
   const usdt = NETWORKS[network].usdt
-  const { all: allItems, tokens: tokenItems } = arraysOf(acc)
   const series: TokenSeries[] = []
   for (const { contract, balance } of q.tokens ?? []) {
     if (balance == null) continue
     await yieldNow()
     const trc10 = /^\d+$/.test(contract)
-    const items = trc10 ? allItems : tokenItems
     const feed: Feed = contract === usdt ? 'usdt' : trc10 ? 'all' : 'trc20'
-    const cut = cutSeries(tokenSeries(items, contract, balance, days), status.find((x) => x.feed === feed)!, days)
-    const count = items.reduce((n, x) => n + (x.tokenContract === contract ? 1 : 0), 0)
-    series.push({ contract, points: cut.points, count, cutFrom: cut.cutFrom })
+    const t = await sliced(tokenSeriesSteps(c, contract, trc10, balance, days, dayNums))
+    const cut = cutSeries(t.points, status.find((x) => x.feed === feed)!, days)
+    series.push({ contract, points: cut.points, count: t.count, cutFrom: cut.cutFrom })
   }
 
-  const rows = filtered.slice(page * pageSize, (page + 1) * pageSize)
+  const positions = s.filtered.subarray(page * pageSize, (page + 1) * pageSize)
+  const rows = await itemsOf(positions, (i) => mergedItem(c, view, view.order[i]))
   await yieldNow()
   const anomalies = await accountAnomalies(network, address, acc, { ...DEFAULT_ANOMALY_PARAMS, ...q.anomaly })
   const onPage = new Set(rows.map((r) => r.txid))
@@ -642,12 +706,6 @@ export async function historyQuery(address: string, q: HistoryQuery): Promise<Hi
     if (onPage.has(a.txid)) (flags[a.txid] ??= []).push({ rule: a.rule, severity: a.severity, message: a.message })
   }
   const fromMs = Date.now() - q.days * 86_400_000
-  const counts: [string, number][] = []
-  const kinds = new Map<HistoryItem['kind'], number>()
-  await eachSlice(ranged, (s) => void kindCounts(s, kinds))
-  counts.push(...kinds)
-  const sums = await totalsSliced(filtered)
-  const bucketList = feeBuckets(filtered, days)
 
   return {
     rows,
@@ -655,12 +713,12 @@ export async function historyQuery(address: string, q: HistoryQuery): Promise<Hi
     anomalyCounts: severityCounts(anomalies.filter((a) => a.time >= fromMs)),
     page,
     pageSize,
-    total: filtered.length,
-    rangeTotal: ranged.length,
-    cachedTotal: merged.length,
-    counts,
-    totals: sums,
-    buckets: bucketList,
+    total: s.total,
+    rangeTotal: s.rangeTotal,
+    cachedTotal: view.order.length,
+    counts: s.counts,
+    totals: s.totals,
+    buckets: s.buckets,
     weekly: days.length > 120,
     tokens: series,
     status,
@@ -680,6 +738,10 @@ export function clearHistory(address: string): void {
     d.prepare(`DELETE FROM ${t} WHERE network=? AND address=?`).run(network, address)
   }
   clearItems(d, network, address)
+  for (const f of FEEDS) {
+    const k = countKey(network, address, f)
+    countEpoch.set(k, (countEpoch.get(k) ?? 0) + 1)
+  }
 }
 
 // ---------- daily balances ----------
@@ -723,7 +785,8 @@ export async function balanceHistoryCached(address: string, days: number): Promi
 /** Totals of the last `days` days over the whole cached history (no filters); used by the advisor. */
 export async function windowTotals(address: string, days: number): Promise<Totals> {
   const acc = await account(getNetwork(), address)
-  return totalsSliced(inRangeSorted(await mergedOf(acc), days))
+  const view = await viewOf(acc)
+  return sliced(rangeTotalsSteps(acc.cols, view, Date.now() - days * 86_400_000))
 }
 
 /**
@@ -734,11 +797,22 @@ export async function pastRecipients(address: string): Promise<{ addresses: stri
   const network = getNetwork()
   if (!hasRows(network, address)) return { addresses: [], known: false }
   const acc = await account(network, address)
-  const out = new Set<string>()
-  await eachItem(acc, (item) => {
-    if (item.direction === 'out' && item.counterparty && item.counterparty !== address) out.add(item.counterparty)
+  const c = acc.cols
+  const self = c.strings.find(address)
+  const out = new Set<number>()
+  await eachRow(acc, (r) => {
+    if (c.dir[r] === DIR_OUT && c.cp[r] >= 0 && c.cp[r] !== self) out.add(c.cp[r])
   })
-  return { addresses: [...out], known: true }
+  return { addresses: [...out].map((id) => c.str(id)!), known: true }
+}
+
+/** Source rows (any feed, insertion order) matching `pick`, rebuilt as items. */
+async function pickItems(acc: Account, pick: (r: number) => boolean): Promise<HistoryItem[]> {
+  const rows: number[] = []
+  await eachRow(acc, (r) => {
+    if (pick(r)) rows.push(r)
+  })
+  return itemsOf(rows, (r) => itemOf(acc.cols, r))
 }
 
 /**
@@ -749,10 +823,8 @@ export async function recentOutgoing(address: string, sinceMs: number): Promise<
   const network = getNetwork()
   if (!hasRows(network, address)) return { items: [], known: false }
   const acc = await account(network, address)
-  const items: HistoryItem[] = []
-  await eachItem(acc, (x) => {
-    if (x.direction === 'out' && x.sign === -1 && x.time >= sinceMs && x.counterparty) items.push(x)
-  })
+  const c = acc.cols
+  const items = await pickItems(acc, (r) => c.dir[r] === DIR_OUT && c.sign[r] === -1 && c.time[r] >= sinceMs && c.cp[r] >= 0)
   return { items, known: true }
 }
 
@@ -764,10 +836,8 @@ export async function recentIncoming(address: string, sinceMs: number): Promise<
   const network = getNetwork()
   if (!hasRows(network, address)) return { items: [], known: false }
   const acc = await account(network, address)
-  const items: HistoryItem[] = []
-  await eachItem(acc, (x) => {
-    if (x.direction === 'in' && x.sign === 1 && x.time >= sinceMs && x.counterparty) items.push(x)
-  })
+  const c = acc.cols
+  const items = await pickItems(acc, (r) => c.dir[r] === DIR_IN && c.sign[r] === 1 && c.time[r] >= sinceMs && c.cp[r] >= 0)
   return { items, known: true }
 }
 
@@ -779,21 +849,26 @@ export async function topCounterparties(address: string, limit: number): Promise
   const network = getNetwork()
   if (!hasRows(network, address)) return { addresses: [], known: false }
   const acc = await account(network, address)
-  const counts = new Map<string, number>()
-  await eachItem(acc, (item) => {
-    if ((item.direction === 'in' || item.direction === 'out') && item.counterparty && item.counterparty !== address) {
-      counts.set(item.counterparty, (counts.get(item.counterparty) ?? 0) + 1)
-    }
+  const c = acc.cols
+  const self = c.strings.find(address)
+  const counts = new Map<number, number>()
+  await eachRow(acc, (r) => {
+    const cp = c.cp[r]
+    if ((c.dir[r] === DIR_IN || c.dir[r] === DIR_OUT) && cp >= 0 && cp !== self) counts.set(cp, (counts.get(cp) ?? 0) + 1)
   })
-  const addresses = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([a]) => a)
+  const addresses = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([a]) => c.str(a)!)
   return { addresses, known: true }
 }
 
-/** Every cached item of an account (any age), and whether the backfill reached its first tx. Accounting export (ADR 0038). */
+/**
+ * Every cached item of an account (any age), and whether the backfill reached its first tx. Accounting export
+ * (ADR 0038). The items are rebuilt for this call only (nothing is kept).
+ */
 export async function historyAll(address: string): Promise<{ items: HistoryItem[]; complete: boolean }> {
   const network = getNetwork()
   const acc = await account(network, address)
-  const items = await mergedOf(acc)
+  const view = await viewOf(acc)
+  const items = await itemsOf(view.order, (b) => mergedItem(acc.cols, view, b))
   return { items, complete: state(network, address, 'all').complete }
 }
 
@@ -801,21 +876,22 @@ export async function historyAll(address: string): Promise<{ items: HistoryItem[
 export async function historyExport(address: string, q: { days: number; filters: HistoryQuery['filters']; anomaly?: HistoryQuery['anomaly'] }): Promise<string> {
   const network = getNetwork()
   const acc = await account(network, address)
-  const merged = await mergedOf(acc)
-  const listed = new Set(tokensFor(network).map((t) => t.address))
+  const view = await viewOf(acc)
   const labels = keyLabels(network)
-  const rows = await filterSliced(inRangeSorted(merged, q.days), q.filters, labels, listed)
+  const s = await scan(acc, view, network, q.days, q.filters, labels)
   const flags = new Map<string, string[]>()
   for (const a of await accountAnomalies(network, address, acc, { ...DEFAULT_ANOMALY_PARAMS, ...q.anomaly })) {
     const l = flags.get(a.txid) ?? []
     if (!l.includes(a.rule)) l.push(a.rule)
     flags.set(a.txid, l)
   }
-  // same text as historyCsv(rows, labels, flags), built in slices
+  // same text as historyCsv(rows, labels, flags); items rebuilt and dropped one by one
   const lines = [CSV_HEADER.join(',')]
-  await eachSlice(rows, (s) => {
-    for (const x of s) lines.push(historyCsvLine(x, labels, flags))
-  }, 2000)
+  const c = acc.cols
+  for (let i = 0; i < s.filtered.length; i++) {
+    lines.push(historyCsvLine(mergedItem(c, view, view.order[s.filtered[i]]), labels, flags))
+    if (i % 2000 === 1999) await yieldNow()
+  }
   return lines.join('\n') + '\n'
 }
 
@@ -829,15 +905,20 @@ export async function liveContext(
   const network = getNetwork()
   if (!hasRows(network, address)) return { pastRecipients: [], medians: {}, known: false }
   const acc = await account(network, address)
-  const recipients = new Set<string>()
+  const c = acc.cols
+  const self = c.strings.find(address)
+  const recipients = new Set<number>()
   const values = new Map<string, number[]>()
-  await eachItem(acc, (x) => {
-    if (x.direction !== 'out' || !x.counterparty || x.counterparty === address) return
-    recipients.add(x.counterparty)
-    if (x.paidByMe && x.sign < 0 && x.value && x.result === 'SUCCESS') {
-      const list = values.get(x.unit ?? '') ?? []
-      list.push(x.value)
-      values.set(x.unit ?? '', list)
+  await eachRow(acc, (r) => {
+    const cp = c.cp[r]
+    if (c.dir[r] !== DIR_OUT || cp < 0 || cp === self) return
+    recipients.add(cp)
+    const value = c.value[r]
+    if (c.flags[r] & F_PAID && c.sign[r] < 0 && value && c.resultOf(r) === 'SUCCESS') {
+      const unit = c.str(c.unit[r]) ?? ''
+      const list = values.get(unit) ?? []
+      list.push(value)
+      values.set(unit, list)
     }
   })
   const medians: Record<string, { median: number; count: number }> = {}
@@ -846,7 +927,7 @@ export async function liveContext(
     const m = s.length >> 1
     medians[unit] = { median: s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2, count: s.length }
   }
-  return { pastRecipients: [...recipients], medians, known: true }
+  return { pastRecipients: [...recipients].map((id) => c.str(id)!), medians, known: true }
 }
 
 /** Approve txs of the cached account history (W8 approvals tab). `known` = the account has cached rows. */
@@ -854,11 +935,15 @@ export async function approvalHistory(address: string): Promise<{ items: History
   const network = getNetwork()
   if (!hasRows(network, address)) return { items: [], known: false }
   const acc = await account(network, address)
-  const items: HistoryItem[] = []
-  let seen = 0
-  for (const x of acc.all.values()) {
-    if (x.approval) items.push(x)
-    if (++seen % 20_000 === 0) await yieldNow()
-  }
-  return { items, known: true }
+  const c = acc.cols
+  const rows: number[] = []
+  for (let r = 0; r < c.n; r++) if (!(c.flags[r] & F_TOKEN) && c.flags[r] & F_APPROVAL) rows.push(r)
+  return { items: await itemsOf(rows, (r) => itemOf(c, r)), known: true }
+}
+
+/** Memory of the loaded history indexes (bench / diagnostics). */
+export function historyIndexStats(): { accounts: number; bytes: number } {
+  let bytes = 0
+  for (const a of accounts.values()) bytes += accountBytes(a)
+  return { accounts: accounts.size, bytes }
 }
