@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 // scratch data files so tokens / nodes never touch the real data folder
-const scratch = join(tmpdir(), 'hardening-test-' + process.pid)
-process.env.KEYS_FILE = scratch + '-keys.json'
-process.env.TOKENS_FILE = scratch + '-tokens.json'
-process.env.NODES_FILE = scratch + '-nodes.json'
+const scratch = mkdtempSync(join(tmpdir(), 'hardening-test-'))
+process.env.KEYS_FILE = join(scratch, 'keys.json')
+process.env.TOKENS_FILE = join(scratch, 'tokens.json')
+process.env.NODES_FILE = join(scratch, 'nodes.json')
 import { confirmInfo } from '../src/main/confirmSummary'
 import { externalUrlAllowed } from '../src/main/networks'
 import { insecureHttp } from '../src/shared/redact'
