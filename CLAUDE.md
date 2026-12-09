@@ -34,6 +34,9 @@ plain CSS (`src/renderer/src/styles.css`, CSS variables, light/dark themes). No 
   - `estimate.ts` fee model (bandwidth staked/free/burn, energy via `estimateEnergy`, activation, memo, multisig,
     permission update fees from `getChainParameters`); the pure cost math lives in `feeModel.ts`
   - `history.ts`, `historyCache.ts` TronGrid v1 history, SQLite cache (`cache.sqlite`, `node:sqlite`), paged queries
+  - `historyCache.ts` is a proxy: the engine (`historyEngine.ts`) runs in an Electron `utilityProcess`
+    (`historyWorker.ts`, `historyHost.ts`, protocol `shared/rpc.ts`); it makes no network requests itself (main fetches
+    through the per-host queues) and never sees keys / vault / node URLs. Outside Electron it runs in-process. ADR 0047
   - `historyColumns.ts` (shared) columnar history index per account: typed arrays + string tables, no `HistoryItem`
     objects kept; items are rebuilt only for rows leaving main (page, export batches). ADR 0042
   - `historyStore.ts` processed history items persisted (`items` table, `ITEMS_SCHEMA` + context hash per feed:
