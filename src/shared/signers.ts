@@ -34,3 +34,20 @@ export function pickSigners(
   }
   return { ids, weight, threshold, enough: weight >= threshold }
 }
+
+/**
+ * Can this wallet sign for `account` at all? True when the account's own key is held, or when keys held here reach
+ * the threshold of its owner or any active permission (moved owner, multisig). `perms` undefined = not loaded yet:
+ * only the own key counts. Watch-only entries never count.
+ */
+export function walletCanSign(
+  account: PublicKey,
+  held: PublicKey[],
+  perms?: { owner: { keys: PermissionKey[]; threshold: number } | null; actives: { keys: PermissionKey[]; threshold: number }[] }
+): boolean {
+  if (account.canSign) return true
+  if (!perms) return false
+  // genesis-style accounts without owner_permission: the default owner is the address itself
+  const owner = perms.owner ?? { keys: [{ address: account.address, weight: 1 }], threshold: 1 }
+  return [owner, ...perms.actives].some((p) => pickSigners(p.keys, Number(p.threshold), held, -1).enough)
+}

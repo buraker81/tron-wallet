@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ApprovalRow, ApprovalsResult, NetworkId, PublicKey, TokenConfig } from '../../../shared/types'
 import type { ContractCallInput } from '../../../shared/abi'
 import { formatAllowance, riskyRows } from '../../../shared/approvals'
 import type { RunTx } from '../App'
-import { EMPTY_TX_OPTS, TxOptionsInput, short, toOpts } from '../ui'
+import { EMPTY_TX_OPTS, TxContext, TxOptionsInput, short, toOpts } from '../ui'
+import { walletCanSign } from '../../../shared/signers'
 
 const when = (ms: number) => (ms ? new Date(ms).toISOString().slice(0, 10) : 'n/a')
 
@@ -46,6 +47,10 @@ export function Approvals({ from, network, runTx, busy, tokens }: Props) {
   const [bulk, setBulk] = useState<{ medium: boolean; running: boolean; done: number; total: number; note?: string }>()
   const stop = useRef(false)
   const address = from.address
+  const { keys, perms } = useContext(TxContext)
+  // a watch-only account can still be revoked when its permission is held here (moved owner, multisig)
+  const signable = walletCanSign(from, keys, perms)
+  const noKey = 'this wallet holds no key that can sign for this account (watch-only)'
 
   const load = async (fresh = false, withExtra = extra) => {
     setLoading(true)
@@ -129,13 +134,20 @@ export function Approvals({ from, network, runTx, busy, tokens }: Props) {
         </label>
         <div className="spacer" />
         <button
-          disabled={busy || loading || bulk?.running || riskyRows(data?.rows ?? [], false).length === 0}
+          disabled={!signable || busy || loading || bulk?.running || riskyRows(data?.rows ?? [], false).length === 0}
+          title={signable ? undefined : noKey}
           onClick={() => setBulk({ medium: false, running: false, done: 0, total: 0 })}
         >
           revoke all risky ({riskyRows(data?.rows ?? [], false).length})
         </button>
       </div>
 
+      {!signable && (
+        <div className="warn">
+          Watch-only account: allowances are shown for monitoring; revoking needs a key of this account (or build the
+          approve(spender, 0) call elsewhere).
+        </div>
+      )}
       {error && <div className="error">{error}</div>}
       {!data && !error && <div className="muted">Reading allowances…</div>}
       {data && !data.historyKnown && (
@@ -238,7 +250,7 @@ export function Approvals({ from, network, runTx, busy, tokens }: Props) {
                     <span className="muted">{r.flags.map((f) => f.replace('-', ' ')).join(', ')}</span>
                   </td>
                   <td>
-                    <button className="ghost" disabled={busy || bulk?.running || r.allowance === '0'} onClick={() => revokeOne(r)}>
+                    <button className="ghost" disabled={!signable || busy || bulk?.running || r.allowance === '0'} title={signable ? undefined : noKey} onClick={() => revokeOne(r)}>
                       revoke
                     </button>
                   </td>

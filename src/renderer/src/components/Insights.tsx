@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
+import { walletCanSign } from '../../../shared/signers'
 import type { AdviceResult, Balances, NetworkId, PublicKey } from '../../../shared/types'
 import type { Reminder } from '../../../shared/reminders'
 import { planCost, type PlanInput } from '../../../shared/planner'
@@ -12,7 +13,7 @@ import {
 } from '../../../shared/anomaly'
 import { RANGES, type RangeId } from '../../../shared/historyData'
 import { loadAnomalyParams, saveAnomalyParams } from '../anomalyParams'
-import { Status, fmt, short } from '../ui'
+import { Status, TxContext, fmt, short } from '../ui'
 
 const PARAM_INFO: { key: keyof AnomalyParams; label: string }[] = [
   { key: 'poisonPrefix', label: 'lookalike: leading chars' },
@@ -51,6 +52,9 @@ export function Insights({
   reminders?: Reminder[]
   onOpenReminder?: (r: Reminder) => void
 }) {
+  const { perms } = useContext(TxContext)
+  // watch-only account (and no permission key held here): insights describe it, actions are someone else's
+  const watching = !!from && !walletCanSign(from, keys, perms)
   const [range, setRange] = useState<RangeId>('90d')
   const [sev, setSev] = useState<Severity | 'all'>('all')
   const [params, setParams] = useState<AnomalyParams>(loadAnomalyParams)
@@ -144,6 +148,13 @@ export function Insights({
         Computed locally from the cached history (history tab) and the account state. Sync first for a new address.
       </div>
 
+      {watching && (
+        <div className="warn">
+          Watch-only account: this wallet holds no key for it. Suggestions and anomalies describe its activity ("sent"
+          means this account sent); acting on them needs its key.
+        </div>
+      )}
+
       {/* suggestions */}
       <div className="panel">
         <div className="panel-head">
@@ -167,7 +178,7 @@ export function Insights({
               <div className="muted small">{s.detail}</div>
             </div>
             {s.saveTrx ? <span className="ok nowrap">−{fmt(s.saveTrx, 2)} trx</span> : <span />}
-            {s.tab ? (
+            {s.tab && !watching ? (
               <button className="link" onClick={() => onTab(s.tab!)}>
                 {s.tab} →
               </button>

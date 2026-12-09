@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { pickSigners } from '../src/shared/signers'
+import { pickSigners, walletCanSign } from '../src/shared/signers'
 import type { PublicKey } from '../src/shared/types'
 
 const key = (id: number, address: string, canSign = true): PublicKey => ({ id, address, source: 'file', canSign })
@@ -60,5 +60,25 @@ describe('pickSigners', () => {
     const r = pickSigners([{ address: 'A', weight: '2' as unknown as number }], 2, [key(1, 'A')], 1)
     expect(r.weight).toBe(2)
     expect(r.enough).toBe(true)
+  })
+})
+
+describe('walletCanSign', () => {
+  const ACC = 'TGzz8gjYiYRqpfmDwnLxfgPuLVNmpCswVp'
+  const K = 'TXyZjVcYurrbE43b2MfMtN34uA3tJL85zy'
+  const watch = { id: 5, address: ACC, source: 'watch' as const, canSign: false }
+  const mine = { id: 1, address: K, source: 'file' as const, canSign: true }
+  it('watch-only without permissions loaded: no', () => {
+    expect(walletCanSign(watch, [watch, mine])).toBe(false)
+  })
+  it('watch-only whose owner moved to a key held here: yes', () => {
+    const perms = { owner: { keys: [{ address: K, weight: 1 }], threshold: 1 }, actives: [] }
+    expect(walletCanSign(watch, [watch, mine], perms)).toBe(true)
+  })
+  it('watch-only with a default owner (no permission field): no', () => {
+    expect(walletCanSign(watch, [watch, mine], { owner: null, actives: [] })).toBe(false)
+  })
+  it('own signable key: yes', () => {
+    expect(walletCanSign(mine, [mine])).toBe(true)
   })
 })
