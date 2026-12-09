@@ -22,6 +22,9 @@ import { checkRecipient } from './safety'
 import * as pqc from './pqc'
 import { externalUrlAllowed } from './networks'
 import { redactSecrets } from '../shared/redact'
+import * as cold from './cold'
+import { allowPermission } from './cameraPermission'
+import { initOffline, offlineStatus, setOffline } from './offline'
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -59,11 +62,17 @@ function createWindow(): void {
   else win.loadFile(join(__dirname, '../renderer/index.html'))
 }
 
-/** No camera, microphone, notifications, ... for any page. (Camera comes back with the QR scanner workstream.) */
+/**
+ * Deny every permission except one (W11, ADR 0011 section 6): the camera (video only, no audio) for the app's own
+ * renderer page, used by "scan with camera" in sign-tx. The policy lives in cameraPermission.ts (tested).
+ */
 function denyPermissions(): void {
+  const rendererUrl = process.env.ELECTRON_RENDERER_URL
   const s = session.defaultSession
-  s.setPermissionRequestHandler((_wc, _perm, cb) => cb(false))
-  s.setPermissionCheckHandler(() => false)
+  s.setPermissionRequestHandler((_wc, permission, cb, details) => cb(allowPermission(permission, details as any, rendererUrl)))
+  s.setPermissionCheckHandler((_wc, permission, _origin, details) =>
+    allowPermission(permission, { mediaTypes: [(details as any).mediaType].filter(Boolean), requestingUrl: (details as any).requestingUrl }, rendererUrl)
+  )
 }
 
 /** Folder holding keys.json, nodes.json, tokens.json, contacts.json, vault.json, cache.sqlite (userData when packaged). */
@@ -112,6 +121,7 @@ function handle(channel: string, fn: (...args: any[]) => any): void {
 
 app.whenReady().then(() => {
   denyPermissions()
+  initOffline() // before any window or request: a saved offline mode is active from the first call
   vault.initVault(
     () => vault.vaultPath(keysPath()),
     () => BrowserWindow.getAllWindows().forEach((w) => w.webContents.send('vault-changed'))
@@ -185,6 +195,11 @@ app.whenReady().then(() => {
   handle('balanceHistory', historyCache.balanceHistoryCached)
   handle('txReceipt', hist.txReceipt)
   handle('inspectTx', multisig.inspectTx)
+  handle('getOffline', offlineStatus)
+  handle('setOffline', setOffline)
+  handle('buildUnsigned', cold.buildUnsigned)
+  handle('saveTxFile', cold.saveTxFile)
+  handle('openTxFile', cold.openTxFile)
   handle('signTx', multisig.signTx)
   handle('broadcastTx', multisig.broadcastTx)
   handle('delegate', tron.delegate)

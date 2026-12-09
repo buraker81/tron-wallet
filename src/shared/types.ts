@@ -123,6 +123,26 @@ export interface TxSummary {
   /** ENOUGH_PERMISSION when it can be broadcast */
   status: string
   statusMessage?: string
+  /** true when produced without any node access (offline mode): no weight, keys or permission data */
+  offline?: boolean
+}
+
+/** W11: an unsigned tx ready to carry to an offline instance */
+export interface UnsignedBuild {
+  /** the ColdEnvelope as JSON text (file content / QR payload) */
+  json: string
+  txid: string
+  expiration: number
+  label: string
+}
+
+export interface OfflineStatus {
+  offline: boolean
+  path: string
+}
+
+export interface SavedFile {
+  path: string
 }
 
 export interface SR {
@@ -526,6 +546,14 @@ export interface Api {
   /** optimization suggestions (account state + last 30 days of cached history + resource prices) */
   advice(address: string): Promise<AdviceResult>
   inspectTx(json: string): Promise<TxSummary>
+  /** W11: offline mode (no node / price / history requests while on), persisted */
+  getOffline(): Promise<OfflineStatus>
+  setOffline(on: boolean): Promise<OfflineStatus>
+  /** W11: build an unsigned tx (sendTrx / sendToken) with the chosen expiration, wrapped for export */
+  buildUnsigned(action: TxAction, id: number, args: unknown[], opts: TxOptions | undefined, label: string): Promise<UnsignedBuild>
+  /** W11: native save / open dialogs for tx files; undefined when cancelled */
+  saveTxFile(name: string, text: string): Promise<SavedFile | undefined>
+  openTxFile(): Promise<{ path: string; text: string } | undefined>
   signTx(json: string, signerIds: number[]): Promise<{ json: string; summary: TxSummary }>
   broadcastTx(json: string): Promise<TxResult>
   delegate(

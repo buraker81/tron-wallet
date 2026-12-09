@@ -2,6 +2,7 @@ import { TronWeb } from 'tronweb'
 import { NETWORKS } from './networks'
 import { activeNode, nodeHeaders, nodePolicy, nodeQueueKey, nodeUrl } from './nodes'
 import { throttled } from './ratelimit'
+import { assertOnline } from './offlineGuard'
 import type { NetworkId } from '../shared/types'
 
 export const SUN = 1_000_000
@@ -23,6 +24,7 @@ const cache = new Map<string, TronWeb>()
  * node URL + headers + pacing, so a node edit (new key, new URL) gets a fresh instance.
  */
 export function tw(): TronWeb {
+  assertOnline() // offline mode (ADR 0011): no node access at all
   const node = activeNode(current)
   const url = nodeUrl(node)
   const headers = nodeHeaders(node)

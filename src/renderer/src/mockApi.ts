@@ -149,14 +149,29 @@ const mockMultisig = (opts?: any) => {
   const json = JSON.stringify({ mock: true, txid, signed: [fileKeys[0].address], note: opts?.note, exp: Date.now() + 3600e3 })
   return wait({ txid, ok: false, message: 'signed 1/2, needs more signatures', pending: { json, txid, weight: 1, threshold: 2 } }, 400)
 }
-const summarize = (json: string) => {
+const OFFLINE_MSG = 'Offline mode is on: no network requests are made. Turn it off to use this feature.'
+let offlineOn = false
+const unwrapMock = (json: string) => {
   const m = JSON.parse(json)
+  return m.type === 'tron-wallet-tx' ? m.tx : m
+}
+const summarize = (json: string) => {
+  const m = unwrapMock(json)
   if (!m.mock) throw new Error('raw_data does not match raw_data_hex / txID (tampered or corrupted transaction)')
   const permKeys = [fileKeys[0].address, vaultKeys[0].address, 'TGzz8gjYiYRqpfmDwnLxfgPuLVNmpCswVp']
+  if (offlineOn) {
+    return {
+      txid: m.txid, network, owner: m.owner ?? fileKeys[0].address, contractType: 'TransferContract',
+      params: [['to address', m.to ?? fileKeys[1].address], ['amount', m.amount ?? '25 trx']], permissionId: 0, permissionName: '',
+      note: m.note, expiration: m.exp, expired: m.exp <= Date.now(), signatures: m.signed.length, approved: m.signed,
+      weight: 0, threshold: 0, keys: [], status: 'OFFLINE', offline: true,
+      statusMessage: 'offline mode: permission and signature weight are checked when the transaction is imported online'
+    }
+  }
   return {
-    txid: m.txid, network, owner: fileKeys[0].address, contractType: 'TransferContract',
-    params: [['to address', fileKeys[1].address], ['amount', '25 trx']], permissionId: 2, permissionName: 'treasury',
-    note: m.note, expiration: m.exp, expired: false, signatures: m.signed.length, approved: m.signed,
+    txid: m.txid, network, owner: m.owner ?? fileKeys[0].address, contractType: 'TransferContract',
+    params: [['to address', m.to ?? fileKeys[1].address], ['amount', m.amount ?? '25 trx']], permissionId: 2, permissionName: 'treasury',
+    note: m.note, expiration: m.exp, expired: m.exp <= Date.now(), signatures: m.signed.length, approved: m.signed,
     weight: m.signed.length, threshold: 2, keys: permKeys.map((address) => ({ address, weight: 1 })),
     status: m.signed.length >= 2 ? 'ENOUGH_PERMISSION' : 'NOT_ENOUGH_PERMISSION'
   }
@@ -342,7 +357,7 @@ const saveMockContact = (c: ContactInput): ContactState => {
 }
 
 export function installMockApi() {
-  ;(window as any).api = {
+  const api: Record<string, any> = {
     listKeys: () => wait({ keys: keys(), path: '/Users/you/projects/tron_wallet/keys.json' }),
     onVaultChanged: (cb: () => void) => (listeners.add(cb), () => listeners.delete(cb)),
     vaultStatus: () => wait(vault),
@@ -519,12 +534,43 @@ export function installMockApi() {
       wait({ points: mockDaily.slice(-Math.min(days, mockDaily.length)), source: 'shastapi.tronscan.org' }, 400),
     inspectTx: (json: string) => { try { return wait(summarize(json)) } catch (e) { return Promise.reject(e) } },
     signTx: (json: string, ids: number[]) => {
-      const m = JSON.parse(json)
+      const m = unwrapMock(json)
+      if (m.exp <= Date.now()) return Promise.reject(new Error('Transaction has expired'))
       const all = [...fileKeys, ...vaultKeys]
-      m.signed = [...m.signed, ...ids.map((id) => all.find((k) => k.id === id)!.address)]
+      const add = ids.map((id) => all.find((k) => k.id === id)!.address).filter((a) => !m.signed.includes(a))
+      m.signed = [...m.signed, ...add]
       const j = JSON.stringify(m)
       return wait({ json: j, summary: summarize(j) }, 300)
     },
+    // W11 cold signing mocks
+    getOffline: () => wait({ offline: offlineOn, path: '/Users/you/projects/tron_wallet/offline.json' }, 50),
+    setOffline: (on: boolean) => wait({ offline: (offlineOn = on), path: '/Users/you/projects/tron_wallet/offline.json' }, 50),
+    buildUnsigned: (action: string, id: number, args: any[], opts: any, label: string) => {
+      const owner = [...fileKeys, ...vaultKeys].find((k) => k.id === id)?.address ?? fileKeys[0].address
+      const txid = Array.from({ length: 64 }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('')
+      const exp = Date.now() + Math.min(opts?.expireMinutes ?? 1, 1439) * 60_000
+      const amount = action === 'sendTrx' ? `${args[1]} trx` : `${args[2]} (token ${args[0]})`
+      const tx = { mock: true, txID: txid, txid, raw_data: { mock: true }, raw_data_hex: '0a02' + txid, owner, to: args[action === 'sendTrx' ? 0 : 1], amount, note: opts?.note, exp, signed: [] as string[] }
+      const env = { type: 'tron-wallet-tx', version: 1, stage: 'unsigned', network, createdAt: Date.now(), label, tx }
+      return wait({ json: JSON.stringify(env), txid, expiration: exp, label }, 300)
+    },
+    saveTxFile: (name: string, text: string) => {
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
+      a.download = name
+      a.click()
+      return wait({ path: `~/Downloads/${name}` }, 50)
+    },
+    openTxFile: () =>
+      new Promise((resolve) => {
+        const input = document.createElement('input')
+        input.type = 'file'
+        input.onchange = async () => {
+          const f = input.files?.[0]
+          resolve(f ? { path: f.name, text: await f.text() } : undefined)
+        }
+        input.click()
+      }),
     broadcastTx: () => wait({ txid: 'f'.repeat(64), ok: true }, 400),
     listTokens: () => wait(tokenState),
     addToken: (net: NetworkId, ref: string) => {
@@ -582,6 +628,18 @@ export function installMockApi() {
     sendTrx: tx, sendToken: tx, stake: tx, unstake: tx, withdrawUnfrozen: tx, vote: tx, updatePermissions: tx,
     explorerUrl: (id: string) => wait(`https://shasta.tronscan.org/#/transaction/${id}`)
   }
+  // offline mode: everything that would reach a node fails like in main (ADR 0011)
+  const NEEDS_NETWORK = [
+    'balances', 'listSRs', 'getPermissions', 'sendTrx', 'sendToken', 'stake', 'unstake', 'withdrawUnfrozen', 'vote',
+    'cancelUnstakes', 'delegate', 'undelegate', 'claimRewards', 'updatePermissions', 'delegationInfo', 'rewardInfo',
+    'getMemoFee', 'estimateTx', 'prices', 'historySync', 'balanceHistory', 'txReceipt', 'approvals', 'advice',
+    'checkRecipient', 'broadcastTx', 'testNode', 'checkNode', 'contractRead', 'contractCall', 'liveSet'
+  ]
+  for (const name of NEEDS_NETWORK) {
+    const fn = api[name]
+    if (fn) api[name] = (...a: any[]) => (offlineOn && !(name === 'liveSet' && a[0] === false) ? Promise.reject(new Error(OFFLINE_MSG)) : fn(...a))
+  }
+  ;(window as any).api = api
 }
 
 /** W3 post-quantum mocks: fake audit rows, backup / commitment flow with canned results. */
