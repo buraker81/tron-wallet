@@ -20,3 +20,4 @@ test-results/
 playwright-report/
 bench/.data/
 backup-meta.json
+recurring.json

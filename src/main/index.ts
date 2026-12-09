@@ -27,6 +27,7 @@ import * as messages from './messages'
 import { lookupTx } from './txlookup'
 import * as contacts from './contacts'
 import * as contactsIo from './contactsIo'
+import * as recurring from './recurring'
 import * as nft from './nft'
 import { checkRecipient } from './safety'
 import { configureIntel, historyLabels } from './intel'
@@ -247,6 +248,10 @@ app.whenReady().then(() => {
   handle('contactsExport', contactsIo.contactsExport)
   handle('contactsImportPick', contactsIo.contactsImportPick)
   handle('contactsImportApply', contactsIo.contactsImportApply)
+  handle('recurringList', recurring.recurringList)
+  handle('recurringSave', recurring.recurringSave)
+  handle('recurringDelete', recurring.recurringDelete)
+  handle('recurringSettle', recurring.recurringSettle)
   handle('checkRecipient', checkRecipient)
   handle('intelConfigure', configureIntel)
   handle('nftCollections', nft.listCollections)

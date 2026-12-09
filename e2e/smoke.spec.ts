@@ -282,3 +282,33 @@ test('contacts import preview shows new / changed / lookalike / invalid rows and
   await expect(page.getByRole('dialog').locator('td', { hasText: /^genesis$/ })).toHaveCount(0)
   expect(errors.filter((e) => !/Failed to load resource|favicon/i.test(e))).toEqual([])
 })
+
+// ---- W33: recurring payments (ADR 0031) ----
+
+test('recurring: prepare from an overdue template fills the send form (nothing is signed)', async ({ page }) => {
+  const errors = await open(page)
+  await page.locator('nav[aria-label="tabs"] button', { hasText: 'recurring' }).click()
+  const rent = page.getByTestId('rec-r_rent')
+  await expect(rent).toBeVisible()
+  await expect(rent.getByTestId('rec-status')).toHaveText('overdue')
+  await expect(page.getByTestId('rec-r_vps').getByTestId('rec-status')).toHaveText('soon')
+  await rent.getByRole('button', { name: 'prepare' }).click()
+  await expect(page.locator('nav[aria-label="tabs"] button[aria-current="page"]')).toHaveText('send-trx')
+  await expect(page.locator('.form input[placeholder="T..."]')).toHaveValue('TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL')
+  await expect(page.locator('.form input[placeholder="0.0"]')).toHaveValue('250')
+  await expect(page.locator('.log .log-row')).toHaveCount(0)
+  expect(errors.filter((e) => !/Failed to load resource|favicon/i.test(e))).toEqual([])
+})
+
+test('recurring: due templates show in the due list; mark paid clears the item', async ({ page }) => {
+  await open(page)
+  await page.locator('nav[aria-label="tab groups"] button').nth(3).click()
+  await page.locator('nav[aria-label="tabs"] button', { hasText: 'insights' }).click()
+  const item = page.locator('.due-item', { hasText: 'rent: pay 250 TRX' })
+  await expect(item).toContainText('overdue')
+  await item.getByRole('button', { name: 'open' }).click()
+  await expect(page.getByTestId('rec-r_rent')).toBeVisible()
+  await page.getByTestId('rec-r_rent').getByRole('button', { name: 'mark paid' }).click()
+  await expect(page.getByTestId('rec-r_rent').getByTestId('rec-status')).toHaveText('ok')
+  await expect(page.getByTestId('rec-r_rent')).toContainText('marked by hand')
+})

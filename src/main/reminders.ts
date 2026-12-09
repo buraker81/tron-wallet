@@ -6,8 +6,9 @@ import { DatabaseSync } from 'node:sqlite'
 import { SUN, getNetwork, toBase58, tw } from './client'
 import { cachePath } from './historyCache'
 import { inboxList } from './inbox'
+import { recurringDue } from './recurring'
 import { isOffline } from './offlineGuard'
-import { computeReminders, unnotified, type AccountFacts, type InboxFacts, type Reminder } from '../shared/reminders'
+import { computeReminders, sortReminders, unnotified, type AccountFacts, type InboxFacts, type Reminder } from '../shared/reminders'
 
 const FACTS_TTL_MS = 10 * 60_000
 const SEEN_KEEP_MS = 60 * 86_400_000
@@ -121,5 +122,12 @@ export async function remindersFor(addresses: string[], force = false): Promise<
   const items = computeReminders({ network, now: Date.now(), accounts, inbox: await inboxFacts() })
   const fresh = unnotified(items, seenIds())
   if (fresh.length && notifier(fresh)) markSeen(fresh.map((r) => r.id))
-  return items
+  // recurring payments (ADR 0031): local data, in-app only, so they join after the notification step
+  let recurring: Reminder[] = []
+  try {
+    recurring = recurringDue([...new Set(addresses)])
+  } catch {
+    // an unreadable recurring.json must not hide the other reminders
+  }
+  return recurring.length ? sortReminders([...items, ...recurring]) : items
 }

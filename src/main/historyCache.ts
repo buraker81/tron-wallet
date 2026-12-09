@@ -742,6 +742,21 @@ export async function pastRecipients(address: string): Promise<{ addresses: stri
 }
 
 /**
+ * Outgoing transfers (TRX / tokens) of an account since `sinceMs`, from the local cache only, no network (recurring
+ * payments, W33). `known` is false when nothing was ever synced for the account.
+ */
+export async function recentOutgoing(address: string, sinceMs: number): Promise<{ items: HistoryItem[]; known: boolean }> {
+  const network = getNetwork()
+  if (!hasRows(network, address)) return { items: [], known: false }
+  const acc = await account(network, address)
+  const items: HistoryItem[] = []
+  await eachItem(acc, (x) => {
+    if (x.direction === 'out' && x.sign === -1 && x.time >= sinceMs && x.counterparty) items.push(x)
+  })
+  return { items, known: true }
+}
+
+/**
  * The `limit` most frequent counterparties (both directions, transfers only) from the local cache, no network.
  * Used by the security checkup. `known` is false when nothing was ever synced for the account.
  */

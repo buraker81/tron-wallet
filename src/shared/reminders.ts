@@ -9,7 +9,7 @@ export const CLAIM_INTERVAL_MS = 24 * 3600_000
 export const UNLOCK_WINDOW_MS = 24 * 3600_000
 export const INBOX_WINDOW_MS = 3600_000
 
-export type ReminderKind = 'withdraw' | 'reward' | 'unlock' | 'inbox'
+export type ReminderKind = 'withdraw' | 'reward' | 'unlock' | 'inbox' | 'recurring'
 
 /** where the action button leads (renderer tab ids) */
 export type ReminderTarget =
@@ -17,6 +17,7 @@ export type ReminderTarget =
   | { tab: 'vote' }
   | { tab: 'delegate'; receiver: string; resource: 'ENERGY' | 'BANDWIDTH' }
   | { tab: 'sign-tx'; txid: string }
+  | { tab: 'recurring'; templateId: string }
 
 export interface Reminder {
   /** stable de-dupe key, see ADR 0019 section 1 */
@@ -151,8 +152,12 @@ export function computeReminders(input: {
     ...input.accounts.flatMap((a) => accountReminders(input.network, a, input.now)),
     ...inboxReminders(input.network, input.inbox, input.now)
   ]
-  return all.sort((x, y) => Number(y.due) - Number(x.due) || x.dueAt - y.dueAt || x.id.localeCompare(y.id))
+  return sortReminders(all)
 }
+
+/** due-now items first, then by time */
+export const sortReminders = (all: Reminder[]): Reminder[] =>
+  [...all].sort((x, y) => Number(y.due) - Number(x.due) || x.dueAt - y.dueAt || x.id.localeCompare(y.id))
 
 /** Items not notified yet (ids not in `seen`). */
 export const unnotified = (items: Reminder[], seen: ReadonlySet<string>): Reminder[] => items.filter((r) => !seen.has(r.id))
