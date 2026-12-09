@@ -522,10 +522,9 @@ main { min-width: 0; overflow-x: hidden; }
 .status { min-height: 24px; padding: 3px 0; color: var(--muted); }
 .status.error { color: var(--err); }
 .estimate-slot { min-height: 64px; }
-=======
+
 /* payment requests (W17) */
 .pay-bar { display: flex; flex-direction: column; gap: 6px; }
 .pay-banner { border-left: 2px solid var(--accent, currentColor); padding: 8px 12px; display: flex; flex-direction: column; gap: 4px; background: var(--bg-2, transparent); }
 .receive-req { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; text-align: left; }
 .pay-uri { word-break: break-all; }
->>>>>>> a23b881 (Payment requests: tron: URI build / parse, receive modal request fields, paste / scan to fill send forms)
