@@ -190,6 +190,8 @@ export interface AbiParam {
   name?: string
   type: string
   components?: AbiParam[]
+  /** event parameters only (kept so logs can be decoded) */
+  indexed?: boolean
 }
 
 function leaf(type: string, v: unknown, path: string): unknown {
@@ -335,6 +337,7 @@ export function paramType(p: AbiParam): string {
 const normParam = (p: any): AbiParam => ({
   ...(p?.name ? { name: String(p.name) } : {}),
   type: String(p?.type ?? ''),
+  ...(p?.indexed === true ? { indexed: true } : {}),
   ...(Array.isArray(p?.components) ? { components: p.components.map(normParam) } : {})
 })
 

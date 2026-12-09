@@ -23,6 +23,7 @@ import { contractAbi, contractRead } from './contract'
 import { approvals } from './approvals'
 import { governance } from './governance'
 import * as messages from './messages'
+import { lookupTx } from './txlookup'
 import * as contacts from './contacts'
 import { checkRecipient } from './safety'
 import { configureIntel, historyLabels } from './intel'
@@ -209,6 +210,7 @@ app.whenReady().then(() => {
   handle('historyClear', historyCache.clearHistory)
   handle('balanceHistory', historyCache.balanceHistoryCached)
   handle('txReceipt', hist.txReceipt)
+  handle('lookupTx', lookupTx)
   handle('inspectTx', multisig.inspectTx)
   handle('getOffline', offlineStatus)
   handle('setOffline', setOffline)
