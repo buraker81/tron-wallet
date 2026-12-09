@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { TronWeb, utils } from 'tronweb'
+import { Trx, TronWeb, utils } from 'tronweb'
 import {
   deviceErrorMessage,
   ledgerPath,
@@ -8,7 +8,7 @@ import {
   shouldFallbackToHash,
   type LedgerConfig
 } from '../src/shared/ledger'
-import { setLedgerFactory, setPromptSink, signOnDevice, status, type LedgerDevice } from '../src/main/ledger'
+import { setLedgerFactory, setPromptSink, signMessageOnDevice, signOnDevice, status, type LedgerDevice } from '../src/main/ledger'
 
 const PK = '1'.repeat(64)
 const PK_OTHER = '2'.repeat(64)
@@ -51,6 +51,11 @@ function fakeDevice(over: Partial<LedgerDevice> & { pk?: string; cfg?: LedgerCon
       return sign(txID)
     },
     signTransactionHash: async (_p, h) => (calls.push('hash'), sign(h)),
+    signPersonalMessage: async (_p, hex) => {
+      calls.push('message')
+      const sig = Trx.signMessageV2(Buffer.from(hex, 'hex').toString('utf8'), pk).replace(/^0x/, '')
+      return over.v === undefined ? sig : sig.slice(0, 128) + (parseInt(sig.slice(128), 16) - 27 + over.v).toString(16).padStart(2, '0')
+    },
     close: async () => {},
     ...over
   }
@@ -213,5 +218,44 @@ describe('signOnDevice with a fake device', () => {
     const { dev } = fakeDevice()
     setLedgerFactory(async () => dev)
     expect(await status()).toEqual({ connected: true, config: CFG })
+  })
+})
+
+describe('signMessageOnDevice with a fake device', () => {
+  const msg = 'login to example.com nonce 42 \u00e7\u011f'
+  it('returns a TIP-191 signature that verifyMessageV2 maps to the address', async () => {
+    const { dev, calls } = fakeDevice()
+    setLedgerFactory(async () => dev)
+    const sig = await signMessageOnDevice(msg, ADDR, ledgerPath(0))
+    expect(calls).toEqual(['message'])
+    expect(sig).toMatch(/^0x[0-9a-f]{130}$/)
+    expect(Trx.verifyMessageV2(msg, sig)).toBe(ADDR)
+    expect(sig).toBe(Trx.signMessageV2(msg, PK)) // identical to signing with the key
+  })
+  it('accepts v = 0 / 1 from the device', async () => {
+    const raw = (await import('tronweb')).Trx.signMessageV2(msg, PK).replace(/^0x/, '')
+    const v01 = raw.slice(0, 128) + (parseInt(raw.slice(128), 16) - 27).toString(16).padStart(2, '0') // 00 / 01
+    const { dev } = fakeDevice({ signPersonalMessage: async () => v01 })
+    setLedgerFactory(async () => dev)
+    expect(await signMessageOnDevice(msg, ADDR, ledgerPath(0))).toBe(Trx.signMessageV2(msg, PK))
+  })
+  it('rejects a signature from another key and a signature over another text', async () => {
+    setLedgerFactory(async () => fakeDevice({ pk: PK_OTHER }).dev)
+    await expect(signMessageOnDevice(msg, ADDR, ledgerPath(0))).rejects.toThrow(/does not verify/)
+    const { dev } = fakeDevice({ signPersonalMessage: async () => Trx.signMessageV2('another text', PK).replace(/^0x/, '') })
+    setLedgerFactory(async () => dev)
+    await expect(signMessageOnDevice(msg, ADDR, ledgerPath(0))).rejects.toThrow(/does not verify/)
+  })
+  it('maps a rejection and reports the prompt on and off', async () => {
+    const prompts: boolean[] = []
+    setPromptSink((p) => prompts.push(p.active))
+    const { dev } = fakeDevice({
+      signPersonalMessage: async () => {
+        throw Object.assign(new Error('denied'), { statusCode: 0x6985 })
+      }
+    })
+    setLedgerFactory(async () => dev)
+    await expect(signMessageOnDevice(msg, ADDR, ledgerPath(0))).rejects.toThrow(/Rejected on the device/)
+    expect(prompts).toEqual([true, false])
   })
 })

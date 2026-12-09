@@ -232,7 +232,7 @@ describe('shasta messages, account name, activation (W22, never broadcast)', () 
     const cur = JSON.parse((await import('node:fs')).readFileSync(keysFile, 'utf8'))
     writeFileSync(keysFile, JSON.stringify([...cur.filter((k: any) => k.id !== 2), { id: 2, address: addr, privateKey: priv }]))
     const msg = 'hello shasta\nsecond line ü'
-    const signed = signMessage(2, msg)
+    const signed = await signMessage(2, msg)
     expect(signed).toMatchObject({ address: addr, message: msg, standard: 'TIP-191' })
     const parsed = parseSignedMessage(formatSigned(signed))
     expect(parsed.ok).toBe(true)
@@ -240,8 +240,8 @@ describe('shasta messages, account name, activation (W22, never broadcast)', () 
     expect(verifyMessage(msg, signed.signature, GENESIS).verdict).toBe('mismatch')
     expect(verifyMessage(msg + '!', signed.signature, addr).verdict).toBe('mismatch') // other text recovers another address
     expect(verifyMessage(msg, '0x' + '00'.repeat(65), addr).verdict).toBe('invalid')
-    expect(() => signMessage(2, '')).toThrow()
-    expect(() => signMessage(99, 'x')).toThrow()
+    await expect(signMessage(2, '')).rejects.toThrow()
+    await expect(signMessage(99, 'x')).rejects.toThrow()
   })
 
   it('accountInfo: genesis is activated, a fresh address is not', async () => {

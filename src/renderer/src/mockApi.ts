@@ -216,10 +216,10 @@ const summarize = (json: string) => {
 }
 const ledgerListeners = new Set<(p: { active: boolean; text: string }) => void>()
 /** fake device: signing with a ledger key shows "confirm on device" for a moment */
-const mockLedgerSign = async (ids: unknown[]) => {
+const mockLedgerSign = async (ids: unknown[], what = 'transaction') => {
   const l = vaultKeys.some((k) => k.source === 'ledger' && ids.includes(k.id))
   if (!l) return
-  ledgerListeners.forEach((cb) => cb({ active: true, text: 'confirm the transaction on your ledger' }))
+  ledgerListeners.forEach((cb) => cb({ active: true, text: `confirm the ${what} on your ledger` }))
   await wait(null, 2500)
   ledgerListeners.forEach((cb) => cb({ active: false, text: '' }))
 }
@@ -647,9 +647,10 @@ export function installMockApi() {
     balanceHistory: (_a: string, days: number) =>
       wait({ points: mockDaily.slice(-Math.min(days, mockDaily.length)), source: 'shastapi.tronscan.org' }, 400),
     inspectTx: (json: string) => { try { return wait(summarize(json)) } catch (e) { return Promise.reject(e) } },
-    signTx: (json: string, ids: number[]) => {
+    signTx: async (json: string, ids: number[]) => {
+      await mockLedgerSign(ids) // ledger keys sign on the device, also offline
       const m = unwrapMock(json)
-      if (m.exp <= Date.now()) return Promise.reject(new Error('Transaction has expired'))
+      if (m.exp <= Date.now()) throw new Error('Transaction has expired')
       const all = [...fileKeys, ...vaultKeys]
       const add = ids.map((id) => all.find((k) => k.id === id)!.address).filter((a) => !m.signed.includes(a))
       m.signed = [...m.signed, ...add]
@@ -784,10 +785,11 @@ export function installMockApi() {
       return tx(id, call, opts)
     },
     // W22: fake TIP-191 (deterministic, not real crypto): the signature encodes a hash of address + message
-    signMessage: (id: number, message: string) => {
+    signMessage: async (id: number, message: string) => {
       const k = keys().find((x) => x.id === id)
-      if (!k) return Promise.reject(new Error(`Key with id ${id} not found`))
-      if (!k.canSign) return Promise.reject(new Error(`#${id} is watch-only and cannot sign`))
+      if (!k) throw new Error(`Key with id ${id} not found`)
+      if (!k.canSign) throw new Error(`#${id} is watch-only and cannot sign`)
+      await mockLedgerSign([id], 'message') // ledger key: device prompt bar, like the real device
       return wait({ address: k.address, message, signature: mockSignature(k.address, message), standard: 'TIP-191' as const }, 200)
     },
     verifyMessage: (message: string, signature: string, expected?: string) => {

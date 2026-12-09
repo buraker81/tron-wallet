@@ -3,15 +3,21 @@
  * verifying are local (no node); only `accountInfo` reads the chain.
  */
 import { Trx } from 'tronweb'
-import { getKey } from './key'
+import { getKey, listKeys } from './key'
+import { signMessageOnDevice } from './ledger'
 import { tw } from './client'
 import { checkMessage, decodeAccountName, MESSAGE_STANDARD, normalizeSignature, verdictOf } from '../shared/messages'
 import type { AccountInfo, SignedMessageResult, VerifyResult } from '../shared/types'
 
 /** Sign `message` (UTF-8, byte for byte) with the key #id. Fails for watch-only keys and a locked vault. */
-export function signMessage(id: number, message: string): SignedMessageResult {
+export async function signMessage(id: number, message: string): Promise<SignedMessageResult> {
   const bad = checkMessage(String(message ?? ''))
   if (bad) throw new Error(bad)
+  const ledger = listKeys().find((k) => k.id === id && k.source === 'ledger' && k.ledger)
+  if (ledger) {
+    const signature = await signMessageOnDevice(message, ledger.address, ledger.ledger!.path)
+    return { address: ledger.address, message, signature, standard: MESSAGE_STANDARD }
+  }
   const key = getKey(id) // throws: unknown id, locked vault, watch-only
   const signature = Trx.signMessageV2(message, key.privateKey)
   return { address: key.address, message, signature, standard: MESSAGE_STANDARD }

@@ -307,12 +307,20 @@ export async function inspectTx(json: string): Promise<TxSummary> {
  * Offline signing (ADR 0011): no permission lookup is possible, so the key is not checked against the tx's
  * permission here (the online side does that before broadcast). A key that already signed is skipped.
  */
-function signLocal(json: string, signerIds: number[]): { json: string; summary: TxSummary } {
+async function signLocal(json: string, signerIds: number[]): Promise<{ json: string; summary: TxSummary }> {
   if (signerIds.length === 0) throw new Error('Pick at least one signer')
   const tx = parseTx(json)
   if (tx.raw_data.expiration <= Date.now()) throw new Error('Transaction has expired')
   const signed = new Set(recoverSigners(tx))
   for (const id of new Set(signerIds)) {
+    const ledger = listKeys().find((k) => k.id === id && k.source === 'ledger' && k.ledger)
+    if (ledger) {
+      if (signed.has(ledger.address)) continue
+      // the device is local USB: works offline; signOnDevice checks txID and the recovered signer
+      tx.signature = [...(tx.signature ?? []), await signOnDevice(tx, ledger.address, ledger.ledger!.path)]
+      signed.add(ledger.address)
+      continue
+    }
     const key = getKey(id)
     if (signed.has(key.address)) continue
     ;(utils as any).crypto.signTransaction(key.privateKey, tx)

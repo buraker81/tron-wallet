@@ -99,6 +99,26 @@ test('messages: sign, copy json, verify round trip (mock signatures)', async ({ 
   await expect(verify.getByRole('status')).toContainText('the signature was made by this address')
 })
 
+test('messages: a ledger key signs on the device (prompt bar) and the result verifies', async ({ page }) => {
+  await open(page)
+  await page.evaluate(async () => {
+    await (window as any).api.vaultCreate('pw')
+    await (window as any).api.ledgerAdd(0, 'cold ledger')
+  })
+  await page.locator('nav[aria-label="tab groups"] button').nth(2).click()
+  await page.locator('nav[aria-label="tabs"] button', { hasText: 'messages' }).click()
+  const sign = page.locator('section[aria-label="sign a message"]')
+  const v = await sign.locator('option', { hasText: 'cold ledger' }).getAttribute('value')
+  await sign.locator('select').selectOption(v!)
+  await sign.locator('textarea').first().fill('ledger login nonce 7')
+  await sign.getByRole('button', { name: 'Sign message' }).click()
+  await expect(page.locator('.ledger-bar')).toContainText('confirm the message on your ledger')
+  const json = sign.locator('textarea[aria-label="signed message json"]')
+  await expect(json).toBeVisible({ timeout: 8000 })
+  await expect(page.locator('.ledger-bar')).toHaveCount(0)
+  expect(JSON.parse(await json.inputValue())).toMatchObject({ message: 'ledger login nonce 7', standard: 'TIP-191' })
+})
+
 test('inbox shows pending items from the mock', async ({ page }) => {
   await open(page)
   await page.locator('nav[aria-label="tab groups"] button').nth(2).click()

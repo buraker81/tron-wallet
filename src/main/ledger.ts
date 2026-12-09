@@ -6,7 +6,7 @@
  * tests can use a fake, and runs one conversation at a time.
  */
 import { createHash } from 'node:crypto'
-import { TronWeb, utils } from 'tronweb'
+import { Trx, TronWeb, utils } from 'tronweb'
 import * as vault from './vault'
 import {
   LEDGER_MAX_INDEX,
@@ -29,6 +29,8 @@ export interface LedgerDevice {
   signTransaction(path: string, rawHex: string): Promise<string>
   /** blind: signs the txID hash */
   signTransactionHash(path: string, hashHex: string): Promise<string>
+  /** TIP-191: the device adds the prefix and shows the message; returns r||s||v hex */
+  signPersonalMessage(path: string, messageHex: string): Promise<string>
   close(): Promise<void>
 }
 
@@ -68,6 +70,7 @@ async function openHidDevice(): Promise<LedgerDevice> {
     },
     signTransaction: (path, rawHex) => app.signTransaction(path, rawHex, []),
     signTransactionHash: (path, hash) => app.signTransactionHash(path, hash),
+    signPersonalMessage: (path, messageHex) => app.signPersonalMessage(path, messageHex),
     close: () => transport.close()
   }
 }
@@ -204,6 +207,38 @@ export async function signOnDevice(tx: any, address: string, path: string): Prom
         )
       }
       return norm
+    } catch (e: any) {
+      if (e?.plain) throw e
+      throw plain(deviceErrorMessage(e))
+    } finally {
+      promptSink({ active: false, text: '' })
+    }
+  })
+}
+
+/**
+ * TIP-191 message signing on the device (ADR 0021, W24). The device applies the prefix; the signature is checked here
+ * with TronWeb's `verifyMessageV2` and must recover to `address`, otherwise nothing is returned.
+ * Returns the signature as 0x-less r||s||v hex with v = 27 / 28, like `Trx.signMessageV2` (which returns 0x + hex).
+ */
+export async function signMessageOnDevice(message: string, address: string, path: string): Promise<string> {
+  const hex = Buffer.from(message, 'utf8').toString('hex')
+  return withDevice(async (d) => {
+    promptSink({ active: true, text: 'confirm the message on your ledger' })
+    try {
+      const norm = normalizeSignature(await d.signPersonalMessage(path, hex))
+      let recovered = ''
+      try {
+        recovered = Trx.verifyMessageV2(message, norm)
+      } catch {
+        /* handled below */
+      }
+      if (recovered !== address) {
+        throw plain(
+          `The Ledger signature does not verify as TIP-191 for ${address} (recovered ${recovered || 'nothing'}): wrong device, seed or passphrase, or the TRON app hashes the message differently`
+        )
+      }
+      return '0x' + norm
     } catch (e: any) {
       if (e?.plain) throw e
       throw plain(deviceErrorMessage(e))
