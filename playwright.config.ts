@@ -1,0 +1,22 @@
+import { defineConfig, devices } from '@playwright/test'
+
+const PORT = 5470
+
+export default defineConfig({
+  testDir: './e2e',
+  testMatch: '*.spec.ts',
+  fullyParallel: true,
+  retries: process.env.CI ? 1 : 0,
+  reporter: [['list'], ['html', { open: 'never' }]],
+  use: { baseURL: `http://127.0.0.1:${PORT}`, trace: 'retain-on-failure' },
+  webServer: {
+    command: 'npx vite --config e2e/vite.mock.config.ts',
+    url: `http://127.0.0.1:${PORT}`,
+    reuseExistingServer: !process.env.CI,
+    timeout: 60_000
+  },
+  projects: [
+    { name: 'light', use: { ...devices['Desktop Chrome'], channel: process.env.E2E_CHANNEL || undefined, colorScheme: 'light', viewport: { width: 1400, height: 900 } } },
+    { name: 'dark', use: { ...devices['Desktop Chrome'], channel: process.env.E2E_CHANNEL || undefined, colorScheme: 'dark', viewport: { width: 1400, height: 900 } } }
+  ]
+})
