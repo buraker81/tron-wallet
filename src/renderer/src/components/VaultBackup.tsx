@@ -189,6 +189,11 @@ export function BackupSection() {
                 also include node api keys <span className="muted">({counts.nodeKeys})</span> <span className="error">contains secrets</span>
               </label>
             )}
+            {pickSec.has('nodes') && (
+              <div className="muted small">
+                A key written into a node's url (path or query) is part of the url and is always included with that node.
+              </div>
+            )}
           </>
         )}
         <div className="row">
