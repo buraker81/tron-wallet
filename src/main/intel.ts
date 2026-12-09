@@ -6,7 +6,7 @@
  */
 import { TronWeb } from 'tronweb'
 import { getNetwork } from './client'
-import { contractRead } from './contract'
+import { contractCheck } from './contract'
 import { checkedFetch, throttled, type Policy } from './ratelimit'
 import { tokensFor } from './tokens'
 import { classifyTags, parseAccountTags, parseContractInfo, type ContractInfo, type TagLevel, type RecipientIntel, type TronscanTags } from '../shared/recipientIntel'
@@ -63,7 +63,7 @@ export async function blacklistStatus(
 ): Promise<boolean | 'unsupported' | null> {
   try {
     return await cached(blacklistCache, `${getNetwork()}:${contract}:${address}`, ttl, async () => {
-      const r = await contractRead(
+      const r = await contractCheck(
         { contract, signature: 'isBlackListed(address)', values: [address], callValue: '0', feeLimit: '100' },
         caller,
         'bool'

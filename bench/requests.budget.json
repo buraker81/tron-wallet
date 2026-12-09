@@ -1,0 +1,33 @@
+{
+  "note": "Recorded by `node bench/requests.mjs --update` (ADR 0043). Steps may use budget + 20 %.",
+  "steps": {
+    "startup": 6,
+    "tab 1/send-trx": 0,
+    "tab 1/send-token": 0,
+    "tab 1/nfts": 0,
+    "tab 1/batch": 0,
+    "tab 1/recurring": 0,
+    "tab 2/stake": 0,
+    "tab 2/delegate": 4,
+    "tab 2/rent": 65,
+    "tab 2/vote": 7,
+    "tab 3/contract": 0,
+    "tab 3/approvals": 0,
+    "tab 3/governance": 1,
+    "tab 3/sign-tx": 0,
+    "tab 3/lookup": 0,
+    "tab 3/messages": 1,
+    "tab 4/history": 1,
+    "tab 4/insights": 9,
+    "tab 4/invoices": 0,
+    "tab 5/checkup": 14,
+    "tab 5/permissions": 3,
+    "tab 5/policies": 0,
+    "tab 5/migrate": 0,
+    "send-trx (open)": 0,
+    "send-trx (recipient + amount)": 5,
+    "idle 15 s": 0
+  },
+  "total": 116,
+  "sync": 35
+}

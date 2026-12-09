@@ -22,7 +22,8 @@
     "bench": "tsx bench/run.mts",
     "test:electron": "node e2e/electron-smoke.mjs",
     "bench:startup": "node bench/startup.mjs",
-    "bench:app": "node bench/app.mjs"
+    "bench:app": "node bench/app.mjs",
+    "bench:requests": "node bench/requests.mjs"
   },
   "dependencies": {
     "@ledgerhq/hw-app-trx": "^6.38.0",

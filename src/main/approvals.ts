@@ -5,7 +5,7 @@
  */
 import { TronWeb } from 'tronweb'
 import { getNetwork, tw } from './client'
-import { contractRead } from './contract'
+import { contractCheck } from './contract'
 import { contactsFor } from './contacts'
 import { listKeys } from './key'
 import { approvalHistory } from './historyCache'
@@ -38,7 +38,7 @@ async function pool<T, R>(list: T[], n: number, fn: (x: T) => Promise<R>): Promi
 
 async function readAllowance(token: string, owner: string, spender: string): Promise<string | null> {
   try {
-    const r = await contractRead(call(token, 'allowance(address,address)', [owner, spender]), owner, 'uint256')
+    const r = await contractCheck(call(token, 'allowance(address,address)', [owner, spender]), owner, 'uint256')
     const v = r.ok ? r.decoded?.[0]?.value : undefined
     return v !== undefined && /^\d+$/.test(v) ? v : null
   } catch {
@@ -46,12 +46,19 @@ async function readAllowance(token: string, owner: string, spender: string): Pro
   }
 }
 
-async function tokenMeta(token: string, owner: string): Promise<{ symbol: string; decimals: number | null; listed: boolean }> {
+type TokenMeta = { symbol: string; decimals: number | null; listed: boolean }
+/** symbol / decimals of a contract do not change: read once per session (only complete answers are kept) */
+const metaCache = new Map<string, TokenMeta>()
+
+async function tokenMeta(token: string, owner: string): Promise<TokenMeta> {
   const listed = findTrc20(getNetwork(), token)
   if (listed) return { symbol: listed.symbol, decimals: listed.decimals, listed: true }
+  const key = `${getNetwork()}:${token}`
+  const known = metaCache.get(key)
+  if (known) return known
   const read = async (sig: string, out: string) => {
     try {
-      const r = await contractRead(call(token, sig, []), owner, out)
+      const r = await contractCheck(call(token, sig, []), owner, out)
       return r.ok ? r.decoded?.[0]?.value : undefined
     } catch {
       return undefined
@@ -59,7 +66,9 @@ async function tokenMeta(token: string, owner: string): Promise<{ symbol: string
   }
   const [symbol, decimals] = await Promise.all([read('symbol()', 'string'), read('decimals()', 'uint8')])
   const d = decimals !== undefined && /^\d+$/.test(decimals) ? Number(decimals) : null
-  return { symbol: symbol || token.slice(0, 6), decimals: d, listed: false }
+  const meta = { symbol: symbol || token.slice(0, 6), decimals: d, listed: false }
+  if (symbol && d !== null) metaCache.set(key, meta)
+  return meta
 }
 
 async function isContract(address: string): Promise<boolean | null> {

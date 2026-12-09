@@ -9,6 +9,7 @@
  * and the request is retried.
  */
 import { assertOnline } from './offlineGuard'
+import { recordRequest } from './requestStats'
 
 export interface Policy {
   concurrency: number
@@ -112,6 +113,12 @@ export async function throttled<T>(key: string, policy: Policy, fn: () => Promis
 /** Throws like axios on rate-limit statuses so fetch callers can share `throttled`. */
 export async function checkedFetch(input: string | URL, init?: RequestInit): Promise<Response> {
   assertOnline()
+  try {
+    const u = new URL(String(input))
+    recordRequest(u.host, u.pathname)
+  } catch {
+    /* not a URL: not counted */
+  }
   const res = await fetch(input, init)
   if (RETRY_STATUS.has(res.status)) {
     const text = await res.text().catch(() => '')
