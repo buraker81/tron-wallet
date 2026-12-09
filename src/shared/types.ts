@@ -602,6 +602,9 @@ export type SafetyRule =
   | 'first-time'
   | 'known'
   | 'amount'
+  | 'permission'
+  | 'approval'
+  | 'resource'
 export interface SafetyFinding {
   rule: SafetyRule
   severity: SafetySeverity

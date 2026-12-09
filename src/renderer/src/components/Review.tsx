@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from 'react'
+import { Fragment, useContext, useEffect, useState, type ReactNode } from 'react'
 import type { FeeEstimate, NetworkId, RecipientCheck, SafetyFinding, TxAction, TxOptions } from '../../../shared/types'
 import { needsConfirm, SEVERITY_RANK, type SendKind } from '../../../shared/sendSafety'
 import { assessAmount } from '../../../shared/review'
@@ -6,8 +6,15 @@ import { pickSigners } from '../../../shared/signers'
 import { TxContext, fmt, permissionFor, short } from '../ui'
 
 /** What a form tells the review screen about the tx it is about to send. */
+export interface ReviewRow {
+  label: string
+  value: ReactNode
+  warn?: boolean
+}
+
 export interface TxReview {
-  action: TxAction
+  /** 'broadcast' = an already built and signed tx (sign-tx tab) */
+  action: TxAction | 'broadcast'
   /** how a contract recipient is judged; omit when there is no recipient */
   kind?: SendKind
   to?: string
@@ -22,15 +29,33 @@ export interface TxReview {
   opts?: TxOptions
   /** the caller confirmed already (batch start): no per-tx review */
   preconfirmed?: boolean
+  /** action-specific lines shown after the common ones */
+  rows?: ReviewRow[]
+  /** findings the form computed itself (src/shared/reviewRules.ts), merged with the recipient / amount ones */
+  findings?: SafetyFinding[]
+  /** already built and signed: no fee estimate, no signer / permission rows (put them in `rows`) */
+  broadcast?: boolean
 }
 
 export const REVIEW_KEY = 'reviewBeforeSign'
 export const reviewSetting = () => localStorage.getItem(REVIEW_KEY) !== 'off'
 
-const ACTION_LABEL: Partial<Record<TxAction, string>> = {
+const ACTION_LABEL: Record<TxAction | 'broadcast', string> = {
   sendTrx: 'send trx',
-  sendToken: 'send token'
+  sendToken: 'send token',
+  stake: 'stake trx',
+  unstake: 'unstake trx',
+  withdrawUnfrozen: 'withdraw unstaked trx',
+  cancelUnstakes: 'cancel pending unstakes',
+  delegate: 'delegate resource',
+  undelegate: 'reclaim delegated resource',
+  vote: 'vote for super representatives',
+  claimRewards: 'claim voting rewards',
+  updatePermissions: 'update account permissions',
+  contractCall: 'smart contract call',
+  broadcast: 'broadcast signed transaction'
 }
+const ADDRESS_RULES = new Set(['invalid', 'lookalike', 'contract', 'self', 'inactive', 'first-time', 'known'])
 
 const TAG: Record<SafetyFinding['severity'], string> = { info: 'ok', low: 'note', medium: 'warn', high: 'risk' }
 
@@ -56,24 +81,26 @@ export function ReviewModal({
   const [estErr, setEstErr] = useState<string>()
   const [ticked, setTicked] = useState(false)
   const needsCheck = !!(review.to && review.kind && from)
-  const needsEst = !!(review.args && from)
+  const needsEst = !!(review.args && from && !review.broadcast)
 
   useEffect(() => {
     if (!from) return
     if (review.to && review.kind) {
       window.api.checkRecipient(from.address, review.to, review.kind).then(setCheck, (e) => setCheckErr(e.message))
     }
-    if (review.args) {
-      window.api.estimateTx(review.action, from.id, review.args, review.opts).then(setEst, (e) => setEstErr(e.message))
+    if (review.args && !review.broadcast) {
+      window.api.estimateTx(review.action as TxAction, from.id, review.args, review.opts).then(setEst, (e) => setEstErr(e.message))
     }
   }, [])
 
   const findings: SafetyFinding[] = [
     ...(check?.findings ?? []),
+    ...(review.findings ?? []),
     ...(review.amount && review.asset ? assessAmount(Number(review.amount), review.balance ?? null, review.asset) : [])
   ].sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity])
   const loading = (needsCheck && !check && !checkErr) || (needsEst && !est && !estErr)
   const needs = needsConfirm(findings)
+  const addressConfirm = findings.some((f) => f.needsConfirm && ADDRESS_RULES.has(f.rule))
   const ok = !loading && (!needs || ticked)
 
   const toLabel =
@@ -83,7 +110,7 @@ export function ReviewModal({
       : contacts.find((c) => c.address === review.to)?.label)
 
   // who signs: explicit signers, or the automatic pick from the permission (same rule as the backend)
-  const perm = from ? permissionFor(perms, from, review.opts?.permissionId !== undefined ? String(review.opts.permissionId) : '') : undefined
+  const perm = from && !review.broadcast ? permissionFor(perms, from, review.opts?.permissionId !== undefined ? String(review.opts.permissionId) : '') : undefined
   const idList = (ids: number[]) => ids.map((id) => `#${id}`).join(', ')
   let signing: { text: string; warn?: boolean } = { text: 'own key' }
   if (review.opts?.signers?.length) {
@@ -94,7 +121,7 @@ export function ReviewModal({
     )
     const enough = !perm || w >= perm.threshold
     signing = { text: `${idList(review.opts.signers)}${perm ? ` (weight ${w}/${perm.threshold}${enough ? '' : ', waits for more signatures'})` : ''}`, warn: !enough }
-  } else if (perm && from) {
+  } else if (perm && from && !review.broadcast) {
     const auto = pickSigners(perm.keys, perm.threshold, keys, from.id)
     const own = auto.ids.length === 1 && auto.ids[0] === from.id && auto.enough
     if (!own) {
@@ -123,14 +150,15 @@ export function ReviewModal({
           {mainnet && <div className="warn small">mainnet: this broadcasts a real transaction</div>}
           <div className="review-rows">
             {row('action', ACTION_LABEL[review.action] ?? review.action)}
-            {from && row('from', <>#{from.id} <span className="mono-wrap">{from.address}</span></>)}
+            {from && !review.broadcast && row('from', <>#{from.id} <span className="mono-wrap">{from.address}</span></>)}
             {review.to && row('to', <><span className="mono-wrap">{review.to}</span>{toLabel && <span className="ok"> · {toLabel}</span>}</>)}
             {review.amount && row('amount', <b>{review.amount} {review.asset}</b>)}
-            {row('permission', review.opts?.permissionId !== undefined ? `id ${review.opts.permissionId}${perm ? ` (${perm.permission_name})` : ''}` : 'owner')}
-            {row('signers', signing.warn ? <span className="warn">{signing.text}</span> : signing.text)}
+            {!review.broadcast && row('permission', review.opts?.permissionId !== undefined ? `id ${review.opts.permissionId}${perm ? ` (${perm.permission_name})` : ''}` : 'owner')}
+            {!review.broadcast && row('signers', signing.warn ? <span className="warn">{signing.text}</span> : signing.text)}
+            {review.rows?.map((r, i) => <Fragment key={i}>{row(r.label, r.warn ? <span className="warn">{r.value}</span> : r.value)}</Fragment>)}
             {review.opts?.note && row('note', `${review.opts.note}${memoFee ? ` (adds ${memoFee} trx fee)` : ''}`)}
             {review.opts?.expireMinutes && row('valid for', `${review.opts.expireMinutes} min`)}
-            {!review.to && !review.amount && row('details', label)}
+            {!review.to && !review.amount && !review.rows?.length && row('details', label)}
           </div>
           {needsEst && (
             <div className="estimate">
@@ -168,7 +196,7 @@ export function ReviewModal({
             {needs && (
               <label className="guard-confirm">
                 <input type="checkbox" checked={ticked} onChange={(e) => setTicked(e.target.checked)} />
-                <span>i checked the full address and want to send anyway</span>
+                <span>{addressConfirm ? 'i checked the full address and want to send anyway' : 'i understand and want to continue'}</span>
               </label>
             )}
           </div>

@@ -7,6 +7,8 @@ import { OperationsEditor } from './OperationsEditor'
 import { FeeEstimate } from './FeeEstimate'
 import { PermissionWizard } from './PermissionWizard'
 import { PermissionHealth } from './PermissionHealth'
+import type { TxReview } from './Review'
+import { assessPermissionUpdate, describePermission, permissionChanged } from '../../../shared/reviewRules'
 
 interface Props {
   from: PublicKey
@@ -60,9 +62,40 @@ export function Permissions({ from, keys, network, runTx, busy }: Props) {
   })
 
   const submit = () => {
+    const o = clean(owner)
+    const a = actives.map(clean)
+    const label = (addr: string) => {
+      const k = keys.find((x) => x.address === addr)
+      return k ? `#${k.id}` : addr
+    }
+    const line = (p: Permission, cur?: Permission | null) => (
+      <>
+        <span className="mono-wrap">{describePermission(p, label)}</span>
+        {p.type === 2 && <span className="muted"> · operations {p.operations ? `${p.operations.slice(0, 8)}…` : 'default'}</span>}
+        {permissionChanged(p, cur) ? <span className="warn"> · {cur ? 'changed' : 'new'}</span> : <span className="muted"> · unchanged</span>}
+      </>
+    )
     runTx(`Update permissions #${from.id} (owner thr ${owner.threshold}, ${actives.length} active)`, () =>
-      window.api.updatePermissions(from.id, clean(owner), actives.map(clean), toOpts(permId)),
-      { action: 'updatePermissions', args: [clean(owner), actives.map(clean)], opts: toOpts(permId) }
+      window.api.updatePermissions(from.id, o, a, toOpts(permId)),
+      {
+        action: 'updatePermissions', args: [o, a], opts: toOpts(permId),
+        rows: [
+          { label: 'owner', value: line(o, current?.owner) },
+          ...a.map((p, i) => ({
+            label: p.permission_name || `active ${i + 1}`,
+            value: line(p, current?.actives.find((c) => c.id !== undefined && c.id === actives[i].id))
+          })),
+          ...((current?.actives ?? [])
+            .filter((c) => !actives.some((x) => x.id === c.id))
+            .map((c) => ({ label: c.permission_name, value: <span className="warn">removed</span> })))
+        ],
+        findings: [
+          ...assessPermissionUpdate(o, a, keys.filter((k) => k.canSign).map((k) => k.address)),
+          ...(current && !permissionChanged(o, current.owner) && a.length === current.actives.length && a.every((p, i) => !permissionChanged(p, current.actives[i]))
+            ? [{ rule: 'permission' as const, severity: 'low' as const, message: 'identical to the permissions on chain: this only burns the 100 trx fee', needsConfirm: false }]
+            : [])
+        ]
+      } satisfies TxReview
     )
   }
 

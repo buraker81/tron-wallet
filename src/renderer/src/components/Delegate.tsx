@@ -4,6 +4,8 @@ import type { RunTx } from '../App'
 import { AddressInput, Field, TxOptionsInput, EMPTY_TX_OPTS, fmt, short, toOpts } from '../ui'
 import { useRecipientGuard } from './RecipientGuard'
 import { FeeEstimate } from './FeeEstimate'
+import type { TxReview } from './Review'
+import { assessDelegate, assessUndelegate } from '../../../shared/reviewRules'
 
 const BLOCK_SECONDS = 3
 const blocksToText = (blocks: number) => {
@@ -131,7 +133,15 @@ export function Delegate({ from, keys, balances, network, runTx, busy }: Props) 
         onClick={() =>
           runTx(
             `Delegate ${amount} TRX of ${resource.toLowerCase()} #${from.id} → ${short(to)}${lock ? ` (lock ${lockDays}d)` : ''}`,
-            () => window.api.delegate(from.id, to, n, resource, lockBlocks, toOpts(permId))
+            () => window.api.delegate(from.id, to, n, resource, lockBlocks, toOpts(permId)),
+            {
+              action: 'delegate', kind: 'delegate', to, amount: amount.trim(), asset: 'TRX staked', args: [to, n, resource, lockBlocks], opts: toOpts(permId),
+              rows: [
+                { label: 'resource', value: resource.toLowerCase() },
+                { label: 'lock', value: lock ? `${lockDays} days (${lockBlocks.toLocaleString('en-US')} blocks)` : 'none' }
+              ],
+              findings: assessDelegate(n, info ? max : null, lock ? Number(lockDays) : 0)
+            } satisfies TxReview
           )
         }
       >
@@ -145,7 +155,12 @@ export function Delegate({ from, keys, balances, network, runTx, busy }: Props) 
         keys={keys}
         onReclaim={(d, amt) =>
           runTx(`Reclaim ${amt} TRX of ${d.resource.toLowerCase()} #${from.id} ← ${short(d.address)}`, () =>
-            window.api.undelegate(from.id, d.address, amt, d.resource, toOpts(permId))
+            window.api.undelegate(from.id, d.address, amt, d.resource, toOpts(permId)),
+            {
+              action: 'undelegate', to: d.address, amount: String(amt), asset: 'TRX staked', args: [d.address, amt, d.resource], opts: toOpts(permId),
+              rows: [{ label: 'resource', value: d.resource.toLowerCase() }, { label: 'delegated', value: `${fmt(d.amount)} trx` }],
+              findings: assessUndelegate(amt, d.amount)
+            } satisfies TxReview
           )
         }
         busy={busy}
