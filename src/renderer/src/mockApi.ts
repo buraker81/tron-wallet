@@ -15,6 +15,8 @@ import { computeReminders, sortReminders } from '../../shared/reminders'
 import { addDays, localYmd, recurringReminders, validateInput, type RecurringInput, type RecurringTemplate } from '../../shared/recurring'
 import { paramsFromChain, rankSRs, type RankedSr } from '../../shared/voteModel'
 import { historyCsv } from '../../shared/historyCsv'
+import { buildAccounting, neededDays } from '../../shared/accounting'
+import { dayStart } from '../../shared/priceHistory'
 import { assessRecipient, looksLikeAddress } from '../../shared/sendSafety'
 import type { RecipientIntel } from '../../shared/recipientIntel'
 import { RENTAL_CONTRACTS, prepay, type RentalInfo, type RentalOrder, type RentalRates } from '../../shared/rental'
@@ -941,6 +943,28 @@ export function installMockApi() {
     },
     historyExport: (_a: string, q: any) =>
       wait(historyCsv(applyFilters(inRange(mergeFeeds(mockAll, mockTrc20), q.days), q.filters, new Map()))),
+    accountingPreview: (address: string, r: { from: string; to: string }) => {
+      if (network !== 'mainnet') return Promise.reject(new Error('The accounting export needs mainnet: testnet tokens have no market value'))
+      const items = mergeFeeds(mockAll, mockTrc20)
+      const to = dayStart(r.to) + 86_400_000
+      // fake daily closes: TRX wiggles around 0.2, a few days stay unpriced
+      const prices: Record<string, Record<string, number>> = {}
+      for (const [key, days] of neededDays(items, to)) {
+        prices[key] = {}
+        days.forEach((d, i) => {
+          if (i % 9 !== 4) prices[key][d] = key === 'trx' ? 0.2 + 0.03 * Math.sin(i / 3) : 1
+        })
+      }
+      const res = buildAccounting(items, prices, { from: dayStart(r.from), to })
+      return wait({
+        address, from: r.from, to: r.to, rows: res.rows.length, summary: res.summary, missingPrices: res.missingPrices,
+        unknownGains: res.unknownGains, unmatchedAmount: res.unmatchedAmount, historyComplete: false,
+        warnings: ['The history cache is not complete (older transactions not loaded): cost basis may be wrong. Use "load older" in the history tab'],
+        requests: 3
+      }, 700)
+    },
+    accountingExport: (_a: string, r: { from: string; to: string }) =>
+      wait({ path: `/Users/you/Documents/tron-wallet-accounting-${r.from}-${r.to}.csv`, summaryPath: `/Users/you/Documents/tron-wallet-accounting-${r.from}-${r.to}-summary.csv`, rows: 42 }),
     historySync: () => wait([], 1200),
     historyStop: () => wait(undefined),
     historyClear: () => wait(undefined),

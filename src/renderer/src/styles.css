@@ -631,3 +631,7 @@ label.check.align-end { padding-bottom: var(--s2); }
 /* states: empty / status text is always left-aligned */
 .status.empty { text-align: left; }
 .sr-row .r { text-align: right; }
+
+/* accounting export (ADR 0038) */
+.accounting-preview { display: flex; flex-direction: column; gap: var(--s2); margin-top: var(--s3); }
+.accounting-preview table.nodes th.num, .accounting-preview table.nodes td.num { text-align: right; white-space: nowrap; }

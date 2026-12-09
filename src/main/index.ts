@@ -30,6 +30,7 @@ import * as messages from './messages'
 import { lookupTx } from './txlookup'
 import * as contacts from './contacts'
 import * as contactsIo from './contactsIo'
+import * as accounting from './accounting'
 import * as recurring from './recurring'
 import * as nft from './nft'
 import { checkRecipient } from './safety'
@@ -240,6 +241,8 @@ app.whenReady().then(() => {
   handle('historyQuery', historyCache.historyQuery)
   handle('historyAnomalies', historyCache.historyAnomalies)
   handle('historyExport', historyCache.historyExport)
+  handle('accountingPreview', accounting.accountingPreview)
+  handle('accountingExport', accounting.accountingExport)
   handle('advice', insights.advice)
   handle('checkup', checkup)
   handle('policyStatus', policies.policyStatus)

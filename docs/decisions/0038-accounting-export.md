@@ -71,16 +71,15 @@ Pure code in `src/shared/accounting.ts`.
 ## Output
 
 CSV written by the main process through the save dialog (`writePrivate`, renderer never passes a path, ADR 0023/0032).
-First lines are `#` comment lines (source, close rule, generated time, not tax advice) followed by the rows, then a
-second block with the summary. Cells go through `csvCell` (formula guard). Because spreadsheets don't parse `#`
-lines as metadata, two files would be cleaner: rows and summary are two files `...-transactions.csv` and
-`...-summary.csv`, chosen by one save dialog (the name picked is the transactions file, the summary gets the sibling
-name). The main process picks both names itself from the dialog result.
+Two files from one dialog: `<name>.csv` (one row per transfer or fee, with `price_usd`, `value_usd`, `fee_usd`,
+`cost_basis_usd`, `realized_gain_usd`, `gain_note`) and `<name>-summary.csv` (per asset and year, followed by `notes`
+lines naming the price sources, the close rule, the FIFO scope and "not tax advice"). No comment lines inside the
+transactions file, so spreadsheets and importers read it as plain CSV. Cells go through `csvCell` (formula guard).
 
 ## UI
 
-A panel "accounting export" in the history tab (it works on the same cached history and shares account and range
-choice) under the existing toolbar: year or last 12 months, preview (counts, totals per token, missing prices,
+A panel "accounting export" in the history tab (it works on the same cached history and the selected account), opened by a
+toolbar button: a UTC calendar year, preview (counts, totals per token, missing prices,
 unmatched, warnings), export button. Disabled with an explanation on shasta / nile (testnet tokens have no market
 value). A "not tax advice" note is always visible.
 
