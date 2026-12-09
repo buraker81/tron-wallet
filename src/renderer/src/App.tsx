@@ -35,6 +35,8 @@ import { focusDue } from './dueFocus'
 import type { Reminder } from '../../shared/reminders'
 import { Approvals } from './components/Approvals'
 import { Governance } from './components/Governance'
+import { Checkup } from './components/Checkup'
+import type { CheckupFix } from '../../shared/checkup'
 
 // tab groups (ADR 0014): the single source of truth for the tab bar, Cmd/Ctrl+1..9 and the palette
 const GROUPS = [
@@ -42,7 +44,7 @@ const GROUPS = [
   { id: 'stake', tabs: ['stake', 'delegate', 'vote'] },
   { id: 'tools', tabs: ['contract', 'approvals', 'governance', 'sign-tx', 'messages'] },
   { id: 'records', tabs: ['history', 'insights'] },
-  { id: 'security', tabs: ['permissions', 'migrate'] }
+  { id: 'security', tabs: ['checkup', 'permissions', 'migrate'] }
 ] as const
 type Tab = (typeof GROUPS)[number]['tabs'][number]
 const TABS: Tab[] = GROUPS.flatMap((g) => [...g.tabs])
@@ -167,6 +169,16 @@ export default function App() {
 
   const [vault, setVault] = useState<VaultStatus>()
   const [vaultModal, setVaultModal] = useState<'create' | 'unlock' | 'manage'>()
+  // the checkup re-reads when keys or the vault state change
+  const checkupKey = `${vault?.exists}:${vault?.unlocked}:${keys.map((k) => `${k.id}${k.address}`).join(',')}`
+  /** fix button of a checkup finding: select the account, then open the tab or modal */
+  const openFix = (fix: CheckupFix, account?: number) => {
+    if (account !== undefined && keys.some((k) => k.id === account)) setSelectedId(account)
+    if (fix.tab === 'vault') setVaultModal(!vault?.exists ? 'create' : fix.form === 'unlock' || !vault.unlocked ? 'unlock' : 'manage')
+    else if (fix.tab === 'nodes') setShowNodes(true)
+    else if (fix.tab === 'settings') setShowSettings(true)
+    else if ((TABS as string[]).includes(fix.tab)) setTab(fix.tab as Tab)
+  }
   const balancesRef = useRef(balances)
   balancesRef.current = balances
 
@@ -867,6 +879,7 @@ export default function App() {
                 {!offlineBlocked && tab === 'insights' && (
                   <Insights from={selected} keys={keys} network={network} onTab={(t) => setTab(t as Tab)} balances={bal} reminders={reminders} onOpenReminder={openReminder} />
                 )}
+                {!offlineBlocked && tab === 'checkup' && <Checkup network={network} vaultKey={checkupKey} onFix={openFix} />}
                 {!offlineBlocked && tab === 'permissions' && <Permissions from={selected} network={network} {...common} />}
                 {!offlineBlocked && tab === 'governance' && <Governance from={selected} network={network} />}
                 {!offlineBlocked && tab === 'approvals' && <Approvals from={selected} tokens={tokens} network={network} {...common} />}

@@ -5,6 +5,7 @@ import type { Balances, BackupPreview, BackupSelection, MnemonicInfo, NetworkChe
 import { DEFAULT_OPS } from '../../shared/operations'
 import { DEFAULT_ANOMALY_PARAMS, capAnomalies, detectAnomalies, severityCounts } from '../../shared/anomaly'
 import { advise } from '../../shared/advisor'
+import { runCheckup, type AccountFacts, type CheckupResult } from '../../shared/checkup'
 import { computeReminders } from '../../shared/reminders'
 import { paramsFromChain, rankSRs, type RankedSr } from '../../shared/voteModel'
 import { historyCsv } from '../../shared/historyCsv'
@@ -44,6 +45,8 @@ const SEED_VAULT_KEYS: PublicKey[] = [
   { id: 5, address: 'TGzz8gjYiYRqpfmDwnLxfgPuLVNmpCswVp', source: 'watch', canSign: false, label: 'co-signer' }
 ]
 let vaultKeys: PublicKey[] = EMPTY ? [] : SEED_VAULT_KEYS
+/** time of the last backup export in this mock session (null = never), read by the checkup */
+let mockLastBackup: number | null = null
 let vault: VaultStatus = { exists: !EMPTY, unlocked: false, path: '/Users/you/projects/tron_wallet/vault.json', autoLockMinutes: 90 }
 // nextIndex 4 with keys at /0 and /1 only: /2 and /3 show up as missing (removed) indexes
 let seeds: MnemonicInfo[] = EMPTY ? [] : [{ id: 'm1', name: 'multisig', words: 12, hasPassphrase: false, nextIndex: 4, derived: 2, indexes: [0, 1], createdAt: Date.now() }]
@@ -545,6 +548,7 @@ export function installMockApi() {
       if (bpw.length < 12) return Promise.reject(new Error('Backup password must be at least 12 characters'))
       if (bpw === vpw) return Promise.reject(new Error('Use a backup password that differs from the vault password'))
       if (!sel.mnemonicIds.length && !sel.keyIds.length && !sel.contacts) return Promise.reject(new Error('Nothing selected to back up'))
+      mockLastBackup = Date.now()
       return wait({ path: '/Users/you/Documents/tron-wallet-backup-2026-12-09.json', seeds: sel.mnemonicIds.length, keys: sel.keyIds.length, contacts: sel.contacts ? 2 : 0 }, 500)
     },
     backupPick: () => wait({ name: 'tron-wallet-backup-2026-12-09.json' }),
@@ -677,6 +681,45 @@ export function installMockApi() {
         suggestions.push({ id: `perm-${f.id}`, kind: f.severity === 'low' ? 'info' : 'warn', title: f.title, detail: f.detail, tab: 'permissions' })
       }
       return wait({ suggestions, windowDays: 30, window, prices }, 300)
+    },
+    checkup: async (_fresh?: boolean): Promise<CheckupResult> => {
+      // same pipeline as src/main/checkup.ts: facts from the other mock calls, then the pure rules
+      const all = keys()
+      const signable = all.filter((k) => k.canSign)
+      const facts: AccountFacts[] = []
+      for (const k of signable) {
+        const f: AccountFacts = { id: k.id, address: k.address, label: k.label, source: k.source, trx: 0, usdt: 0, unread: [] }
+        try {
+          const b: Balances = await api.balances(k.address)
+          f.trx = b.trx
+          f.usdt = b.usdt ?? 0
+        } catch {
+          f.unread!.push('balances')
+        }
+        f.perms = await api.getPermissions(k.address)
+        f.approvals = (await api.approvals(k.address)).rows
+        f.selfBlacklisted = false
+        f.blacklistedCounterparties = k.id === fileKeys[0].id ? [MOCK_BLACKLISTED] : []
+        facts.push(f)
+      }
+      const secrets = seeds.length + vaultKeys.filter((k) => k.source !== 'hd' && k.source !== 'watch' && k.source !== 'ledger').length
+      const report = runCheckup(facts, {
+        network,
+        held: signable,
+        vault: {
+          exists: vault.exists,
+          unlocked: vault.unlocked,
+          lastBackupAt: vault.exists ? mockLastBackup : null,
+          secrets: vault.unlocked ? secrets : null,
+          seedsWithoutPassphrase: vault.unlocked ? seeds.filter((s) => !s.hasPassphrase).length : null,
+          autoLockMinutes: vault.autoLockMinutes
+        },
+        plaintextKeys: EMPTY ? 0 : fileKeys.length,
+        node: { hasApiKey: network !== 'mainnet' },
+        now: Date.now()
+      })
+      const watched = all.filter((k) => !k.canSign).map((k) => ({ id: k.id, address: k.address, label: k.label }))
+      return wait({ ...report, watched }, 900)
     },
     historyExport: (_a: string, q: any) =>
       wait(historyCsv(applyFilters(inRange(mergeFeeds(mockAll, mockTrc20), q.days), q.filters, new Map()))),
@@ -905,7 +948,7 @@ export function installMockApi() {
   const NEEDS_NETWORK = [
     'balances', 'listSRs', 'getPermissions', 'sendTrx', 'sendToken', 'stake', 'unstake', 'withdrawUnfrozen', 'vote',
     'cancelUnstakes', 'delegate', 'undelegate', 'claimRewards', 'updatePermissions', 'delegationInfo', 'rewardInfo',
-    'getMemoFee', 'estimateTx', 'prices', 'historySync', 'balanceHistory', 'txReceipt', 'approvals', 'governance', 'advice',
+    'getMemoFee', 'estimateTx', 'prices', 'historySync', 'balanceHistory', 'txReceipt', 'approvals', 'governance', 'advice', 'checkup',
     'checkRecipient', 'historyLabels', 'broadcastTx', 'testNode', 'checkNode', 'contractRead', 'contractCall', 'liveSet', 'setAccountName', 'activateAccount', 'accountInfo'
   ]
   for (const name of NEEDS_NETWORK) {

@@ -67,6 +67,9 @@ export function activeNode(network: NetworkId): NodeConfig {
 /** Saved key, or for built-in TronGrid nodes the TRONGRID_API_KEY env var. */
 const effectiveKey = (node: NodeConfig): string => node.apiKey || (node.builtin ? process.env.TRONGRID_API_KEY ?? '' : '')
 
+/** True when requests to this node carry an API key (saved or the TRONGRID_API_KEY env var). */
+export const hasApiKey = (node: NodeConfig): boolean => !!effectiveKey(node)
+
 /** Every configured API key (saved ones and the env key), used to redact error text before it reaches the UI. */
 export const secrets = (): (string | undefined)[] => [...load().nodes.map((n) => n.apiKey), process.env.TRONGRID_API_KEY ?? '']
 

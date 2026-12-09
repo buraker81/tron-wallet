@@ -207,3 +207,15 @@ test('the log is a polite live region and the palette button has a name', async 
   await expect(page.getByRole('log', { name: 'transaction log' })).toHaveAttribute('aria-live', 'polite')
   await expect(page.getByRole('button', { name: 'command palette' })).toBeVisible()
 })
+
+test('checkup: score, findings by severity, fix button opens the permissions tab', async ({ page }) => {
+  const errors = await open(page)
+  await page.locator('nav[aria-label="tab groups"] button').nth(4).click()
+  await page.locator('nav[aria-label="tabs"] button', { hasText: 'checkup' }).click()
+  await expect(page.getByText(/\d+ \/ 100/)).toBeVisible()
+  await expect(page.locator('.suggestion').first()).toBeVisible()
+  await expect(page.getByText('plain text in keys.json')).toBeVisible()
+  await page.getByRole('button', { name: /set up multisig/ }).first().click()
+  await expect(page.locator('nav[aria-label="tabs"] button', { hasText: 'permissions' })).toHaveAttribute('aria-current', 'page')
+  expect(errors.filter((e) => !/Failed to load resource|favicon/i.test(e))).toEqual([])
+})

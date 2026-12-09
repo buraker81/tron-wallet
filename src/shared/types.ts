@@ -7,6 +7,7 @@ import type { SrRewards } from './voteModel'
 import type { Reminder } from './reminders'
 import type { LiveAlert, LiveAlertSettings } from './liveAlerts'
 import type { LedgerConfig } from './ledger'
+import type { CheckupResult } from './checkup'
 
 export interface AdviceResult {
   suggestions: Suggestion[]
@@ -674,6 +675,8 @@ export interface Api {
   historyExport(address: string, q: { days: number; filters: Filters; anomaly?: Partial<AnomalyParams> }): Promise<string>
   /** optimization suggestions (account state + last 30 days of cached history + resource prices) */
   advice(address: string): Promise<AdviceResult>
+  /** W31: security checkup over every signable account (cached 10 min; `fresh` re-reads), ADR 0029 */
+  checkup(fresh?: boolean): Promise<CheckupResult>
   inspectTx(json: string): Promise<TxSummary>
   /** W11: offline mode (no node / price / history requests while on), persisted */
   getOffline(): Promise<OfflineStatus>

@@ -19,6 +19,8 @@ import { accountInfo, signMessage, verifyMessage } from '../src/main/messages'
 import { governance } from '../src/main/governance'
 import { formatById, lastChanges, paramRows, paramByKey, proposalStatus } from '../src/shared/governance'
 import { writeFileSync } from 'node:fs'
+import { checkup } from '../src/main/checkup'
+import * as vault from '../src/main/vault'
 import { formatSigned, parseSignedMessage } from '../src/shared/messages'
 
 const fresh = () => TronWeb.address.fromPrivateKey(Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex')) as string
@@ -297,5 +299,25 @@ describe('shasta messages, account name, activation (W22, never broadcast)', () 
     expect(again.warnings.join(' ')).toMatch(/already activated/)
     const n = await estimateTx('setAccountName', 1, ['int test'])
     expect(n.bytes).toBeGreaterThan(0)
+  })
+})
+
+describe('security checkup (read-only)', () => {
+  it('reads the facts of the genesis key and scores them', async () => {
+    vault.initVault(() => process.env.VAULT_FILE!, () => {})
+    const r = await checkup(true)
+    expect(r.network).toBe('shasta')
+    expect(r.lowered).toBe(true)
+    expect(r.accounts.map((a) => a.id)).toContain(1)
+    expect(r.score).toBeGreaterThanOrEqual(0)
+    expect(r.score).toBeLessThanOrEqual(100)
+    // the scratch keys.json holds a plaintext key, and no vault exists in the scratch dir
+    expect(r.findings.map((f) => f.id)).toContain('plaintext-keys')
+    expect(r.findings.every((f) => f.id !== 'backup-never')).toBe(true)
+    // the genesis account has one owner key and a huge balance: high, lowered one step on a testnet
+    expect(r.findings.find((f) => f.id === 'single-key-owner')).toMatchObject({ account: 1, severity: 'medium' })
+    expect(r.watched).toEqual([])
+    // second call is the cached result
+    expect(await checkup()).toBe(r)
   })
 })
