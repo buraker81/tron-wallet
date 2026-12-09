@@ -7,6 +7,7 @@ import type { SrRewards } from './voteModel'
 import type { Reminder } from './reminders'
 import type { LiveAlert, LiveAlertSettings } from './liveAlerts'
 import type { LedgerConfig } from './ledger'
+import type { TxLookup } from './txlookup'
 
 export interface AdviceResult {
   suggestions: Suggestion[]
@@ -731,6 +732,8 @@ export interface Api {
   prices(): Promise<PriceResult>
   balanceHistory(address: string, days: number): Promise<BalanceHistory>
   txReceipt(txid: string): Promise<TxReceipt>
+  /** W30: decode any tx of the selected network (txid or Tronscan link), read-only (docs/decisions/0028-tx-lookup.md) */
+  lookupTx(input: string): Promise<TxLookup>
   /** anomalies over the cached history in the last `days` days: newest 300 per severity + counts / total of the range */
   historyAnomalies(address: string, days: number, params?: Partial<AnomalyParams>): Promise<AnomalyResult>
   /** rows of the range + filters as CSV (accounting export) */

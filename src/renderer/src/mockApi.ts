@@ -11,6 +11,7 @@ import { historyCsv } from '../../shared/historyCsv'
 import { assessRecipient, looksLikeAddress } from '../../shared/sendSafety'
 import type { RecipientIntel } from '../../shared/recipientIntel'
 import type { Contact, ContactInput, ContactState } from '../../shared/types'
+import { formatUnits, parseTxRef, type TxLookup } from '../../shared/txlookup'
 import { applyFilters, cutSeries, dayList, feeBuckets, inRange, kindCounts, mergeFeeds, tokenSeries, totals } from '../../shared/historyData'
 
 const MOCK_REWARD_PARAMS = [
@@ -657,6 +658,57 @@ export function installMockApi() {
     },
     rewardInfo: () => wait({ claimable: 12.483921, lastClaim: Date.now() - 3 * 86400e3, nextClaim: Date.now() - 2 * 86400e3 }),
     claimRewards: plainTx,
+    lookupTx: (input: string) => {
+      const txid = parseTxRef(input)
+      if (!txid) return Promise.reject(new Error('Not a transaction id: paste 64 hex characters or a Tronscan transaction link'))
+      const net = network
+      if (txid.startsWith('0')) return Promise.reject(new Error(`Transaction not found on ${net}. Check the network (shasta / nile / mainnet) in the header; a very new tx may need a few seconds.`))
+      const me = fileKeys[0].address
+      const stranger = 'TQpzvGQ9Xzn2UfVTn9uvBRV9riqSjvZ1U7'
+      const fake = me.slice(0, 4) + 'XXXXXXXXXXXXXXXXXXXXXXXXXXXX' + me.slice(-4)
+      const usdt = USDT_BY_NET[net]
+      const base = (over: Partial<TxLookup>): TxLookup => ({
+        txid, network: net, type: 'TriggerSmart', typeLabel: 'contract call', result: 'SUCCESS', block: 70485123, time: Date.now() - 3600e3, confirmations: 412, pending: false,
+        owner: me, to: usdt, labels: { [me]: { kind: 'own', text: '#1' }, [usdt]: { kind: 'token', text: 'USDT token' } }, facts: [], movements: [], events: [], internal: [], findings: [], notes: [],
+        permissionId: 0, signatures: 1,
+        fees: { totalTrx: 0.345, parts: [{ key: 'bandwidth', label: 'bandwidth shortage', trx: 0.345 }], bandwidthUsed: 0, bandwidthBurnedTrx: 0.345, energyUsed: 13045, energyTotal: 13045, energyBurnedTrx: 0, originEnergy: 0 },
+        raw: { tx: { txID: txid }, info: { id: txid } },
+        ...over
+      })
+      const transfer = (from: string, to: string, raw: string): TxLookup['movements'][number] => ({ kind: 'trc20', from, to, token: usdt, symbol: 'USDT', decimals: 6, raw, amount: formatUnits(raw, 6), source: 'event' })
+      if (txid.startsWith('e')) {
+        // unlimited approval to an unknown spender
+        return wait(base({
+          call: { selector: '095ea7b3', signature: 'approve(address,uint256)', name: 'approve', source: 'abi', params: [{ name: 'spender', type: 'address', value: stranger, address: true }, { name: 'amount', type: 'uint256', value: (2n ** 256n - 1n).toString() }] },
+          movements: [{ kind: 'approval', from: me, to: stranger, token: usdt, symbol: 'USDT', raw: (2n ** 256n - 1n).toString(), unlimited: true, source: 'event' }],
+          events: [{ index: 0, address: usdt, name: 'Approval', source: 'table', params: [{ name: 'owner', type: 'address', value: me, address: true }, { name: 'spender', type: 'address', value: stranger, address: true }, { name: 'value', type: 'uint256', value: (2n ** 256n - 1n).toString() }] }],
+          findings: [{ rule: 'approve', severity: 'high', message: `unlimited approval for ${stranger} on ${usdt}`, address: stranger }]
+        }), 250)
+      }
+      if (txid.startsWith('d')) {
+        // reverted call
+        return wait(base({
+          result: 'REVERT', revertReason: 'BEP20: transfer amount exceeds balance',
+          call: { selector: 'a9059cbb', signature: 'transfer(address,uint256)', name: 'transfer', source: 'table', params: [{ name: 'to', type: 'address', value: stranger, address: true }, { name: 'amount', type: 'uint256', value: '900000000' }] },
+          movements: [{ ...transfer(me, stranger, '900000000'), source: 'call', failed: true }],
+          fees: { totalTrx: 14.2, parts: [{ key: 'bandwidth', label: 'bandwidth shortage', trx: 0.345 }, { key: 'energy', label: 'energy shortage', trx: 13.855 }], bandwidthUsed: 0, bandwidthBurnedTrx: 0.345, energyUsed: 0, energyTotal: 138550, energyBurnedTrx: 13.855, originEnergy: 0 },
+          findings: [{ rule: 'failed-fee', severity: 'low', message: 'failed, 14.2 trx burned for nothing' }]
+        }), 250)
+      }
+      // default: an incoming USDT transfer from a lookalike of our address (poisoning), tiny amount
+      return wait(base({
+        owner: fake, labels: { [me]: { kind: 'own', text: '#1' }, [usdt]: { kind: 'token', text: 'USDT token' } },
+        call: { selector: 'a9059cbb', signature: 'transfer(address,uint256)', name: 'transfer', source: 'abi', params: [{ name: 'to', type: 'address', value: me, address: true }, { name: 'amount', type: 'uint256', value: '10' }] },
+        movements: [transfer(fake, me, '10')],
+        events: [{ index: 0, address: usdt, name: 'Transfer', source: 'table', params: [{ name: 'from', type: 'address', value: fake, address: true }, { name: 'to', type: 'address', value: me, address: true }, { name: 'value', type: 'uint256', value: '10' }] }],
+        memo: 'thanks',
+        findings: [
+          { rule: 'poisoning', severity: 'high', message: `${fake} is a lookalike of ${me} (same first 3 / last 4 characters) but a different address`, address: fake },
+          { rule: 'dust', severity: 'low', message: `0.00001 usdt from ${fake}, an address you never sent to`, address: fake }
+        ],
+        notes: ['no synced history for your accounts: the dust check was skipped and "paid before" is empty']
+      }), 250)
+    },
     txReceipt: () => wait({ found: true, result: 'SUCCESS', feeTrx: 0.345, energy: 13045, bandwidth: 345, block: 70485000 }),
     historyQuery: (_a: string, q: any) => {
       const merged = mergeFeeds(mockAll, mockTrc20)
@@ -970,7 +1022,7 @@ export function installMockApi() {
     'cancelUnstakes', 'delegate', 'undelegate', 'claimRewards', 'updatePermissions', 'delegationInfo', 'rewardInfo',
     'getMemoFee', 'estimateTx', 'prices', 'historySync', 'balanceHistory', 'txReceipt', 'approvals', 'governance', 'advice',
     'checkRecipient', 'historyLabels', 'broadcastTx', 'testNode', 'checkNode', 'contractRead', 'contractCall', 'liveSet', 'setAccountName', 'activateAccount', 'accountInfo',
-    'sendNft', 'nftHoldings', 'nftAddCollection', 'nftMetadata', 'nftImage'
+    'sendNft', 'nftHoldings', 'nftAddCollection', 'nftMetadata', 'nftImage', 'lookupTx'
   ]
   for (const name of NEEDS_NETWORK) {
     const fn = api[name]

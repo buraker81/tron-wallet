@@ -147,11 +147,13 @@ function useHistory(
   }
 }
 
-export function History({ from, keys, network, balances }: {
+export function History({ from, keys, network, balances, onLookup }: {
   from: PublicKey
   keys: PublicKey[]
   network: NetworkId
   balances?: Balances
+  /** open the tx in the lookup tab */
+  onLookup?: (txid: string) => void
 }) {
   const [range, setRange] = useState<RangeId>('90d')
   /** 'trx' or a listed token's contract / TRC10 id */
@@ -588,6 +590,11 @@ export function History({ from, keys, network, balances }: {
                     <a href={explorer + x.txid} target="_blank" rel="noreferrer" className="mono">
                       {x.txid.slice(0, 8)}
                     </a>
+                    {onLookup && (
+                      <button className="ghost" title="decode this transaction in the lookup tab" onClick={() => onLookup(x.txid)}>
+                        decode
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}

@@ -45,7 +45,7 @@ const utf8 = (hex?: string) => {
 const sun = (v: unknown) => Number(v ?? 0) / SUN
 const round = (n: number) => Math.round(n * SUN) / SUN
 
-interface FeeParams {
+export interface FeeParams {
   createAccount: number // bandwidth fee when creating an account (0.1 TRX)
   createNewAccount: number // system fee for a new account (1 TRX)
   memo: number
@@ -88,7 +88,7 @@ const refreshing = new Set<string>()
  * than 10 min, so a cold load never waits for the node. Only the very first call ever waits; with no node and
  * nothing cached the long-standing defaults are used (and `processContext` reports the context as unknown).
  */
-async function feeParams(): Promise<FeeParams> {
+export async function feeParams(): Promise<FeeParams> {
   const net = getNetwork()
   let hit = paramCache.get(net)
   if (!hit) {
@@ -124,7 +124,7 @@ async function feeParams(): Promise<FeeParams> {
  * account creation (TRX transfer / AccountCreate whose remaining fee covers the system fee; its 0.1 TRX
  * bandwidth fee is moved from bandwidth to account creation). Whatever is left is "other".
  */
-function splitFees(d: any, contract: string, p: FeeParams): { fees: FeeSplit; createdAccount: boolean } {
+export function splitFees(d: any, contract: string, p: FeeParams): { fees: FeeSplit; createdAccount: boolean } {
   const fee = sun(d.ret?.[0]?.fee)
   let bandwidth = sun(d.net_fee)
   const energy = sun(d.energy_fee)
