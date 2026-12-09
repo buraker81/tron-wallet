@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { RewardInfo } from '../../../shared/types'
 import type { Balances, NetworkId, PublicKey, SR } from '../../../shared/types'
 import type { RunTx } from '../App'
-import { TxOptionsInput, EMPTY_TX_OPTS, fmt, short, toOpts, type TxOptsState } from '../ui'
+import { Status, TxOptionsInput, EMPTY_TX_OPTS, fmt, short, toOpts, type TxOptsState } from '../ui'
 import { FeeEstimate } from './FeeEstimate'
 import type { TxReview } from './Review'
 import { assessClaim, assessVotes } from '../../../shared/reviewRules'
@@ -87,7 +87,7 @@ export function Vote({ from, balances, network, runTx, busy }: Props) {
         apr column: <b>estimate</b>, not a guarantee. hover a value for the model.
       </div>
       <div className="sr-list">
-        {shown.length === 0 && !error && <div className="muted small">Loading SRs…</div>}
+        {shown.length === 0 && !error && <Status kind="loading">loading super representatives…</Status>}
         {shown.map((s) => (
           <div key={s.address} className="sr-row">
             <span className="sr-name" title={s.name}>
@@ -194,9 +194,12 @@ function Rewards({ from, balances, network, runTx, busy, permId }: {
         <div className="muted small">next claim possible after {new Date(info!.nextClaim).toLocaleString('en-GB')}</div>
       )}
       {error && <div className="error small">{error}</div>}
-      {info && info.claimable > 0 && !cooling && (
-        <FeeEstimate action="claimRewards" args={[]} opts={toOpts(permId)} enabled />
-      )}
+      {/* slot keeps its height while rewards load, so the estimate does not push the list down */}
+      <div className={!info || (info.claimable > 0 && !cooling) ? 'estimate-slot' : undefined}>
+        {info && info.claimable > 0 && !cooling && (
+          <FeeEstimate action="claimRewards" args={[]} opts={toOpts(permId)} enabled />
+        )}
+      </div>
     </div>
   )
 }
@@ -250,11 +253,11 @@ function Optimizer({ rewards, error, power, current, names, onApply }: {
           <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> keep current votes (place only the unused power)
         </label>
         <span className="spacer" />
+        {!rewards && !error && <span className="muted small">loading brokerage of the top SRs…</span>}
         <button disabled={!rewards || power < 1} onClick={run} title={power < 1 ? 'no tron power: stake first' : undefined}>
           suggest
         </button>
       </div>
-      {!rewards && !error && <div className="muted small">loading brokerage of the top SRs…</div>}
       {error && <div className="error small">{error}</div>}
       {res && rewards && (
         <>

@@ -11,7 +11,7 @@ import type {
   NetworkId,
   PublicKey
 } from '../../../shared/types'
-import { TxContext, fmt, short } from '../ui'
+import { Status, TxContext, fmt, short } from '../ui'
 import { Bars, LineChart } from './history/charts'
 import { FEE_PARTS, typeLabel, typeOrder, type FeeSplit } from '../../../shared/txtypes'
 import {
@@ -481,7 +481,7 @@ export function History({ from, keys, network, balances }: {
       </div>
 
       {/* table */}
-      {res && !h.syncing && total === 0 && <div className="muted">No transactions match.</div>}
+      {res && !h.syncing && total === 0 && <Status kind="empty">no transactions match.</Status>}
       {res && res.rows.length > 0 && (
         <div className="table-scroll">
           <table className="nodes hist">

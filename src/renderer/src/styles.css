@@ -6,7 +6,7 @@
   --field: #ffffff;
   --ink: #171717;
   --ink-2: #44433f;
-  --muted: #8a8880;
+  --muted: #6b6962;
   --line: #d8d6cd;
   --line-soft: #e7e5dd;
   --hover: #ecebe4;
@@ -30,7 +30,7 @@
   --field: #1e1e1c;
   --ink: #e8e6de;
   --ink-2: #b6b4ab;
-  --muted: #7d7b73;
+  --muted: #94928a;
   --line: #34332f;
   --line-soft: #262624;
   --hover: #242422;
@@ -506,3 +506,19 @@ main { min-width: 0; overflow-x: hidden; }
 .progress { width: 320px; max-width: 100%; height: 6px; border: 1px solid var(--line); }
 .progress > div { height: 100%; background: var(--ok); }
 .cold-build { margin: 6px 0; }
+
+/* ---------- W14: ux pass 2 ---------- */
+.groups { display: flex; gap: 0; border-bottom: 1px solid var(--line); }
+.groups button { border: none; border-right: 1px solid var(--line-soft); background: none; padding: 5px 16px; color: var(--ink-2); white-space: nowrap; }
+.groups button:first-child { border-left: 1px solid var(--line-soft); }
+.groups button:hover:not(.on) { background: var(--hover); }
+.groups button.on { background: var(--ink); color: var(--bg); font-weight: 500; }
+.groups button.on .muted { color: var(--sel-muted); }
+.groups button:focus-visible { outline-offset: -2px; }
+.groups + .tabs { margin-top: 0; padding-top: 4px; }
+.tabs { gap: 20px; }
+/* reserved heights: estimate boxes and async panels do not move what is below them */
+.estimate.reserve { min-height: 64px; box-sizing: border-box; }
+.status { min-height: 24px; padding: 3px 0; color: var(--muted); }
+.status.error { color: var(--err); }
+.estimate-slot { min-height: 64px; }

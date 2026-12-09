@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { Balances, Delegation, DelegationInfo, NetworkId, PublicKey, Resource } from '../../../shared/types'
 import type { RunTx } from '../App'
-import { AddressInput, Field, TxOptionsInput, EMPTY_TX_OPTS, fmt, short, toOpts } from '../ui'
+import { Status, AddressInput, Field, TxOptionsInput, EMPTY_TX_OPTS, fmt, short, toOpts } from '../ui'
 import { useRecipientGuard } from './RecipientGuard'
 import { FeeEstimate } from './FeeEstimate'
 import type { TxReview } from './Review'
@@ -75,7 +75,7 @@ export function Delegate({ from, keys, balances, network, runTx, busy }: Props) 
         </div>
       </dl>
       {info && info.maxDelegatable.energy === 0 && info.maxDelegatable.bandwidth === 0 && (
-        <div className="muted">Nothing to delegate. Stake TRX first (stake tab).</div>
+        <Status kind="empty">nothing to delegate. stake trx first (stake tab).</Status>
       )}
 
       <Field label="receiver">
@@ -150,7 +150,7 @@ export function Delegate({ from, keys, balances, network, runTx, busy }: Props) 
 
       <DelegationTable
         title="delegated out"
-        empty="Nothing delegated to other addresses."
+        empty="nothing delegated to other addresses."
         rows={info?.out}
         keys={keys}
         onReclaim={(d, amt) =>
@@ -165,7 +165,7 @@ export function Delegate({ from, keys, balances, network, runTx, busy }: Props) 
         }
         busy={busy}
       />
-      <DelegationTable title="received" empty="No resources delegated to this address." rows={info?.in} keys={keys} />
+      <DelegationTable title="received" empty="no resources delegated to this address." rows={info?.in} keys={keys} />
     </div>
   )
 }
@@ -188,9 +188,9 @@ function DelegationTable({ title, empty, rows, keys, onReclaim, busy }: {
     <div className="deleg-table">
       <div className="field-label">{title}</div>
       {!rows ? (
-        <div className="muted">loading…</div>
+        <Status kind="loading">loading…</Status>
       ) : rows.length === 0 ? (
-        <div className="muted">{empty}</div>
+        <Status kind="empty">{empty}</Status>
       ) : (
         <table className="nodes">
           <thead>

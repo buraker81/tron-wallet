@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { MnemonicInfo, PublicKey, VaultStatus } from '../../../shared/types'
-import { Field, short } from '../ui'
+import { Status, Field, short } from '../ui'
 import { formatRanges, hdGaps, parseHdIndex } from '../../../shared/hd'
 
 // ---------- small building blocks ----------
@@ -290,7 +290,7 @@ function HdSection({ onCreated, showSecret }: {
         (TronLink, Ledger), so the same seed gives the same addresses in other wallets.
       </p>
 
-      {seeds.length === 0 && mode === 'none' && <div className="muted">No seeds yet.</div>}
+      {seeds.length === 0 && mode === 'none' && <Status kind="empty">no seeds yet.</Status>}
       {seeds.length > 0 && (
         <table className="nodes">
           <thead>

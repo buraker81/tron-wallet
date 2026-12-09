@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { AccountPermissions, NetworkId, Permission, PublicKey } from '../../../shared/types'
 import type { RunTx } from '../App'
-import { AddressInput, Field, TxOptionsInput, EMPTY_TX_OPTS, toOpts } from '../ui'
+import { Status, AddressInput, Field, TxOptionsInput, EMPTY_TX_OPTS, toOpts } from '../ui'
 import { DEFAULT_OPS } from '../../../shared/operations'
 import { OperationsEditor } from './OperationsEditor'
 import { FeeEstimate } from './FeeEstimate'
@@ -106,9 +106,9 @@ export function Permissions({ from, keys, network, runTx, busy }: Props) {
         threshold), the account is locked forever. Updating permissions costs 100 TRX.
       </div>
       {error && <div className="error">{error}</div>}
-      {!current && !error && <div className="muted small">Loading permissions…</div>}
+      {!current && !error && <Status kind="loading">loading permissions…</Status>}
       {current && !current.owner && (
-        <div className="muted small">No permissions set on-chain for this account (defaults apply). Showing a default template.</div>
+        <Status kind="empty">no permissions set on-chain for this account (defaults apply). showing a default template.</Status>
       )}
       <PermissionHealth address={from.address} perms={current} keys={keys} />
       <div className="row">

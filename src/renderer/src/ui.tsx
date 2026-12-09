@@ -222,3 +222,12 @@ export function TxOptionsInput({ value, onChange }: { value: TxOptsState; onChan
     </div>
   )
 }
+
+/** One loading / empty / error line for async panels (lowercase wording, fixed min-height: no layout jump). */
+export function Status({ kind, children }: { kind: 'loading' | 'empty' | 'error'; children: ReactNode }) {
+  return (
+    <div className={`status ${kind}`} role={kind === 'error' ? 'alert' : 'status'}>
+      {children}
+    </div>
+  )
+}

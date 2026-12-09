@@ -3,7 +3,7 @@ import type { Balances, PublicKey, TokenConfig } from '../../../shared/types'
 import { validAmount } from '../../../shared/units'
 import type { RunTx } from '../App'
 import type { TxReview } from './Review'
-import { AddressInput, Field, TxOptionsInput, EMPTY_TX_OPTS, fmt, short, toOpts } from '../ui'
+import { Status, AddressInput, Field, TxOptionsInput, EMPTY_TX_OPTS, fmt, short, toOpts } from '../ui'
 import { FeeEstimate } from './FeeEstimate'
 import { useRecipientGuard } from './RecipientGuard'
 
@@ -81,7 +81,7 @@ export function SendToken({
   if (!token) {
     return (
       <div className="form">
-        <div className="muted">No tokens listed for this network.</div>
+        <Status kind="empty">no tokens listed for this network.</Status>
         <button onClick={onManage}>manage tokens</button>
       </div>
     )

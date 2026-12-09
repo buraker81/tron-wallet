@@ -140,7 +140,7 @@ export function Approvals({ from, network, runTx, busy, tokens }: Props) {
       {!data && !error && <div className="muted">Reading allowances…</div>}
       {data && !data.historyKnown && (
         <div className="muted small">
-          No cached history for this account yet: open the history tab and sync, or add a token and spender below.
+          no cached history for this account yet: open the history tab and sync, or add a token and spender below.
         </div>
       )}
       {data && data.skipped > 0 && (
@@ -148,7 +148,7 @@ export function Approvals({ from, network, runTx, busy, tokens }: Props) {
       )}
       {data && rows.length === 0 && data.historyKnown && (
         <div className="muted">
-          No open approvals found in the history{open.length === 0 && data.rows.length > 0 ? ' (all revoked)' : ''}.
+          no open approvals found in the history{open.length === 0 && data.rows.length > 0 ? ' (all revoked)' : ''}.
         </div>
       )}
 

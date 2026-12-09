@@ -76,7 +76,7 @@ function Audit({ keys }: { keys: PublicKey[] }) {
         never-used address only exposes a hash. Reads history + balances from the active network.
       </p>
       <button className="primary" disabled={loading} onClick={run}>
-        {loading ? 'Auditing…' : rows ? 'Run again' : 'Run audit'}
+        {loading ? 'auditing…' : rows ? 'run again' : 'run audit'}
       </button>
       {err && <div className="warn">! {err}</div>}
       {sum && (

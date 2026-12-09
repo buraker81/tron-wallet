@@ -28,8 +28,17 @@ import { REVIEW_KEY, ReviewModal, reviewSetting, type TxReview } from './compone
 import { Batch } from './components/Batch'
 import { Approvals } from './components/Approvals'
 
-const TABS = ['send-trx', 'send-token', 'stake', 'delegate', 'vote', 'permissions', 'contract', 'sign-tx', 'history', 'insights', 'migrate', 'quantum', 'batch', 'approvals'] as const
-type Tab = (typeof TABS)[number]
+// tab groups (ADR 0014): the single source of truth for the tab bar, Cmd/Ctrl+1..9 and the palette
+const GROUPS = [
+  { id: 'send', tabs: ['send-trx', 'send-token', 'batch'] },
+  { id: 'stake', tabs: ['stake', 'delegate', 'vote'] },
+  { id: 'tools', tabs: ['contract', 'approvals', 'sign-tx'] },
+  { id: 'records', tabs: ['history', 'insights'] },
+  { id: 'security', tabs: ['permissions', 'migrate', 'quantum'] }
+] as const
+type Tab = (typeof GROUPS)[number]['tabs'][number]
+const TABS: Tab[] = GROUPS.flatMap((g) => [...g.tabs])
+const groupOf = (t: Tab): number => GROUPS.findIndex((g) => (g.tabs as readonly string[]).includes(t))
 
 interface LogEntry {
   time: string
@@ -65,6 +74,10 @@ export default function App() {
   const [balances, setBalances] = useState<Record<string, Balances>>({})
   const [loading, setLoading] = useState(false)
   const [tab, setTab] = useState<Tab>('send-trx')
+  // last tab opened per group, so Cmd/Ctrl+N returns to where you were
+  const lastInGroup = useRef<Record<number, Tab>>({})
+  useEffect(() => { lastInGroup.current[groupOf(tab)] = tab }, [tab])
+  const goGroup = (i: number) => setTab(lastInGroup.current[i] ?? GROUPS[i].tabs[0])
   /** W11 offline mode: undefined until main answered. While on, main refuses every network request (ADR 0011). */
   const [offline, setOfflineState] = useState<boolean>()
   const offlineRef = useRef<boolean>(true) // closed until known, so nothing is requested before the answer
@@ -345,6 +358,15 @@ export default function App() {
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         setShowPalette((v) => !v)
+        return
+      }
+      // Cmd/Ctrl+1..9: tab group N (not while a modal is open: it would change the page behind it)
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && /^[1-9]$/.test(e.key)) {
+        const i = Number(e.key) - 1
+        if (i < GROUPS.length && !document.querySelector('.modal-backdrop')) {
+          e.preventDefault()
+          goGroup(i)
+        }
       }
     }
     window.addEventListener('keydown', onKey)
@@ -645,9 +667,22 @@ export default function App() {
                 runTx={runTx}
                 busy={busy}
               />
-              <nav className="tabs" onWheel={(e) => { if (!e.deltaX && e.currentTarget.scrollWidth > e.currentTarget.clientWidth) e.currentTarget.scrollLeft += e.deltaY }}>
-                {TABS.map((t) => (
-                  <button key={t} className={t === tab ? 'on' : ''} onClick={() => setTab(t)}>
+              <nav className="groups" aria-label="tab groups">
+                {GROUPS.map((g, i) => (
+                  <button
+                    key={g.id}
+                    className={i === groupOf(tab) ? 'on' : ''}
+                    aria-current={i === groupOf(tab) ? 'true' : undefined}
+                    title={`${g.id} (Cmd/Ctrl+${i + 1})`}
+                    onClick={() => goGroup(i)}
+                  >
+                    <span className="muted">{i + 1}</span> {g.id}
+                  </button>
+                ))}
+              </nav>
+              <nav className="tabs" aria-label="tabs" onWheel={(e) => { if (!e.deltaX && e.currentTarget.scrollWidth > e.currentTarget.clientWidth) e.currentTarget.scrollLeft += e.deltaY }}>
+                {GROUPS[groupOf(tab)].tabs.map((t) => (
+                  <button key={t} className={t === tab ? 'on' : ''} aria-current={t === tab ? 'page' : undefined} onClick={() => setTab(t)}>
                     {t}
                   </button>
                 ))}

@@ -237,11 +237,11 @@ export function Contract({ from, keys, runTx, busy, tokens }: Props) {
       {sendMode && contractGuard.node}
       <div className="row">
         <button disabled={!contractOk || abiLoading} onClick={() => loadAbi(contract)}>
-          {abiLoading ? 'Loading abi…' : 'Load abi'}
+          {abiLoading ? 'loading abi…' : 'load abi'}
         </button>
         {abi && abi.source !== 'pasted' && (
           <button disabled={abiLoading} onClick={() => loadAbi(contract, true)}>
-            Reload
+            reload
           </button>
         )}
         <button onClick={() => setPasteOpen((o) => !o)}>{pasteOpen ? 'Hide paste' : 'Paste abi json'}</button>

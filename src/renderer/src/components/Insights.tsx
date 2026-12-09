@@ -11,7 +11,7 @@ import {
 } from '../../../shared/anomaly'
 import { RANGES, type RangeId } from '../../../shared/historyData'
 import { loadAnomalyParams, saveAnomalyParams } from '../anomalyParams'
-import { fmt, short } from '../ui'
+import { Status, fmt, short } from '../ui'
 
 const PARAM_INFO: { key: keyof AnomalyParams; label: string }[] = [
   { key: 'poisonPrefix', label: 'lookalike: leading chars' },
@@ -138,8 +138,8 @@ export function Insights({
           <span className="muted small">last {advice?.windowDays ?? 30} days</span>
         </div>
         {adviceError && <div className="error">{adviceError}</div>}
-        {!advice && !adviceError && <div className="muted">Loading…</div>}
-        {advice && advice.suggestions.length === 0 && <div className="muted">Nothing to optimize right now.</div>}
+        {!advice && !adviceError && <Status kind="loading">loading…</Status>}
+        {advice && advice.suggestions.length === 0 && <Status kind="empty">nothing to optimize right now.</Status>}
         {advice?.suggestions.map((s) => (
           <div key={s.id} className={`suggestion ${s.kind}`}>
             <span className={`tag ${s.kind}`}>{KIND_LABEL[s.kind]}</span>
@@ -231,8 +231,8 @@ export function Insights({
           </nav>
         </div>
         {error && <div className="error">{error}</div>}
-        {!anoms && !error && <div className="muted">Loading…</div>}
-        {anoms && shown.length === 0 && <div className="muted">No anomalies in this range.</div>}
+        {!anoms && !error && <Status kind="loading">loading…</Status>}
+        {anoms && shown.length === 0 && <Status kind="empty">no anomalies in this range.</Status>}
         {shown.length > 0 && (
           <div className="table-scroll">
             <table className="nodes hist">
