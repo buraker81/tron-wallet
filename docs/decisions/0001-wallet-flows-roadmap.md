@@ -90,3 +90,34 @@ incoming txs, key migration, post-quantum (PQC) readiness, UI/UX polish. Fast an
 - **Portfolio**: mainnet only, USD values of TRX + listed tokens from a public price source (Tronscan token price
   API, no key), cached 5 min, shown in the balances panel and as a total per address and for the whole wallet;
   testnets show "no market value". No price → no value (never guessed).
+
+## Phase 3 (decided 2026-12-09, after W3 / W5 / W6 merged)
+
+| # | Workstream | Owner | Branch |
+|---|---|---|---|
+| W7 | Review modal on every form + UX consistency pass | agent (sonnet) | `w7-review-ux` |
+| W8 | Token approvals center (list allowances, revoke) | agent (sonnet) | `w8-approvals` |
+| W9 | Permission wizard (multisig templates) + permission health check | agent (sonnet) | `w9-permissions` |
+
+### W7 decisions
+- Pass a `review` to `runTx` from stake, unstake, withdraw, cancel, delegate, undelegate, vote, claim, contract call,
+  permissions, sign-tx broadcast. Multi-step flows (migrate, batch) keep one review for the whole run.
+- UX pass over every tab in the browser mock (light + dark, 1280 and 1024 widths): consistent empty / loading /
+  error states, lowercase chrome, aligned forms, no layout jumps, keyboard focus visible, long addresses never
+  overflow. Fix what is found; list the rest in the ADR. No redesign: same design rules (CLAUDE.md).
+
+### W8 decisions
+- Allowances come from history: every `approve` (W1 `approval` field) and TRC20 `Approval` events per token/spender
+  pair; the current value is read on chain with `allowance(owner, spender)` (constant call, no fee).
+- Table: token, spender (contact / known label, contract or not), current allowance (unlimited flag), last approve
+  time. Revoke = `approve(spender, 0)` via the existing `contractCall` builder + review + runTx. Bulk revoke runs
+  sequentially. Insights anomaly "approve" links here.
+
+### W9 decisions
+- Templates for `updatePermissions`: 2-of-3 own keys, hot/cold (owner = cold multisig, active = hot single key with
+  limited operations), team treasury (N-of-M active, owner with higher threshold), plus custom. Preview diff vs the
+  current on-chain permissions, fee (100 TRX), and lock-out checks (threshold reachable with keys in this wallet,
+  owner never handed to an address outside the wallet without an explicit confirm).
+- Health check (pure, tested): unreachable thresholds, single key holding owner + active with all operations,
+  keys not in the wallet, duplicate weights that make threshold meaningless, active with permission-update op,
+  witness permission oddities. Shown in the permissions tab and as advisor suggestions.
