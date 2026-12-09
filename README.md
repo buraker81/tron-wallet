@@ -324,6 +324,13 @@ your tron power (max SRs, max share per SR, keep current votes) and compares TRX
    existing signers) → sign with chosen keys → export the signed tx the same ways.
 3. Online: import the signed tx → the usual sign-tx inspect / broadcast (signer weight checked there).
 
+## Recipient intelligence
+
+Token sends check the recipient against the token's on-chain blacklist (`isBlackListed`, e.g. mainnet USDT); a
+blacklisted recipient needs a confirm tick. Optional (off by default, mainnet only, sends the address to Tronscan):
+public labels and scam tags from Tronscan next to the recipient (red / scam tags = high risk), and verified name
+of contract recipients.
+
 ## Multisig inbox
 
 Partially signed txs (a send below the threshold, an imported tx saved with *save to inbox*) are kept in the

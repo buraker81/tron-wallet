@@ -32,12 +32,13 @@ merge. Agents working in parallel do **not** edit this file (they report back; t
 | W14 UX pass 2 (tab groups, shortcuts, Status component, reserved heights, contrast) | a513895 |
 | W17 payment requests (`tron:` URI + QR, paste / scan to fill) | a6ad954 |
 | W16 multisig inbox (pending txs in sqlite, progress, export, badge) | a5df68a |
+| W15 recipient intelligence (USDT blacklist, optional Tronscan tags / contract facts) | merged |
 | W7 review modal on every form + UX pass (tab bar, header, focus) | 9ee0b6f |
 | G6 contract tab: read (decoded) / send via `contractCall` builder, estimate with revert reason | cfb1bf7 |
 
 ## In progress
 
-W15 recipient intelligence (`w15-recipient-intel`).
+Nothing (phase 5 merged).
 
 ## Open (not started)
 
