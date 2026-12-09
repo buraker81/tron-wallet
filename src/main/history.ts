@@ -55,27 +55,67 @@ interface FeeParams {
 
 const paramCache = new Map<string, { at: number; p: FeeParams }>()
 
-/** Current fee parameters of the network (cached 10 min). Used to explain what each burned TRX was for. */
-async function feeParams(): Promise<FeeParams> {
-  const net = getNetwork()
-  const hit = paramCache.get(net)
-  if (hit && Date.now() - hit.at < 600_000) return hit.p
-  // offline / rate limited: use the long-standing defaults so cached history still renders
+/** Where the last live fee parameters survive a restart (set by historyCache, which owns the database). */
+export interface FeeStore {
+  load(network: string): FeeParams | undefined
+  save(network: string, p: FeeParams): void
+}
+let feeStore: FeeStore | undefined
+export const setFeeStore = (s: FeeStore): void => {
+  feeStore = s
+}
+
+async function fetchFeeParams(): Promise<FeeParams | undefined> {
   const list: any[] = await tw()
     .trx.getChainParameters()
     .catch(() => [])
+  if (!list.length) return undefined
   const v = (k: string, d: number) => sun(list.find((x) => x.key === k)?.value ?? d)
-  const p: FeeParams = {
+  return {
     createAccount: v('getCreateAccountFee', 100_000),
     createNewAccount: v('getCreateNewAccountFeeInSystemContract', 1_000_000),
     memo: v('getMemoFee', 1_000_000),
     multisig: v('getMultiSignFee', 1_000_000),
     permission: v('getUpdateAccountPermissionFee', 100_000_000)
   }
-  if (list.length) paramCache.set(net, { at: Date.now(), p })
-  // fetch failed: keep using the last live values (stale) rather than the defaults
-  else if (hit) return hit.p
-  return p
+}
+
+const refreshing = new Set<string>()
+
+/**
+ * Current fee parameters of the network. Used to explain what each burned TRX was for. Stale-while-revalidate: a
+ * cached (memory, or saved by an earlier run) value is returned at once and refreshed in the background when older
+ * than 10 min, so a cold load never waits for the node. Only the very first call ever waits; with no node and
+ * nothing cached the long-standing defaults are used (and `processContext` reports the context as unknown).
+ */
+async function feeParams(): Promise<FeeParams> {
+  const net = getNetwork()
+  let hit = paramCache.get(net)
+  if (!hit) {
+    const saved = feeStore?.load(net)
+    if (saved) paramCache.set(net, (hit = { at: 0, p: saved }))
+  }
+  if (hit) {
+    if (Date.now() - hit.at >= 600_000 && !refreshing.has(net)) {
+      refreshing.add(net)
+      void fetchFeeParams()
+        .then((p) => {
+          if (!p || getNetwork() !== net) return
+          paramCache.set(net, { at: Date.now(), p })
+          feeStore?.save(net, p)
+        })
+        .catch(() => undefined)
+        .finally(() => refreshing.delete(net))
+    }
+    return hit.p
+  }
+  const p = await fetchFeeParams()
+  if (p) {
+    paramCache.set(net, { at: Date.now(), p })
+    feeStore?.save(net, p)
+    return p
+  }
+  return { createAccount: 0.1, createNewAccount: 1, memo: 1, multisig: 1, permission: 100 }
 }
 
 /**

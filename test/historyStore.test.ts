@@ -173,6 +173,24 @@ describe('stored items', () => {
   })
 })
 
+describe('fee parameters', () => {
+  it('a saved value is used at once and refreshed in the background', async () => {
+    vi.resetModules()
+    const h = await import('../src/main/history')
+    const c = await import('../src/main/client')
+    c.setNetwork(NET)
+    const saved = { createAccount: 0.1, createNewAccount: 1, memo: 9, multisig: 1, permission: 100 }
+    const writes: any[] = []
+    h.setFeeStore({ load: () => saved, save: (_n, p) => void writes.push(p) })
+    const ctx = await h.processContext('all')
+    expect(ctx).toBeTruthy()
+    expect(writes).toHaveLength(0) // nothing waited for the node
+    await new Promise((r) => setTimeout(r, 20))
+    expect(writes).toHaveLength(1) // refreshed with the node's value (memo 1 TRX in the stub)
+    expect(writes[0].memo).toBe(1)
+  })
+})
+
 describe('capAnomalies', () => {
   const an = (i: number, severity: Anomaly['severity']): Anomaly => ({ txid: `x${i}`, time: i, rule: 'large-out', severity, message: '' }) as Anomaly
   it('keeps the newest per severity, counts everything', () => {

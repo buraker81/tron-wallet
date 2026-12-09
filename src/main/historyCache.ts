@@ -15,7 +15,7 @@ import { BrowserWindow } from 'electron'
 import { dirname, join } from 'node:path'
 import { keysPath } from './key'
 import { getNetwork, tw } from './client'
-import { balanceHistory as fetchBalanceHistory, fetchRaw, processContext, processRows, rowTime, rowUid, type Feed } from './history'
+import { balanceHistory as fetchBalanceHistory, fetchRaw, processContext, processRows, rowTime, rowUid, setFeeStore, type Feed } from './history'
 import { clearItems, createItemTables, loadFeedItems, storeItems } from './historyStore'
 import { listKeys, signableKeys } from './key'
 import { NETWORKS } from './networks'
@@ -62,6 +62,7 @@ function open(): DatabaseSync {
   db = new DatabaseSync(cachePath())
   db.exec(`
     PRAGMA journal_mode = WAL;
+    PRAGMA synchronous = NORMAL;
     CREATE TABLE IF NOT EXISTS rows (
       network TEXT NOT NULL, address TEXT NOT NULL, feed TEXT NOT NULL, uid TEXT NOT NULL,
       time INTEGER NOT NULL, raw TEXT NOT NULL,
@@ -88,6 +89,25 @@ function open(): DatabaseSync {
     );
   `)
   createItemTables(db)
+  db.exec('CREATE TABLE IF NOT EXISTS fee_params (network TEXT PRIMARY KEY, json TEXT NOT NULL)')
+  const d = db
+  setFeeStore({
+    load: (network) => {
+      try {
+        const r: any = d.prepare('SELECT json FROM fee_params WHERE network=?').get(network)
+        return r ? JSON.parse(r.json) : undefined
+      } catch {
+        return undefined
+      }
+    },
+    save: (network, p) => {
+      try {
+        d.prepare('INSERT OR REPLACE INTO fee_params (network, json) VALUES (?, ?)').run(network, JSON.stringify(p))
+      } catch {
+        // cache only
+      }
+    }
+  })
   return db
 }
 

@@ -12,7 +12,7 @@ import type { HistoryItem } from '../shared/types'
 /** bump when `HistoryItem` or the processing rules (fromTx / fromTrc20 / fee split) change */
 export const ITEMS_SCHEMA = 1
 /** stored items read per step of a cold load */
-const READ_BATCH = 1000
+const READ_BATCH = 400
 /** raw rows processed (and written back) per step */
 const PROCESS_BATCH = 250
 
