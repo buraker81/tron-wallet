@@ -31,8 +31,7 @@ Electron dev start clean.
 ## Open (not started)
 
 - Review modal for the other forms (stake, delegate, vote, contract, permissions); today send-trx / send-token / batch.
-- PQ audit: also co-signer exposure (keys that only signed for other accounts) and permission keys.
-- Live alerts: fake-token rule live (needs metadata for unlisted contracts); `external-out` memory survives restarts.
+- Live alerts: fake-token rule live (needs metadata for unlisted contracts).
 - Portfolio: optionally count staked / unstaking TRX.
 
 - Contract tab extras: tuples / nested arrays, ABI fetch from chain, raw tx JSON builder.
