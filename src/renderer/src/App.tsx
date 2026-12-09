@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AccountPermissions, Balances, ContactState, LiveActivity, LiveStatus, NetworkCheck, NetworkId, NodeConfig, NodeState, PublicKey, TokenState, TxReceipt, TxResult, VaultStatus } from '../../shared/types'
+import type { PriceResult } from '../../shared/types'
+import { DEFAULT_ALERT_SETTINGS, type LiveAlert, type LiveAlertSettings } from '../../shared/liveAlerts'
+import { fmtUsd, sumValues, valueBalances } from '../../shared/portfolio'
+import { AlertsModal } from './components/AlertsModal'
 import { TxContext, fmt, short } from './ui'
 import { SendToken, SendTrx } from './components/Send'
 import { TokensModal } from './components/TokensModal'
@@ -37,6 +41,8 @@ interface LogEntry {
   receipt?: TxReceipt
   /** seen in a new block by live mode */
   live?: LiveActivity
+  /** a live alert (W6) */
+  alert?: LiveAlert
 }
 
 /** Runs a tx action with mainnet confirmation and logging. Resolves to the result, or undefined if cancelled/failed. */
@@ -80,6 +86,16 @@ export default function App() {
   /** contacts modal: closed (undefined) or open with an optional address to start a new contact with */
   const [contactsModal, setContactsModal] = useState<{ prefill?: string }>()
   const [showReceive, setShowReceive] = useState(false)
+  // ---- W6: live alert settings (localStorage, mirrored to main) and portfolio prices ----
+  const [alertSettings, setAlertSettings] = useState<LiveAlertSettings>(() => {
+    try {
+      return { ...DEFAULT_ALERT_SETTINGS, ...JSON.parse(localStorage.getItem('alerts') ?? '{}') }
+    } catch {
+      return DEFAULT_ALERT_SETTINGS
+    }
+  })
+  const [showAlerts, setShowAlerts] = useState(false)
+  const [priceResult, setPriceResult] = useState<PriceResult>()
   const [showPalette, setShowPalette] = useState(false)
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     const saved = localStorage.getItem('theme')
@@ -157,6 +173,50 @@ export default function App() {
       .then((b) => setBalances((cur) => ({ ...cur, [address]: b })))
       .catch(() => {})
   }, [])
+
+  useEffect(() => {
+    localStorage.setItem('alerts', JSON.stringify(alertSettings))
+    window.api.alertsConfigure(alertSettings).catch(() => {})
+  }, [alertSettings])
+
+  useEffect(() => {
+    const offAlert = window.api.onLiveAlert((alerts) => {
+      const time = new Date().toLocaleTimeString('en-GB')
+      const entries = alerts.filter((a) => a.network === networkRef.current).map((a) => ({ time, network: a.network, label: '', alert: a }))
+      setLog((l) => [...entries, ...l].slice(0, 300))
+    })
+    const offOpen = window.api.onLiveAlertOpen(({ address }) => {
+      const k = keysRef.current.find((x) => x.address === address)
+      if (k) setSelectedId(k.id)
+      setTab('history')
+    })
+    return () => {
+      offAlert()
+      offOpen()
+    }
+  }, [])
+
+  // prices: mainnet only (testnets have no market value); main caches 5 min, so polling is cheap
+  useEffect(() => {
+    let alive = true
+    const load = () =>
+      window.api
+        .prices()
+        .then((r) => alive && setPriceResult(r))
+        .catch((e) => alive && setPriceResult({ network, prices: {}, error: e.message }))
+    setPriceResult(undefined)
+    load()
+    const t = setInterval(load, 300_000)
+    return () => {
+      alive = false
+      clearInterval(t)
+    }
+  }, [network])
+  const prices = priceResult && priceResult.network === network ? priceResult : undefined
+  const wallet =
+    prices && !prices.unsupported
+      ? sumValues(keys.flatMap((k) => (balances[k.address] ? [valueBalances(balances[k.address], prices.prices)] : [])))
+      : undefined
 
   const addressKey = keys.map((k) => k.address).join(',')
   useEffect(() => {
@@ -430,6 +490,13 @@ export default function App() {
         <button className="ghost" onClick={() => setContactsModal({})} disabled={!contactState}>
           contacts
         </button>
+        <button
+          className="ghost"
+          title={`Live alerts: ${alertSettings.quiet ? 'quiet (log only)' : 'desktop notifications on'}. Rules and quiet mode.`}
+          onClick={() => setShowAlerts(true)}
+        >
+          alerts{alertSettings.quiet ? ' (quiet)' : ''}
+        </button>
         <button className="ghost" title="Command palette (Cmd/Ctrl+K)" onClick={() => setShowPalette(true)}>
           ⌘k
         </button>
@@ -453,6 +520,15 @@ export default function App() {
           <VaultBar status={vault} onOpen={setVaultModal} />
           <div className="section-title">
             addresses <span className="muted">{keys.length}</span>
+            {wallet && keys.length > 0 && Object.keys(prices?.prices ?? {}).length > 0 && (
+              <span
+                className="wallet-total"
+                title={`Liquid TRX + listed tokens at market price (${prices?.stale ? 'stale: ' + prices.error : 'Tronscan'}). Staked TRX is not counted.${wallet.unpriced ? ` ${wallet.unpriced} asset(s) without a price are left out.` : ''}`}
+              >
+                {fmtUsd(wallet.total)}
+                {wallet.unpriced > 0 && ' +'}
+              </span>
+            )}
           </div>
           {keysError && <div className="error pad">{keysError}</div>}
           <ul className="addr-list">
@@ -509,6 +585,7 @@ export default function App() {
                 address={selected.address}
                 id={selected.id}
                 balances={bal}
+                prices={prices}
                 error={bal ? undefined : balanceErrors[selected.address]}
                 onRetry={() => refresh(keys)}
                 onReceive={() => setShowReceive(true)}
@@ -594,7 +671,8 @@ export default function App() {
               <span className="muted">{e.time}</span>
               <span className={`net ${e.network}`}>{e.network}</span>
               {e.live && <LiveLine h={e.live} url={e.url} keys={keys} />}
-              {!e.live && <span className="log-label">{e.label}</span>}
+              {e.alert && <AlertLine a={e.alert} keys={keys} />}
+              {!e.live && !e.alert && <span className="log-label">{e.label}</span>}
               {e.error && <span className="error">err {e.error}</span>}
               {e.result?.pending && (
                 <>
@@ -672,6 +750,9 @@ export default function App() {
           onState={setContactState}
           onClose={() => setContactsModal(undefined)}
         />
+      )}
+      {showAlerts && (
+        <AlertsModal settings={alertSettings} liveOn={liveOn} onChange={setAlertSettings} onClose={() => setShowAlerts(false)} />
       )}
       {showReceive && selected && (
         <ReceiveModal
@@ -803,6 +884,20 @@ function LiveLine({ h, url, keys }: { h: LiveActivity; url?: string; keys: Publi
           {short(h.txid)}
         </a>
       )}
+    </>
+  )
+}
+
+/** One log line for a live alert (W6). */
+function AlertLine({ a, keys }: { a: LiveAlert; keys: PublicKey[] }) {
+  const k = keys.find((x) => x.address === a.address)
+  return (
+    <>
+      <span className={`alert-tag ${a.severity}`}>alert {a.severity}</span>
+      <span className="log-label">
+        {k ? `#${k.id}` : short(a.address)} {a.rule}: {a.message}
+      </span>
+      <span className="muted">{short(a.txid)}</span>
     </>
   )
 }

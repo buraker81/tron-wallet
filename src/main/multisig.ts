@@ -7,6 +7,7 @@
  * Partially signed transactions are plain TRON transaction JSON, so they can be passed around,
  * signed elsewhere (TronWeb, wallet-cli) and brought back.
  */
+import { markSent } from './sentTxs'
 import { TronWeb, utils } from 'tronweb'
 import { getAddress, getKey, listKeys } from './key'
 import { pickSigners } from '../shared/signers'
@@ -84,6 +85,7 @@ async function signWith(
 }
 
 async function broadcast(t: TronWeb, tx: any): Promise<TxResult> {
+  markSent(tx.txID) // live alerts: a tx this app sends is not "sent outside this app"
   const res: any = await t.trx.sendRawTransaction(tx)
   const txid = res?.txid ?? res?.transaction?.txID ?? tx.txID
   return res?.result ? { txid, ok: true } : { txid, ok: false, message: nodeMessage(res, 'Broadcast failed') }

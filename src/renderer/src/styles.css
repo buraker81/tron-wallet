@@ -461,3 +461,14 @@ textarea.batch-text { width: 100%; font: inherit; background: var(--panel); colo
 table.batch-table td { vertical-align: top; }
 table.batch-table .guard-item { margin: 2px 0; }
 table.batch-table td.note { max-width: 160px; }
+
+/* ---------- W6: alerts + portfolio ---------- */
+.alert-rules { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.alert-rule { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.alert-rule input { margin-top: 3px; }
+.alert-rule .block { display: block; }
+.usd { color: var(--muted); font-weight: 400; margin-left: 6px; }
+.wallet-total { margin-left: auto; color: var(--ink-2); font-variant-numeric: tabular-nums; text-transform: none; }
+.alert-tag { font-size: 10px; padding: 0 5px; border: 1px solid var(--warn); color: var(--warn); }
+.alert-tag.high { border-color: var(--err); color: var(--err); }
+.alert-tag.low { border-color: var(--muted); color: var(--muted); }

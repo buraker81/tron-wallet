@@ -11,6 +11,8 @@ import * as hist from './history'
 import * as historyCache from './historyCache'
 import * as insights from './insights'
 import * as live from './live'
+import * as alerts from './alerts'
+import * as prices from './prices'
 import * as tokens from './tokens'
 import { contractRead } from './contract'
 import * as contacts from './contacts'
@@ -135,6 +137,8 @@ app.whenReady().then(() => {
   handle('rewardInfo', tron.rewardInfo)
   handle('claimRewards', tron.claimRewards)
   handle('liveSet', live.setLive)
+  handle('alertsConfigure', alerts.configureAlerts)
+  handle('prices', () => prices.getPrices())
   handle('historyQuery', historyCache.historyQuery)
   handle('historyAnomalies', historyCache.historyAnomalies)
   handle('historyExport', historyCache.historyExport)
