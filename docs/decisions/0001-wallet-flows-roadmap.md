@@ -121,3 +121,31 @@ incoming txs, key migration, post-quantum (PQC) readiness, UI/UX polish. Fast an
 - Health check (pure, tested): unreachable thresholds, single key holding owner + active with all operations,
   keys not in the wallet, duplicate weights that make threshold meaningless, active with permission-update op,
   witness permission oddities. Shown in the permissions tab and as advisor suggestions.
+
+## Phase 4 (decided 2026-12-09; starts after W7 merges, since W7 touches every form)
+
+| # | Workstream | Owner | Branch |
+|---|---|---|---|
+| W10 | Contract tab extras: ABI from chain, method picker, tuples / nested arrays | agent (sonnet) | `w10-contract-abi` |
+| W11 | Cold signing: air-gapped flow (unsigned export → offline sign → signed import), QR transfer | agent (sonnet) | `w11-cold-signing` |
+| W12 | Vote optimizer: SR rewards / brokerage → estimated APR, suggested vote split | agent (sonnet) | `w12-vote-optimizer` |
+
+### W10 decisions
+- ABI via `getContract` (`abi.entrys`); proxy contracts: note when the ABI looks like a proxy and allow pasting an
+  implementation address / ABI JSON. Method picker groups read (view / pure) vs write; inputs typed per ABI.
+- Encoding of tuples and nested / fixed arrays through TronWeb's ABI coder; parsing of user input stays in
+  `src/shared/abi.ts` (pure, tested). Decoded outputs show named fields.
+
+### W11 decisions
+- "offline mode" toggle: no node calls at all (all reads disabled, clear banner). An online instance builds the
+  unsigned tx (with expiration extended to the max the user picks, ≤ 24 h) and exports it as JSON file or animated
+  QR (chunked, with index / count / checksum); the offline instance shows a decoded review and signs; the signed tx
+  goes back the same way and the online instance broadcasts via the existing sign-tx tab.
+- QR scanning uses the camera only when the user asks (renderer `getUserMedia`), decoded locally.
+
+### W12 decisions
+- Inputs: SR list with votes, brokerage (`getBrokerage`), block reward / vote reward chain params; estimated APR
+  per SR = (SR's share of vote rewards + block rewards when in the top 27) × (1 − brokerage) / total votes for it.
+  Show the model and its assumptions; never present it as a guarantee.
+- Optimizer suggests a split for the user's tron power (top-N by estimated APR, diversification option, keep
+  current votes option); "apply" fills the vote form (vote replaces all votes: shown clearly).
