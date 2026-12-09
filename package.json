@@ -10,6 +10,8 @@
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && tsc -p tsconfig.test.json",
     "test": "vitest run",
+    "test:shuffle": "vitest run --sequence.shuffle.files",
+    "check": "npm run build && npm test && npm run test:e2e",
     "rescue": "node scripts/rescue/rescue.mjs",
     "dist": "npm run build && electron-builder",
     "dist:mac": "npm run build && electron-builder --mac",
