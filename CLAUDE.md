@@ -32,6 +32,8 @@ plain CSS (`src/renderer/src/styles.css`, CSS variables, light/dark themes). No 
   - `estimate.ts` fee model (bandwidth staked/free/burn, energy via `estimateEnergy`, activation, memo, multisig,
     permission update fees from `getChainParameters`); the pure cost math lives in `feeModel.ts`
   - `history.ts`, `historyCache.ts` TronGrid v1 history, SQLite cache (`cache.sqlite`, `node:sqlite`), paged queries
+  - `historyColumns.ts` (shared) columnar history index per account: typed arrays + string tables, no `HistoryItem`
+    objects kept; items are rebuilt only for rows leaving main (page, export batches). ADR 0042
   - `historyStore.ts` processed history items persisted (`items` table, `ITEMS_SCHEMA` + context hash per feed:
     bump the schema when `processRows` output changes)
   - `live.ts` live mode: polls latest block, scans blocks for watched addresses
@@ -78,6 +80,7 @@ Local, git-ignored files next to `keys.json`: `nodes.json`, `tokens.json`, `cont
   Chrome). Run it after UI changes.
 - Main-process blocking: `npm run bench` (`bench/`, synthetic 100k-row account in git-ignored `bench/.data/`,
   longest event-loop block per IPC call; target < 100 ms). Long pure work runs sliced via `src/shared/chunked.ts`.
+  `npm run bench:app` walks history / insights in the real app on the bench account (main lag, heap).
   `npm run bench:startup` measures window / first paint / interactive of the built app (tabs and modals are
   `React.lazy`; non-critical startup calls go through `whenIdle` in `src/renderer/src/idle.ts`).
 - `npm run check` = build + unit + e2e. `npm run test:electron` drives the real Electron app (after a build) through
