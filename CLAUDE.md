@@ -78,6 +78,8 @@ Local, git-ignored files next to `keys.json`: `nodes.json`, `tokens.json`, `cont
   Chrome). Run it after UI changes.
 - Main-process blocking: `npm run bench` (`bench/`, synthetic 100k-row account in git-ignored `bench/.data/`,
   longest event-loop block per IPC call; target < 100 ms). Long pure work runs sliced via `src/shared/chunked.ts`.
+  `npm run bench:startup` measures window / first paint / interactive of the built app (tabs and modals are
+  `React.lazy`; non-critical startup calls go through `whenIdle` in `src/renderer/src/idle.ts`).
 - `npm run check` = build + unit + e2e. `npm run test:electron` drives the real Electron app (after a build) through
   every tab and fails on any IPC call rejected by `src/main/ipcSchema.ts`: run it after adding / changing an IPC
   channel (every channel needs a schema; dev startup throws without one).

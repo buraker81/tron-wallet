@@ -42,6 +42,7 @@ merge. Agents working in parallel do **not** edit this file (they report back; t
 | W22 message signing / verify, account name, explicit activation | 3bece03 |
 | W21 Ledger (vault key source, device signing, hash fallback) | merged |
 | W24 Ledger offline signing + message signing | e03455b |
+| W41 backup sections · W42 startup speed (minified renderer, lazy tabs, deferred startup calls; `npm run bench:startup`) | merged |
 | W39 invoices · W40 accounting export (historical USD, FIFO) | merged |
 | W37 energy rental (JustLend, mainnet) · W38 UX consistency pass 2 (spacing scale, Section / Actions / Addr / Loading, one formatter) | merged |
 | W35 IPC hardening (schemas for 121 channels, sender check, pinned webPreferences) · W36 test reliability (electron stub, `npm run check`) · real-Electron IPC smoke | merged |

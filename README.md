@@ -342,6 +342,14 @@ arrow keys move through tab groups and tabs, Up/Down through addresses, Escape c
 dialogs keep focus inside. Errors of a failed action show at the top of the tab, not only in the log. In offline mode
 only sign-tx and messages are available.
 
+## Backup sections
+
+The encrypted backup can also carry recurring templates, invoices, NFT collections, the token list, custom nodes and
+spending policies, each with its own tick on export and restore (counts shown; existing entries are skipped, never
+overwritten). Node API keys are left out unless "include node api keys" is ticked, and restored only with a second
+tick; a key written into a node url travels with the url. A restored policy that loosens an existing one waits for
+that account's cool-down; tightening applies at once. Old backups restore as before.
+
 ## Invoices
 
 Records → **invoices**: a payment request per receiving address (amount, token, optional reference, expiry) with QR
