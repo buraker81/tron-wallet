@@ -5,7 +5,7 @@ name: ci
 
 on:
   push:
-    branches: [main] # w51-ci: temporary, so a run is visible before the first merge (remove after)
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
