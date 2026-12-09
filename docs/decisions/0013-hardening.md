@@ -33,4 +33,4 @@ Status: accepted. Source: read-only audit of main 9ee0b6f; decisions in 0001 ("W
 
 ## Dependency overrides
 
-(filled in after testing)
+`overrides` in package.json pin `axios ^1.22.0` (tronweb pinned 1.18.0, 12 advisories) and `ws ^8.23.1` (ethers pinned 8.21.0). `npm audit --omit=dev` now reports 0. Build, unit tests and `npm run test:shasta` pass with the overrides. Revisit when tronweb / ethers release with patched pins (then drop the overrides).
