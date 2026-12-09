@@ -34,6 +34,8 @@ import { syncPublicLabels, useShowPrices } from './intelSettings'
 import { syncNftSettings } from './nftSettings'
 import { Nfts } from './components/Nfts'
 import { focusDue } from './dueFocus'
+import { Recurring } from './components/Recurring'
+import { batchText, type RecurringTemplate } from '../../shared/recurring'
 import type { Reminder } from '../../shared/reminders'
 import { Approvals } from './components/Approvals'
 import { Governance } from './components/Governance'
@@ -44,7 +46,7 @@ import type { CheckupFix } from '../../shared/checkup'
 
 // tab groups (ADR 0014): the single source of truth for the tab bar, Cmd/Ctrl+1..9 and the palette
 const GROUPS = [
-  { id: 'send', tabs: ['send-trx', 'send-token', 'nfts', 'batch'] },
+  { id: 'send', tabs: ['send-trx', 'send-token', 'nfts', 'batch', 'recurring'] },
   { id: 'stake', tabs: ['stake', 'delegate', 'vote'] },
   { id: 'tools', tabs: ['contract', 'approvals', 'governance', 'sign-tx', 'lookup', 'messages'] },
   { id: 'records', tabs: ['history', 'insights'] },
@@ -415,6 +417,20 @@ export default function App() {
       return undefined
     }
   }
+  // recurring payments (ADR 0031): "prepare" only fills the normal forms, the user reviews and signs there
+  const [batchPreset, setBatchPreset] = useState<{ text: string; seq: number }>()
+  const prepareRecurring = (t: RecurringTemplate) => {
+    const k = keysRef.current.find((x) => x.address === t.from)
+    if (k) setSelectedId(k.id)
+    setPayReq({ address: t.to, amount: t.amount, token: t.token, memo: t.memo || undefined, network })
+    setTab(t.token.toLowerCase() === 'trx' ? 'send-trx' : 'send-token')
+  }
+  const prepareRecurringBatch = (list: RecurringTemplate[]) => {
+    const k = keysRef.current.find((x) => x.address === list[0].from)
+    if (k) setSelectedId(k.id)
+    setBatchPreset((p) => ({ text: batchText(list), seq: (p?.seq ?? 0) + 1 }))
+    setTab('batch')
+  }
   const contacts = contactState?.contacts.filter((c) => c.network === 'any' || c.network === network) ?? []
   // Cmd/Ctrl+K opens the command palette from anywhere
   useEffect(() => {
@@ -520,6 +536,11 @@ export default function App() {
     }
     const k = keysRef.current.find((x) => x.address === r.address)
     if (k) setSelectedId(k.id)
+    if (r.target.tab === 'recurring') {
+      setTab('recurring')
+      focusDue(`recurring:${r.target.templateId}`)
+      return
+    }
     setTab(r.target.tab)
     focusDue(r.target.tab === 'delegate' ? `reclaim:${r.target.receiver}:${r.target.resource}` : r.kind === 'withdraw' ? 'withdraw' : 'claim')
   }
@@ -899,8 +920,11 @@ export default function App() {
                 {!offlineBlocked && tab === 'governance' && <Governance from={selected} network={network} />}
                 {!offlineBlocked && tab === 'approvals' && <Approvals from={selected} tokens={tokens} network={network} {...common} />}
                 {!offlineBlocked && tab === 'migrate' &&<Migrate from={selected} tokens={tokens} network={network} {...common} />}
+                {!offlineBlocked && tab === 'recurring' && (
+                  <Recurring from={selected} keys={keys} tokens={tokens} network={network} onPrepare={prepareRecurring} onPrepareBatch={prepareRecurringBatch} onChanged={() => loadReminders()} />
+                )}
                 <div style={{ display: tab === 'batch' && !offlineBlocked ? 'block' : 'none' }}>
-                  <Batch from={selected} tokens={tokens} balances={bal} network={network} {...common} />
+                  <Batch from={selected} tokens={tokens} balances={bal} network={network} preset={batchPreset} {...common} />
                 </div>
               </section>
             </>

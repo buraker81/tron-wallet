@@ -6,12 +6,13 @@ import { DEFAULT_OPS } from '../../shared/operations'
 import { DEFAULT_ANOMALY_PARAMS, capAnomalies, detectAnomalies, severityCounts } from '../../shared/anomaly'
 import { advise } from '../../shared/advisor'
 import { runCheckup, type AccountFacts, type CheckupResult } from '../../shared/checkup'
-import { computeReminders } from '../../shared/reminders'
+import { computeReminders, sortReminders } from '../../shared/reminders'
+import { addDays, localYmd, recurringReminders, validateInput, type RecurringInput, type RecurringTemplate } from '../../shared/recurring'
 import { paramsFromChain, rankSRs, type RankedSr } from '../../shared/voteModel'
 import { historyCsv } from '../../shared/historyCsv'
 import { assessRecipient, looksLikeAddress } from '../../shared/sendSafety'
 import type { RecipientIntel } from '../../shared/recipientIntel'
-import type { Contact, ContactInput, ContactState } from '../../shared/types'
+import type { Contact, ContactInput, ContactState, RecurringState } from '../../shared/types'
 import { formatUnits, parseTxRef, type TxLookup } from '../../shared/txlookup'
 import { applyFilters, cutSeries, dayList, feeBuckets, inRange, kindCounts, mergeFeeds, tokenSeries, totals } from '../../shared/historyData'
 
@@ -505,6 +506,34 @@ const mockRecipientCheck = (from: string, toIn: string, kind: 'trx' | 'token' | 
   })
   return { to, facts, findings, historyKnown: true, ...(intel ? { intel } : {}) }
 }
+// ---- W33: recurring payments (mirrors main/recurring.ts; one overdue rent, one coming up in 2 days) ----
+const mockToday = localYmd(Date.now())
+let recurringState: RecurringState = {
+  path: '/Users/you/projects/tron_wallet/recurring.json',
+  templates: EMPTY ? [] : [
+    {
+      id: 'r_rent', label: 'rent', network: 'shasta', from: fileKeys[0].address, to: 'TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL', token: 'trx', amount: '250',
+      memo: 'rent', schedule: { type: 'every', days: 30, anchor: addDays(mockToday, -2) }, startDate: addDays(mockToday, -2), createdAt: Date.now(), settled: {}
+    },
+    {
+      id: 'r_vps', label: 'server', network: 'shasta', from: fileKeys[0].address, to: 'TGzz8gjYiYRqpfmDwnLxfgPuLVNmpCswVp', token: USDT_BY_NET.shasta, amount: '12.5',
+      memo: '', schedule: { type: 'every', days: 30, anchor: addDays(mockToday, 2) }, startDate: addDays(mockToday, -1), createdAt: Date.now(),
+      settled: {}
+    }
+  ]
+}
+const recurringMockSave = (input: RecurringInput): RecurringState => {
+  const err = validateInput(input)
+  if (err) throw new Error(err)
+  if (!fileKeys.concat(vaultKeys).some((k) => k.address === input.from && k.canSign)) throw new Error('The payer is not a key this wallet can sign with (watch-only accounts cannot pay)')
+  const prev = input.id ? recurringState.templates.find((t) => t.id === input.id) : undefined
+  const t: RecurringTemplate = { ...input, id: prev?.id ?? `r_${Math.random().toString(36).slice(2, 8)}`, createdAt: prev?.createdAt ?? Date.now(), settled: prev?.settled ?? {} }
+  const list = prev ? recurringState.templates.map((x) => (x.id === prev.id ? t : x)) : [...recurringState.templates, t]
+  return (recurringState = { ...recurringState, templates: list })
+}
+const recurringMockDue = (addresses: string[]) =>
+  recurringReminders(network, recurringState.templates.filter((t) => addresses.includes(t.from)), Date.now(), (tok) => (tok.toLowerCase() === 'trx' ? 'TRX' : (tokenState.tokens.find((x) => x.address === tok)?.symbol ?? tok)))
+
 const saveMockContact = (c: ContactInput): ContactState => {
   const label = c.label.trim()
   if (!label) throw new Error('A contact needs a label')
@@ -889,7 +918,7 @@ export function installMockApi() {
           }]
         : []
       const inbox = (EMPTY ? [] : inboxSeed()).map(inboxItem).map((i: any) => ({ txid: i.txid, owner: i.owner, label: i.label, expiration: i.expiration, state: i.state }))
-      return wait(computeReminders({ network, now, accounts, inbox }), 200)
+      return wait(sortReminders([...computeReminders({ network, now, accounts, inbox }), ...recurringMockDue(addresses)]), 200)
     },
     inboxAdd: (json: string, source: string, label?: string) => {
       const m = unwrapMock(json)
@@ -1007,6 +1036,22 @@ export function installMockApi() {
     listContacts: () => wait(contactState),
     saveContact: (c: ContactInput) => { try { return wait(saveMockContact(c)) } catch (e) { return Promise.reject(e) } },
     deleteContact: (id: string) => wait((contactState = { ...contactState, contacts: contactState.contacts.filter((c) => c.id !== id) })),
+    recurringList: () => wait(recurringState),
+    recurringSave: (input: RecurringInput) => { try { return wait(recurringMockSave(input)) } catch (e) { return Promise.reject(e) } },
+    recurringDelete: (id: string) => wait((recurringState = { ...recurringState, templates: recurringState.templates.filter((t) => t.id !== id) })),
+    recurringSettle: (id: string, date: string, kind: 'paid' | 'skipped' | 'open') =>
+      wait(
+        (recurringState = {
+          ...recurringState,
+          templates: recurringState.templates.map((t) => {
+            if (t.id !== id) return t
+            const settled = { ...t.settled }
+            if (kind === 'open') delete settled[date]
+            else settled[date] = { kind, at: Date.now(), ...(kind === 'paid' ? { manual: true } : {}) }
+            return { ...t, settled }
+          })
+        })
+      ),
     checkRecipient: (from: string, to: string, kind: 'trx' | 'token' | 'call' | 'delegate' | 'nft', token?: string) => wait(mockRecipientCheck(from, to, kind, token), 350),
     historyLabels: (addresses: string[]) =>
       wait(

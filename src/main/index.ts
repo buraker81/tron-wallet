@@ -26,6 +26,7 @@ import { governance } from './governance'
 import * as messages from './messages'
 import { lookupTx } from './txlookup'
 import * as contacts from './contacts'
+import * as recurring from './recurring'
 import * as nft from './nft'
 import { checkRecipient } from './safety'
 import { configureIntel, historyLabels } from './intel'
@@ -243,6 +244,10 @@ app.whenReady().then(() => {
   handle('listContacts', contacts.listContacts)
   handle('saveContact', contacts.saveContact)
   handle('deleteContact', contacts.deleteContact)
+  handle('recurringList', recurring.recurringList)
+  handle('recurringSave', recurring.recurringSave)
+  handle('recurringDelete', recurring.recurringDelete)
+  handle('recurringSettle', recurring.recurringSettle)
   handle('checkRecipient', checkRecipient)
   handle('intelConfigure', configureIntel)
   handle('nftCollections', nft.listCollections)

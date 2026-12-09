@@ -67,7 +67,7 @@ Order of evidence for a period with due date D:
 3. **skip this period**: `skipped`, no payment expected.
 
 The match runs in main when the list is read (cache only, no network; when no history was synced it simply finds
-nothing). A matched period is persisted, so it stays paid when the cache is cleared. Matching never marks a period paid
+nothing). A matched period is persisted, so it stays paid when the cache is cleared. Sent-tx ids are kept 30 days (`sentTxs`), which is far longer than a period stays open for matching to matter. Matching never marks a period paid
 from a tx not sent by this app (a sweeper bot or an incoming tx must not satisfy a template).
 
 ### 5. Prepare

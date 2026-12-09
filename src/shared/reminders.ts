@@ -152,8 +152,12 @@ export function computeReminders(input: {
     ...input.accounts.flatMap((a) => accountReminders(input.network, a, input.now)),
     ...inboxReminders(input.network, input.inbox, input.now)
   ]
-  return all.sort((x, y) => Number(y.due) - Number(x.due) || x.dueAt - y.dueAt || x.id.localeCompare(y.id))
+  return sortReminders(all)
 }
+
+/** due-now items first, then by time */
+export const sortReminders = (all: Reminder[]): Reminder[] =>
+  [...all].sort((x, y) => Number(y.due) - Number(x.due) || x.dueAt - y.dueAt || x.id.localeCompare(y.id))
 
 /** Items not notified yet (ids not in `seen`). */
 export const unnotified = (items: Reminder[], seen: ReadonlySet<string>): Reminder[] => items.filter((r) => !seen.has(r.id))

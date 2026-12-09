@@ -5,6 +5,7 @@ import type { Anomaly, AnomalyParams, AnomalyResult, AnomalyRule, Severity } fro
 import type { ResourcePrices, Suggestion } from './advisor'
 import type { SrRewards } from './voteModel'
 import type { Reminder } from './reminders'
+import type { RecurringInput, RecurringTemplate } from './recurring'
 import type { LiveAlert, LiveAlertSettings } from './liveAlerts'
 import type { LedgerConfig } from './ledger'
 import type { TxLookup } from './txlookup'
@@ -803,6 +804,11 @@ export interface Api {
   listContacts(): Promise<ContactState>
   saveContact(c: ContactInput): Promise<ContactState>
   deleteContact(id: string): Promise<ContactState>
+  /** W33 recurring payments: templates of every network (paid detection runs for the current one); never signs */
+  recurringList(): Promise<RecurringState>
+  recurringSave(input: RecurringInput): Promise<RecurringState>
+  recurringDelete(id: string): Promise<RecurringState>
+  recurringSettle(id: string, date: string, kind: 'paid' | 'skipped' | 'open'): Promise<RecurringState>
   /** on-chain + local checks of a typed recipient (never blocks, the UI decides) */
   checkRecipient(from: string, to: string, kind: 'trx' | 'token' | 'call' | 'delegate' | 'nft', token?: string): Promise<RecipientCheck>
   /** W15: allow third-party label lookups (tronscan, mainnet only; sends the recipient address there). Default off. */
@@ -835,6 +841,11 @@ export interface Contact {
   note: string
 }
 export type ContactInput = Omit<Contact, 'id'> & { id?: string }
+export interface RecurringState {
+  templates: RecurringTemplate[]
+  path: string
+}
+
 export interface ContactState {
   contacts: Contact[]
   path: string

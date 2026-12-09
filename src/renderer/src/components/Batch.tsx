@@ -24,6 +24,8 @@ interface Props {
   network: NetworkId
   runTx: RunTx
   busy: boolean
+  /** text to load into the editor (recurring payments, ADR 0031); a new `seq` loads it again */
+  preset?: { text: string; seq: number }
 }
 
 const FINDINGS_CONCURRENCY = 3
@@ -40,7 +42,7 @@ interface FeeResult {
 
 const EXAMPLE_HEAD = '# address,amount[,token][,note]  (decimal amounts as plain text; token = symbol, contract or trc10 id)\n'
 
-export function Batch({ from, keys, tokens, balances, network, runTx, busy }: Props) {
+export function Batch({ from, keys, tokens, balances, network, runTx, busy, preset }: Props) {
   const { contacts = [] } = useContext(TxContext)
   const [text, setText] = useState('')
   const [fileName, setFileName] = useState<string>()
@@ -60,6 +62,16 @@ export function Batch({ from, keys, tokens, balances, network, runTx, busy }: Pr
   const networkRef = useRef(network)
   networkRef.current = network
   const fileInput = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (!preset || running) return
+    setText(preset.text)
+    setFileName(undefined)
+    setOverride({})
+    setAcked({})
+    setResults({})
+    setFee(undefined)
+  }, [preset?.seq]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const parsed = useMemo(() => parseBatch(text, tokens), [text, tokens])
   const rows = parsed.rows
