@@ -39,14 +39,14 @@ merge. Agents working in parallel do **not** edit this file (they report back; t
 | W20 Playwright e2e smoke tests (14, light + dark) | merged |
 | History main-process blocking fixed (chunked load), desktop notifications removed | f1afb35, 27ab7d7 |
 | W23 encrypted backup / restore | merged |
+| W22 message signing / verify, account name, explicit activation | 3bece03 |
 | Watch-only is not trust (recipient checks, anomalies, alerts, reminders, totals, migrate, approvals, insights) | c93f1ea, b92f5d9 |
 | W7 review modal on every form + UX pass (tab bar, header, focus) | 9ee0b6f |
 | G6 contract tab: read (decoded) / send via `contractCall` builder, estimate with revert reason | cfb1bf7 |
 
 ## In progress
 
-Phase 7: W21 Ledger (`w21-ledger`), W22 message signing + account name / activation (`w22-messages`),
-(W23 merged).
+Phase 7: W21 Ledger (`w21-ledger`), (W23 merged).
 
 ## Open (not started)
 

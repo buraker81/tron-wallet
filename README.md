@@ -333,6 +333,13 @@ link and QR (this app's format, modelled on BIP-21; no TRON standard exists; *pl
 Pasting such a link into a send form's address field (or *paste request* / *scan request*) fills the form; an
 unlisted token is only added after *add token*. Nothing is sent until you press send.
 
+## Messages and account extras
+
+Tools → **messages**: sign a message with a wallet key (TIP-191, `signMessageV2`, works offline) and get
+`{address, message, signature, standard}` JSON; verify a pasted signature (match / mismatch / invalid, recovered
+address labelled own or watch-only). Also: set the account name (once per account on TRON, needs a confirm tick)
+and activate a new address explicitly (`createAccount`).
+
 ## Backup and restore
 
 Vault → *backup*: export chosen seeds (with passphrases), keys, watch-only entries, labels and optionally contacts
