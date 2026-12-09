@@ -410,7 +410,7 @@ export const IPC_SCHEMAS: Record<string, ArgsSchema> = {
   getNetwork: none,
   setNetwork: [network],
   // read-only chain reads
-  balances: [typedAddress], // also used for a typed recipient (activation check)
+  balances: [typedAddress, opt(bool)], // also used for a typed recipient (activation check)
   listSRs: none,
   srRewards: [opt(bool)],
   getPermissions: [A],

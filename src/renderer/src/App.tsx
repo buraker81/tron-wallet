@@ -241,7 +241,7 @@ export default function App() {
   const [balanceErrors, setBalanceErrors] = useState<Record<string, string>>({})
 
   /** Load balances for all keys. Each result is shown as soon as it arrives; failures are kept per address. */
-  const refresh = useCallback(async (list?: PublicKey[]) => {
+  const refresh = useCallback(async (list?: PublicKey[], force = false) => {
     const ks = list ?? (await loadKeys())
     if (offlineRef.current) return
     setLoading(true)
@@ -249,7 +249,7 @@ export default function App() {
     await Promise.all(
       ks.map((k) =>
         window.api
-          .balances(k.address)
+          .balances(k.address, force)
           .then((b) => setBalances((cur) => ({ ...cur, [k.address]: b })))
           .catch((e) => setBalanceErrors((cur) => ({ ...cur, [k.address]: e.message })))
       )
@@ -745,7 +745,7 @@ export default function App() {
         <button className="ghost" onClick={() => setShowNodes(true)} disabled={!nodes}>
           nodes
         </button>
-        <button className="ghost" onClick={() => refresh()} disabled={loading}>
+        <button className="ghost" onClick={() => refresh(undefined, true)} disabled={loading}>
           {loading ? 'loading…' : 'refresh'}
         </button>
         <button
@@ -1157,7 +1157,7 @@ export default function App() {
               .filter((n) => n !== network)
               .map((n): RunnableCommand => ({ id: `net:${n}`, group: 'network', title: `switch to ${n}`, run: () => switchNetwork(n) })),
             { id: 'theme', group: 'action', title: `toggle theme (${theme === 'dark' ? 'light' : 'dark'})`, keywords: 'dark light', run: () => setTheme((t) => (t === 'dark' ? 'light' : 'dark')) },
-            { id: 'refresh', group: 'action', title: 'refresh balances', run: () => refresh() },
+            { id: 'refresh', group: 'action', title: 'refresh balances', run: () => refresh(undefined, true) },
             { id: 'live', group: 'action', title: `live mode ${liveOn ? 'off' : 'on'}`, run: () => setLiveOn((v) => !v) }
           ]}
           onClose={() => setShowPalette(false)}

@@ -15,6 +15,7 @@ import * as historyCache from './historyCache'
 import * as insights from './insights'
 import * as rental from './rental'
 import { srRewards } from './srRewards'
+import { fresh } from './requestCache'
 import * as live from './live'
 import * as alerts from './alerts'
 import * as reminders from './reminders'
@@ -239,7 +240,7 @@ app.whenReady().then(() => {
   handle('checkNode', nodes.checkNode)
   handle('getNetwork', tron.getNetwork)
   handle('setNetwork', tron.setNetwork)
-  handle('balances', tron.balances)
+  handle('balances', (address: string, force?: boolean) => (force ? fresh(() => tron.balances(address)) : tron.balances(address)))
   handle('listSRs', tron.listSRs)
   handle('srRewards', (force?: boolean) => srRewards(force))
   handle('getPermissions', tron.getPermissions)

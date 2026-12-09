@@ -862,7 +862,8 @@ export interface Api {
   checkNode(id: string): Promise<NetworkCheck>
   getNetwork(): Promise<NetworkId>
   setNetwork(n: NetworkId): Promise<NetworkId>
-  balances(address: string): Promise<Balances>
+  /** fresh: bypass the short read cache (manual refresh, ADR 0043) */
+  balances(address: string, fresh?: boolean): Promise<Balances>
   listSRs(): Promise<SR[]>
   /** SRs with rank, brokerage (top ranks) and reward parameters for the vote optimizer; cached ~10 min */
   srRewards(): Promise<SrRewards>
