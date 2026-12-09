@@ -342,6 +342,21 @@ arrow keys move through tab groups and tabs, Up/Down through addresses, Escape c
 dialogs keep focus inside. Errors of a failed action show at the top of the tab, not only in the log. In offline mode
 only sign-tx and messages are available.
 
+## Invoices
+
+Records → **invoices**: a payment request per receiving address (amount, token, optional reference, expiry) with QR
+and `tron:` link. Incoming payments are matched from the history cache and live mode: an exact amount in the window
+(or, with a reference, payments carrying it, summed) settles it as paid / underpaid / overpaid; anything ambiguous is
+only offered as a candidate to attach by hand. CSV export. Stored in `invoices.json`.
+
+## Accounting export
+
+History → **accounting export** (mainnet): two CSV files per account and year (UTC): every transfer with its USD value
+at the daily close (00:00 UTC) and the fees this account paid, plus a per-token summary with FIFO cost basis and
+realized gain. Prices: Binance daily klines for TRX, CoinGecko public API for TRC20 (last 365 days only), USDT = 1;
+only token + dates are requested, never an address; cached in `cache.sqlite`. Missing prices stay empty and are
+counted. Staking rewards and unstakes have no amount in the tx data, so they create no lots. Not tax advice.
+
 ## Energy rental
 
 Stake → **rent**: compares covering your energy (default: your real use of the last 30 days) by burning TRX, renting
