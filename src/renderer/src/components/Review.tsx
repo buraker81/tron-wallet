@@ -55,6 +55,8 @@ const ACTION_LABEL: Record<TxAction | 'broadcast', string> = {
   claimRewards: 'claim voting rewards',
   updatePermissions: 'update account permissions',
   contractCall: 'smart contract call',
+  setAccountName: 'set account name',
+  activateAccount: 'activate new account',
   broadcast: 'broadcast signed transaction'
 }
 const ADDRESS_RULES = new Set(['invalid', 'lookalike', 'contract', 'self', 'inactive', 'first-time', 'watch-only', 'known'])

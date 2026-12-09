@@ -62,6 +62,17 @@ export async function estimateTx(action: TxAction, id: number, args: any[], opts
     fees.push({ label: 'activate new account', trx: p('getCreateNewAccountFeeInSystemContract', 1_000_000) / SUN })
   }
 
+  // W22: explicit activation burns the account creation fee; a name can be set once per account
+  if (action === 'activateAccount') {
+    const target: any = await t.trx.getAccount(args[0]).catch(() => undefined)
+    if (target && Object.keys(target).length > 0) warnings.push('the account is already activated: the tx will fail')
+    else fees.push({ label: 'activate new account', trx: p('getCreateNewAccountFeeInSystemContract', 1_000_000) / SUN })
+  }
+  if (action === 'setAccountName') {
+    const me: any = await t.trx.getAccount(owner).catch(() => undefined)
+    if (me?.account_name) warnings.push('the account already has a name and TRON allows setting it once: the tx will fail')
+  }
+
   // energy: only smart contract calls (token transfer, or a custom call from the contract tab)
   let required = 0
   let call: readonly [string, string, object, any[], string] | undefined

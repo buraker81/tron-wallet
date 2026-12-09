@@ -15,6 +15,9 @@ import { fetchRaw, processRows } from '../src/main/history'
 import { detectAnomalies } from '../src/shared/anomaly'
 import { mergeFeeds, totals } from '../src/shared/historyData'
 import { remindersFor } from '../src/main/reminders'
+import { accountInfo, signMessage, verifyMessage } from '../src/main/messages'
+import { writeFileSync } from 'node:fs'
+import { formatSigned, parseSignedMessage } from '../src/shared/messages'
 
 const fresh = () => TronWeb.address.fromPrivateKey(Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex')) as string
 
@@ -217,5 +220,47 @@ describe('shasta reminders', () => {
     const r = await remindersFor([GENESIS, fresh()], true)
     expect(Array.isArray(r)).toBe(true)
     for (const x of r) expect(x.network).toBe('shasta')
+  })
+})
+
+describe('shasta messages, account name, activation (W22, never broadcast)', () => {
+  it('sign + verify round trip with a random scratch key (keys.json id 2)', async () => {
+    const priv = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex')
+    const addr = TronWeb.address.fromPrivateKey(priv) as string
+    // the scratch keys.json (see setup.ts) gets a second, random key: it signs, nothing is ever sent
+    const keysFile = process.env.KEYS_FILE!
+    const cur = JSON.parse((await import('node:fs')).readFileSync(keysFile, 'utf8'))
+    writeFileSync(keysFile, JSON.stringify([...cur.filter((k: any) => k.id !== 2), { id: 2, address: addr, privateKey: priv }]))
+    const msg = 'hello shasta\nsecond line ü'
+    const signed = signMessage(2, msg)
+    expect(signed).toMatchObject({ address: addr, message: msg, standard: 'TIP-191' })
+    const parsed = parseSignedMessage(formatSigned(signed))
+    expect(parsed.ok).toBe(true)
+    expect(verifyMessage(msg, signed.signature, addr)).toMatchObject({ verdict: 'match', recovered: addr })
+    expect(verifyMessage(msg, signed.signature, GENESIS).verdict).toBe('mismatch')
+    expect(verifyMessage(msg + '!', signed.signature, addr).verdict).toBe('mismatch') // other text recovers another address
+    expect(verifyMessage(msg, '0x' + '00'.repeat(65), addr).verdict).toBe('invalid')
+    expect(() => signMessage(2, '')).toThrow()
+    expect(() => signMessage(99, 'x')).toThrow()
+  })
+
+  it('accountInfo: genesis is activated, a fresh address is not', async () => {
+    expect((await accountInfo(GENESIS)).activated).toBe(true)
+    expect(await accountInfo(fresh())).toMatchObject({ activated: false, name: '' })
+  })
+
+  it('builds updateAccount and createAccount txs and estimates them', async () => {
+    const t = tw()
+    const name = await BUILDERS.setAccountName(t, GENESIS, ['int test'])
+    expect(name.raw_data.contract[0].type).toBe('AccountUpdateContract')
+    const target = fresh()
+    const create = await BUILDERS.activateAccount(t, GENESIS, [target])
+    expect(create.raw_data.contract[0].type).toBe('AccountCreateContract')
+    const e = await estimateTx('activateAccount', 1, [target])
+    expect(e.fees.map((f) => f.label)).toContain('activate new account')
+    const again = await estimateTx('activateAccount', 1, [GENESIS])
+    expect(again.warnings.join(' ')).toMatch(/already activated/)
+    const n = await estimateTx('setAccountName', 1, ['int test'])
+    expect(n.bytes).toBeGreaterThan(0)
   })
 })

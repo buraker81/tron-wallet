@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  assessAccountName,
+  assessActivate,
   assessCall,
   assessCancel,
   assessClaim,
@@ -96,5 +98,19 @@ describe('permissions', () => {
     expect(r[0].needsConfirm).toBe(false)
     const act = assessPermissionUpdate(perm(1, [['A', 1]]), [perm(2, [['A', 1], ['X', 1]], 'ops')], ['A'])
     expect(act[0].severity).toBe('low')
+  })
+})
+
+describe('W22 account name and activation', () => {
+  it('an existing name fails; a new name needs the permanence confirm', () => {
+    expect(assessAccountName('old')[0].severity).toBe('high')
+    const f = assessAccountName(null)
+    expect(f[0].needsConfirm).toBe(true)
+  })
+  it('activating an existing account or itself fails; unknown state is a note', () => {
+    expect(assessActivate(true, false)[0].severity).toBe('high')
+    expect(assessActivate(false, true)[0].severity).toBe('high')
+    expect(assessActivate(null, false)[0].severity).toBe('low')
+    expect(assessActivate(false, false)).toEqual([])
   })
 })

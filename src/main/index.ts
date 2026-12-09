@@ -20,6 +20,7 @@ import * as prices from './prices'
 import * as tokens from './tokens'
 import { contractAbi, contractRead } from './contract'
 import { approvals } from './approvals'
+import * as messages from './messages'
 import * as contacts from './contacts'
 import { checkRecipient } from './safety'
 import { configureIntel, historyLabels } from './intel'
@@ -221,6 +222,11 @@ app.whenReady().then(() => {
   handle('contractAbi', contractAbi)
   handle('contractCall', tron.contractCall)
   handle('approvals', approvals)
+  handle('signMessage', messages.signMessage)
+  handle('verifyMessage', messages.verifyMessage)
+  handle('accountInfo', messages.accountInfo)
+  handle('setAccountName', tron.setAccountName)
+  handle('activateAccount', tron.activateAccount)
   handle('listContacts', contacts.listContacts)
   handle('saveContact', contacts.saveContact)
   handle('deleteContact', contacts.deleteContact)

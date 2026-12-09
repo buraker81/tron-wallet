@@ -209,6 +209,10 @@ export const BUILDERS: Record<TxAction, (t: TronWeb, from: string, args: any[], 
   claimRewards: (t, from, _a, o) => t.transactionBuilder.withdrawBlockRewards(from, permIdOpt(o)),
   updatePermissions: (t, from, [owner, actives], o) =>
     t.transactionBuilder.updateAccountPermissions(from, owner as any, null, actives as any, permIdOpt(o)),
+  // W22: one name per account on TRON (the form checks on chain), 200 bytes
+  setAccountName: (t, from, [name], o) => t.transactionBuilder.updateAccount(name, from, permIdOpt(o)),
+  // W22: creates the account `address`; `from` pays the activation fee
+  activateAccount: (t, from, [address], o) => t.transactionBuilder.createAccount(address, from, permIdOpt(o)),
   contractCall: async (t, from, [call], o) => {
     const { prepared: p, args } = callArgs(call, from)
     const { transaction, result } = await t.transactionBuilder.triggerSmartContract(
@@ -278,6 +282,9 @@ export const vote = (id: number, votes: Record<string, number>, opts?: TxOptions
 export const claimRewards = (id: number, opts?: TxOptions) => runAction('claimRewards', id, [], opts)
 export const contractCall = (id: number, call: ContractCallInput, opts?: TxOptions) =>
   runAction('contractCall', id, [call], opts)
+export const setAccountName = (id: number, name: string, opts?: TxOptions) => runAction('setAccountName', id, [name], opts)
+export const activateAccount = (id: number, address: string, opts?: TxOptions) =>
+  runAction('activateAccount', id, [address], opts)
 export const updatePermissions = (id: number, owner: Permission, actives: Permission[], opts?: TxOptions) =>
   runAction('updatePermissions', id, [owner, actives], opts)
 

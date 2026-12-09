@@ -543,3 +543,5 @@ main { min-width: 0; overflow-x: hidden; }
 .due-panel { border: 1px solid var(--line, currentColor); padding: 8px 10px; margin-bottom: 12px; }
 .due-item { display: flex; gap: 10px; align-items: center; padding: 3px 0; }
 .due-kind { min-width: 64px; text-transform: lowercase; }
+
+hr.rule { border: 0; border-top: 1px solid var(--line); width: 100%; margin: 12px 0; }

@@ -125,3 +125,16 @@ export function assessPermissionUpdate(owner: Permission, actives: Permission[],
   actives.forEach((a, i) => check(a, a.permission_name || `active ${i + 1}`, false))
   return out
 }
+
+/** account name: TRON accepts one name per account, and it cannot be changed afterwards */
+export function assessAccountName(existing: string | null): SafetyFinding[] {
+  if (existing) return [f('resource', 'high', `the account is already named "${existing}": TRON allows setting a name once, the tx will fail`)]
+  return [f('resource', 'medium', 'a name can be set only once: it cannot be changed or removed later', true)]
+}
+
+/** activate: the target must not exist yet; the sender pays 1 trx plus bandwidth, the new account starts empty */
+export function assessActivate(targetActivated: boolean | null, self: boolean): SafetyFinding[] {
+  if (self || targetActivated === true) return [f('inactive', 'high', 'the account is already activated: the tx will fail')]
+  if (targetActivated === null) return [f('inactive', 'low', 'could not check whether the account exists')]
+  return []
+}

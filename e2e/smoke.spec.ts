@@ -85,6 +85,20 @@ test('payment request paste fills the send form', async ({ page }) => {
   await expect(to).toHaveValue(ADDR)
 })
 
+test('messages: sign, copy json, verify round trip (mock signatures)', async ({ page }) => {
+  await open(page)
+  await page.locator('nav[aria-label="tab groups"] button').nth(2).click()
+  await page.locator('nav[aria-label="tabs"] button', { hasText: 'messages' }).click()
+  const sign = page.locator('section[aria-label="sign a message"]')
+  await sign.locator('textarea').first().fill('login nonce 42')
+  await sign.getByRole('button', { name: 'Sign message' }).click()
+  const json = await sign.locator('textarea[aria-label="signed message json"]').inputValue()
+  const verify = page.locator('section[aria-label="verify a message"]')
+  await verify.locator('textarea').first().fill(json)
+  await verify.getByRole('button', { name: 'Verify' }).click()
+  await expect(verify.getByRole('status')).toContainText('the signature was made by this address')
+})
+
 test('inbox shows pending items from the mock', async ({ page }) => {
   await open(page)
   await page.locator('nav[aria-label="tab groups"] button').nth(2).click()
