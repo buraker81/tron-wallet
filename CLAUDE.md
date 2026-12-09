@@ -32,6 +32,8 @@ plain CSS (`src/renderer/src/styles.css`, CSS variables, light/dark themes). No 
   - `estimate.ts` fee model (bandwidth staked/free/burn, energy via `estimateEnergy`, activation, memo, multisig,
     permission update fees from `getChainParameters`); the pure cost math lives in `feeModel.ts`
   - `history.ts`, `historyCache.ts` TronGrid v1 history, SQLite cache (`cache.sqlite`, `node:sqlite`), paged queries
+  - `historyStore.ts` processed history items persisted (`items` table, `ITEMS_SCHEMA` + context hash per feed:
+    bump the schema when `processRows` output changes)
   - `live.ts` live mode: polls latest block, scans blocks for watched addresses
   - `insights.ts` advisor inputs (balances, rewards, delegations, 30-day totals, resource prices) → `shared/advisor.ts`
   - `contacts.ts` `contacts.json` address book; `safety.ts` `checkRecipient` (on-chain facts + past recipients)
