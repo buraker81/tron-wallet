@@ -91,3 +91,17 @@ describe('spending policies in main', { timeout: 60_000 }, () => {
     _resetSpendMemory()
   })
 })
+
+describe('new-contact age comes from the encrypted vault', { timeout: 60_000 }, () => {
+  it('records the first sighting once, per network, and survives a lock / unlock', async () => {
+    if (!vault.status().unlocked) await vault.unlock(PW)
+    const a = 'TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL'
+    const t1 = vault.contactSeen('shasta', a, 1_000_000)!
+    expect(vault.contactSeen('shasta', a, 9_000_000)).toBe(t1)
+    expect(vault.contactSeen('nile', a, 5_000_000)).toBe(5_000_000)
+    vault.lock()
+    expect(vault.contactSeen('shasta', a)).toBeUndefined()
+    await vault.unlock(PW)
+    expect(vault.contactSeen('shasta', a)).toBe(t1)
+  })
+})

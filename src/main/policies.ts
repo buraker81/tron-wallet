@@ -9,7 +9,7 @@ import * as vault from './vault'
 import { contactsFor } from './contacts'
 import { getNetwork, toBase58 } from './client'
 import { findTrc10, findTrc20, tokensFor } from './tokens'
-import { firstSeen, recordSpend, spentSince } from './sentTxs'
+import { recordSpend, spentSince } from './sentTxs'
 import { confirmPolicy } from './confirm'
 import { writePrivate } from './files'
 import { DAY_MS, emptyPolicy, evaluate, isActive, requestChange, sanitizePolicy, settle, type Policy, type PolicyReason, type PolicyState, type Trust } from '../shared/policies'
@@ -92,20 +92,13 @@ const env = (network: Parameters<typeof findTrc20>[0]): IntentEnv => ({
   }
 })
 
-/** `c_<base36 ms><4 random>` (contacts.ts): the creation time, when the id has that shape */
-function contactCreated(id: string, now: number): number | undefined {
-  const m = /^c_([0-9a-z]{8})[0-9a-z]{4}$/.exec(id)
-  if (!m) return undefined
-  const t = parseInt(m[1], 36)
-  return t > 0 && t <= now ? t : undefined
-}
-
 function trustFor(network: ReturnType<typeof getNetwork>, recipients: Set<string>, now: number): Trust {
   return {
     own: signableKeys().map((k) => k.address),
     contacts: contactsFor(network).map((c) => ({
       address: c.address,
-      addedAt: recipients.has(c.address) ? (contactCreated(c.id, now) ?? firstSeen(network, c.address, now)) : undefined
+      // age from the encrypted vault (first seen there), never from contacts.json, which anyone can edit
+      addedAt: recipients.has(c.address) ? vault.contactSeen(network, c.address, now) : undefined
     }))
   }
 }

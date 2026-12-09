@@ -55,6 +55,11 @@ interface VaultData {
   autoLockMinutes?: number
   /** W32 spending policies by `<network>:<address>` (ADR 0030), encrypted so a file edit can't loosen them */
   policies?: Record<string, PolicyState>
+  /**
+   * First time each contact address was seen by this vault (`<network>:<address>` → ms). The new-contact cool-down
+   * reads this, not contacts.json: that file is plain text, so ids or dates in it could be back-dated.
+   */
+  contactSeen?: Record<string, number>
 }
 
 interface VaultFile {
@@ -114,6 +119,21 @@ export function readPolicies(): Record<string, PolicyState> | undefined {
   if (!session) return undefined
   touch()
   return session.data.policies ?? {}
+}
+
+/**
+ * When the vault first saw this contact (recorded now if never seen). undefined while locked: callers treat an
+ * unknown age as new.
+ */
+export function contactSeen(network: string, address: string, now = Date.now()): number | undefined {
+  if (!session) return undefined
+  const m = (session.data.contactSeen ??= {})
+  const key = `${network}:${address}`
+  if (m[key] === undefined) {
+    m[key] = now
+    save()
+  }
+  return m[key]
 }
 
 /** Replace the stored policies (vault must be unlocked). */

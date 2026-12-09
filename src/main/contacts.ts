@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path'
 import { TronWeb } from 'tronweb'
 import { keysPath } from './key'
 import { getNetwork } from './client'
+import * as vault from './vault'
 import type { Contact, ContactInput, ContactState, NetworkId } from '../shared/types'
 import { normalizeTags, tagProblem, MAX_NOTE } from '../shared/contactsIo'
 
@@ -59,6 +60,15 @@ export const contactsFor = (network: NetworkId = getNetwork()): Contact[] =>
 const newId = () => `c_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 
 /** Add (no id) or update (id) a contact. Validates the address, label and duplicates on the same network. */
+/** start the new-contact cool-down now (W32): recorded in the encrypted vault, a no-op while it is locked */
+function noteSeen(address: string, network: string): void {
+  try {
+    vault.contactSeen(network === 'any' ? getNetwork() : network, address)
+  } catch {
+    // vault file unwritable: the age is taken at the first payment instead
+  }
+}
+
 export function saveContact(input: ContactInput): ContactState {
   const label = String(input.label ?? '').trim()
   if (!label) throw new Error('A contact needs a label')
@@ -81,6 +91,7 @@ export function saveContact(input: ContactInput): ContactState {
   const at = list.findIndex((c) => c.id === contact.id)
   if (at >= 0) list[at] = contact
   else list.push(contact)
+  noteSeen(address, network)
   return persist()
 }
 
@@ -111,6 +122,7 @@ export function importContacts(incoming: Contact[], apply: boolean): { total: nu
   }
   if (apply && add.length) {
     list.push(...add)
+    for (const c of add) noteSeen(c.address, c.network)
     persist()
   }
   return { total: incoming.length, existing }
@@ -167,6 +179,7 @@ export function applyContactItems(items: ImportItem[]): { added: number; updated
       continue
     }
     list.push({ id: newId(), label, address, network, note, tags })
+    noteSeen(address, network)
     added++
   }
   if (added || updated) persist()
