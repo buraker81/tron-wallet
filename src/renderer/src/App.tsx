@@ -28,6 +28,7 @@ import { Quantum } from './components/Quantum'
 import { Palette, type RunnableCommand } from './components/Palette'
 import { REVIEW_KEY, ReviewModal, reviewSetting, type TxReview } from './components/Review'
 import { Batch } from './components/Batch'
+import { syncPublicLabels } from './intelSettings'
 import { Approvals } from './components/Approvals'
 
 // tab groups (ADR 0014): the single source of truth for the tab bar, Cmd/Ctrl+1..9 and the palette
@@ -197,6 +198,8 @@ export default function App() {
       .then((b) => setBalances((cur) => ({ ...cur, [address]: b })))
       .catch(() => {})
   }, [])
+
+  useEffect(syncPublicLabels, [])
 
   useEffect(() => {
     localStorage.setItem('alerts', JSON.stringify(alertSettings))

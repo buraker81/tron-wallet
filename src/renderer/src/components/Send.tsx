@@ -93,7 +93,7 @@ export function SendToken({
   const amountOk = !!token && validAmount(amount, token.decimals)
   const tooManyDecimals = !!token && amount.includes('.') && amount.split('.')[1].replace(/0+$/, '').length > token.decimals
   const overBalance = amountOk && balance !== null && Number(amount) > balance
-  const guard = useRecipientGuard(from.address, to, 'token')
+  const guard = useRecipientGuard(from.address, to, 'token', tokenId)
   const valid = !!token && validTo(to) && amountOk && guard.ok
   const input = usePayInput(pay)
   const [applied, setApplied] = useState<PayRequest>()
@@ -121,7 +121,7 @@ export function SendToken({
   const submit = () =>
     runTx(`Send ${amount} ${token.symbol} #${from.id} → ${short(to)}`, () =>
       window.api.sendToken(from.id, token.id, to, amount.trim(), toOpts(opts)),
-      { action: 'sendToken', kind: 'token', to, amount: amount.trim(), asset: token.symbol, balance, args: [token.id, to, amount.trim()], opts: toOpts(opts) } satisfies TxReview
+      { action: 'sendToken', kind: 'token', tokenId: token.id, to, amount: amount.trim(), asset: token.symbol, balance, args: [token.id, to, amount.trim()], opts: toOpts(opts) } satisfies TxReview
     )
 
   return (

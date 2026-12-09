@@ -28,7 +28,7 @@ interface Props {
 
 const FINDINGS_CONCURRENCY = 3
 const kindOf = (r: BatchRow) => (r.asset === TRX ? 'trx' : 'token')
-const checkKey = (from: string, r: BatchRow) => `${from}|${r.address}|${kindOf(r)}`
+const checkKey = (from: string, r: BatchRow) => `${from}|${r.address}|${kindOf(r)}|${r.asset}`
 
 interface FeeResult {
   sig: string
@@ -88,7 +88,7 @@ export function Batch({ from, keys, tokens, balances, network, runTx, busy }: Pr
       while (i < todo.length) {
         const [k, r] = todo[i++]
         const res = await window.api
-          .checkRecipient(from.address, r.address, kindOf(r))
+          .checkRecipient(from.address, r.address, kindOf(r), kindOf(r) === 'token' ? r.asset : undefined)
           .catch((e: Error) => ({ failed: e.message }))
         setChecks((c) => ({ ...c, [k]: res }))
       }
@@ -174,7 +174,7 @@ export function Batch({ from, keys, tokens, balances, network, runTx, busy }: Pr
           action === 'sendTrx'
             ? window.api.sendTrx(from.id, r.address, Number(r.amount), o)
             : window.api.sendToken(from.id, r.asset, r.address, r.amount, o),
-        { action, kind: kindOf(r), to: r.address, amount: r.amount, asset: r.symbol, args, opts: o, preconfirmed: true }
+        { action, kind: kindOf(r), tokenId: kindOf(r) === 'token' ? r.asset : undefined, to: r.address, amount: r.amount, asset: r.symbol, args, opts: o, preconfirmed: true }
       )
       if (!res) set(r.line, { state: 'failed', message: 'cancelled or failed, see the log' })
       else if (res.pending) set(r.line, { state: 'pending', txid: res.txid, message: 'signed, waiting for more signatures (sign-tx tab)' })

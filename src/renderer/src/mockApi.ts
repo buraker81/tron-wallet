@@ -8,6 +8,7 @@ import { advise } from '../../shared/advisor'
 import { paramsFromChain, rankSRs, type RankedSr } from '../../shared/voteModel'
 import { historyCsv } from '../../shared/historyCsv'
 import { assessRecipient, looksLikeAddress } from '../../shared/sendSafety'
+import type { RecipientIntel } from '../../shared/recipientIntel'
 import type { Contact, ContactInput, ContactState } from '../../shared/types'
 import { applyFilters, cutSeries, dayList, feeBuckets, inRange, kindCounts, mergeFeeds, tokenSeries, totals } from '../../shared/historyData'
 
@@ -335,17 +336,33 @@ const mockApprovals = [
 /** addresses "paid before" in the mock history */
 const MOCK_PAST = ['TWd4WrZ9wn84f5x1hZhL4DHvk738ns5jwb']
 const mockContactsFor = () => contactState.contacts.filter((c) => c.network === 'any' || c.network === network)
-const mockRecipientCheck = (from: string, toIn: string, kind: 'trx' | 'token' | 'call' | 'delegate') => {
+/** W15 mock addresses (type one of them in a send form): blacklisted USDT recipient, scam-tagged, exchange-labelled */
+export const MOCK_BLACKLISTED = 'TBad' + 'B'.repeat(30)
+export const MOCK_SCAM = 'TScam' + 'C'.repeat(29)
+export const MOCK_EXCHANGE = 'TExch' + 'E'.repeat(29)
+let mockPublicLabels = false
+const mockIntel = (to: string, kind: string, token: string | undefined): RecipientIntel => {
+  const intel: RecipientIntel = {}
+  if (kind === 'token' && token) intel.blacklisted = to === MOCK_BLACKLISTED
+  if (kind === 'token' && token) intel.symbol = 'USDT'
+  if (mockPublicLabels && network === 'mainnet') {
+    const none = { redTag: '', greyTag: '', blueTag: '', publicTag: '' }
+    intel.tags = to === MOCK_SCAM ? { ...none, redTag: 'Fake_Phishing123' } : to === MOCK_EXCHANGE ? { ...none, publicTag: 'Binance-Cold 1' } : null
+  }
+  return intel
+}
+const mockRecipientCheck = (from: string, toIn: string, kind: 'trx' | 'token' | 'call' | 'delegate', token?: string) => {
   const to = toIn.trim()
   const own = [...fileKeys, ...vaultKeys].map((k) => ({ address: k.address, label: `#${k.id}` }))
   const isContract = Object.values(USDT_BY_NET).includes(to)
   // pretend every address we know nothing about is not activated yet, except those ending in "A"
   const known = own.some((o) => o.address === to) || mockContactsFor().some((c) => c.address === to) || MOCK_PAST.includes(to)
   const facts = looksLikeAddress(to) ? { activated: isContract || known || to.endsWith('A'), isContract } : { activated: null, isContract: null }
+  const intel = looksLikeAddress(to) ? mockIntel(to, kind, token) : undefined
   const findings = assessRecipient({
-    to, from, kind, own, contacts: mockContactsFor(), past: MOCK_PAST, historyKnown: true, facts
+    to, from, kind, own, contacts: mockContactsFor(), past: MOCK_PAST, historyKnown: true, facts, intel
   })
-  return { to, facts, findings, historyKnown: true }
+  return { to, facts, findings, historyKnown: true, ...(intel ? { intel } : {}) }
 }
 const saveMockContact = (c: ContactInput): ContactState => {
   const label = c.label.trim()
@@ -657,7 +674,8 @@ export function installMockApi() {
     listContacts: () => wait(contactState),
     saveContact: (c: ContactInput) => { try { return wait(saveMockContact(c)) } catch (e) { return Promise.reject(e) } },
     deleteContact: (id: string) => wait((contactState = { ...contactState, contacts: contactState.contacts.filter((c) => c.id !== id) })),
-    checkRecipient: (from: string, to: string, kind: 'trx' | 'token' | 'call' | 'delegate') => wait(mockRecipientCheck(from, to, kind), 350),
+    checkRecipient: (from: string, to: string, kind: 'trx' | 'token' | 'call' | 'delegate', token?: string) => wait(mockRecipientCheck(from, to, kind, token), 350),
+    intelConfigure: (s: { publicLabels: boolean }) => wait((mockPublicLabels = !!s.publicLabels), 0).then(() => undefined),
     ...pqMock(),
     sendTrx: tx, sendToken: tx, stake: tx, unstake: tx, withdrawUnfrozen: tx, vote: tx, updatePermissions: tx,
     explorerUrl: (id: string) => wait(`https://shasta.tronscan.org/#/transaction/${id}`)
