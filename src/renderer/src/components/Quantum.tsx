@@ -88,14 +88,18 @@ function Audit({ keys }: { keys: PublicKey[] }) {
         <div className="table-scroll">
           <table className="nodes">
             <thead>
-              <tr><th>key</th><th>address</th><th>public key</th><th>risk</th><th>trx</th><th>tokens</th><th>first sent</th></tr>
+              <tr><th>key</th><th>address</th><th>public key</th><th>risk</th><th>trx</th><th>tokens</th><th>first signed</th></tr>
             </thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.address} title={r.advice}>
                   <td>#{id(r.address) ?? '?'}</td>
                   <td className="mono">{short(r.address)}</td>
-                  <td className={r.status === 'exposed' ? 'warn' : ''}>{r.status}</td>
+                  <td className={r.status === 'exposed' ? 'warn' : ''}>
+                    {r.status}
+                    {r.exposedVia && <span className="muted small"> · co-signer of {r.exposedVia.length}</span>}
+                    {r.basis === 'sent-txs' && r.status === 'exposed' && <span className="muted small" title="signatures could not be scanned: any sent tx counts"> · by sent txs</span>}
+                  </td>
                   <td className={r.risk === 'high' ? 'error' : r.risk === 'medium' ? 'warn' : ''}>{r.risk}</td>
                   <td>{r.trx === undefined ? '?' : fmt(r.trx, 2)}</td>
                   <td>{r.tokenSymbols.join(', ') || '—'}</td>

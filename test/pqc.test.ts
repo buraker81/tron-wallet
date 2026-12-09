@@ -87,3 +87,22 @@ describe('commitment statement', () => {
     expect(new TextEncoder().encode(anchorMemo(hash)).length).toBe(69)
   })
 })
+
+describe('classifyExposure with a signer scan', () => {
+  it('owner moved: account sent txs, its own key never signed → hash-only', () => {
+    const r = classifyExposure(input({ firstSentAt: 1, trx: 5000, signature: { forAccounts: [], complete: true } }))
+    expect(r.status).toBe('hash-only')
+    expect(r.basis).toBe('signatures')
+    expect(r.advice).toMatch(/signed by other keys/)
+  })
+  it('incomplete scan without the key falls back to sent txs (conservative)', () => {
+    expect(classifyExposure(input({ firstSentAt: 1, trx: 5000, signature: { forAccounts: [], complete: false } })).status).toBe('exposed')
+  })
+  it('co-signer of another account is exposed even if its own account never sent', () => {
+    const r = classifyExposure(input({ address: 'K', firstSentAt: null, trx: 5000, signature: { seenAt: 7, forAccounts: ['A'], complete: true } }))
+    expect(r.status).toBe('exposed')
+    expect(r.risk).toBe('high')
+    expect(r.exposedVia).toEqual(['A'])
+    expect(r.advice).toMatch(/Co-signed for 1 other account/)
+  })
+})

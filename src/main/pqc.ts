@@ -8,7 +8,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import * as vault from './vault'
 import { getKey, listKeys } from './key'
 import { balances } from './tron'
-import { firstSent } from './history'
+import { firstSent, signersOf } from './history'
 import { tw } from './client'
 import * as pq from './pqcrypto'
 import {
@@ -50,18 +50,49 @@ export function pqStatus(): PqStatus {
 /** One row per key (keys.json + vault, watch-only included) on the current network. Read-only. */
 export async function pqAudit(): Promise<ExposureRow[]> {
   const keys = listKeys()
-  const rows = await Promise.all(
+  const base = await Promise.all(
     keys.map(async (k) => {
       const [sent, bal] = await Promise.allSettled([firstSent(k.address), balances(k.address)])
-      return classifyExposure({
-        address: k.address,
-        canSign: k.canSign,
-        firstSentAt: sent.status === 'fulfilled' ? sent.value : undefined,
-        trx: bal.status === 'fulfilled' ? bal.value.trx : undefined,
-        tokens: bal.status === 'fulfilled' ? bal.value.tokens.filter((t) => t.balance !== null).map((t) => ({ symbol: t.symbol, balance: t.balance as number })) : []
-      })
+      return { k, sent, bal }
     })
   )
+  // signer scan over every wallet account that sent something: which keys signed, when, for whom
+  const seen = new Map<string, { at: number; accounts: Set<string> }>()
+  const complete = new Map<string, boolean>()
+  for (const { k, sent } of base) {
+    if (sent.status !== 'fulfilled' || sent.value === null) continue
+    try {
+      const r = await signersOf(k.address)
+      complete.set(k.address, r.complete)
+      for (const [signer, at] of r.signers) {
+        const e = seen.get(signer) ?? { at, accounts: new Set<string>() }
+        e.at = Math.min(e.at, at)
+        e.accounts.add(k.address)
+        seen.set(signer, e)
+      }
+    } catch {
+      // scan failed: this account falls back to "sent txs = exposed"
+    }
+  }
+  const scanned = (a: string, firstSentAt: number | null) => firstSentAt === null || complete.has(a)
+  const rows = base.map(({ k, sent, bal }) => {
+    const firstSentAt = sent.status === 'fulfilled' ? sent.value : undefined
+    const s = seen.get(k.address)
+    return classifyExposure({
+      address: k.address,
+      canSign: k.canSign,
+      firstSentAt,
+      trx: bal.status === 'fulfilled' ? bal.value.trx : undefined,
+      tokens:
+        bal.status === 'fulfilled'
+          ? bal.value.tokens.filter((t) => t.balance !== null).map((t) => ({ symbol: t.symbol, balance: t.balance as number }))
+          : [],
+      signature:
+        firstSentAt !== undefined && (s || scanned(k.address, firstSentAt))
+          ? { seenAt: s?.at, forAccounts: s ? [...s.accounts] : [], complete: complete.get(k.address) ?? firstSentAt === null }
+          : undefined
+    })
+  })
   return sortByRisk(rows)
 }
 

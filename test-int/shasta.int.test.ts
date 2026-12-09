@@ -96,3 +96,12 @@ describe('shasta history', () => {
     expect(Array.isArray(detectAnomalies(items, { own: [GENESIS], listed: [] }))).toBe(true)
   })
 })
+
+describe('shasta signer recovery (PQ audit)', () => {
+  it('recovers the signer of the genesis account txs', async () => {
+    const { signersOf } = await import('../src/main/history')
+    const r = await signersOf(GENESIS, 200)
+    expect(r.checked).toBeGreaterThan(0)
+    expect(r.signers.has(GENESIS)).toBe(true)
+  })
+})

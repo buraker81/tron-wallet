@@ -20,6 +20,12 @@ export interface ExposureInput {
   trx: number | undefined
   /** listed tokens with a non-null balance */
   tokens: { symbol: string; balance: number }[]
+  /**
+   * Signer scan (signatures recovered from the txs of the wallet's accounts). When given it decides exposure by the
+   * key itself: `seenAt` = first time this key signed anything (own or co-signed tx); `complete` = every tx of this
+   * address was scanned, so "sent txs but never signed by this key" is certain (owner moved to another key).
+   */
+  signature?: { seenAt?: number; forAccounts: string[]; complete: boolean }
 }
 
 export interface ExposureRow {
@@ -31,9 +37,28 @@ export interface ExposureRow {
   /** symbols of tokens with a positive balance */
   tokenSymbols: string[]
   advice: string
+  /** other accounts this key co-signed for (its public key is on chain through them) */
+  exposedVia?: string[]
+  /** how exposure was decided */
+  basis?: 'signatures' | 'sent-txs'
 }
 
-export function classifyExposure(i: ExposureInput): ExposureRow {
+export function classifyExposure(input: ExposureInput): ExposureRow {
+  const sig = input.signature
+  if (!sig || input.firstSentAt === undefined) return { ...classifyBySent(input), basis: 'sent-txs' }
+  const via = sig.forAccounts.filter((a) => a !== input.address)
+  let firstSentAt: number | null | undefined = input.firstSentAt
+  if (sig.seenAt !== undefined) firstSentAt = sig.seenAt
+  else if (sig.complete || input.firstSentAt === null) firstSentAt = null
+  const row = classifyBySent({ ...input, firstSentAt })
+  if (row.status === 'hash-only' && input.firstSentAt !== null) {
+    row.advice = 'This account sent txs, but they were signed by other keys (owner / active moved): this key itself never signed. ' + row.advice
+  }
+  if (via.length) row.advice = `Co-signed for ${via.length} other account${via.length > 1 ? 's' : ''}: its public key is on chain. ` + row.advice
+  return { ...row, exposedVia: via.length ? via : undefined, basis: 'signatures' }
+}
+
+function classifyBySent(i: ExposureInput): ExposureRow {
   const tokenSymbols = i.tokens.filter((t) => t.balance > 0).map((t) => t.symbol)
   const hasTokens = tokenSymbols.length > 0
   const trx = i.trx

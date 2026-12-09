@@ -3,7 +3,7 @@
  * Plain java-tron nodes don't serve these endpoints, so a non-TronGrid active node falls back to the
  * built-in TronGrid host of the same network.
  */
-import { TronWeb } from 'tronweb'
+import { TronWeb, Trx } from 'tronweb'
 import { activeNode, builtinNode, nodeHeaders, nodePolicy, nodeQueueKey, nodeUrl } from './nodes'
 import { checkedFetch, throttled } from './ratelimit'
 import { SUN, getNetwork, toBase58, tw } from './client'
@@ -338,4 +338,49 @@ export async function firstSent(address: string): Promise<number | null> {
   if (body?.success === false) throw new Error(body?.error ?? 'History request failed')
   const row = (body.data ?? []).find((d: any) => d.raw_data)
   return row ? Number(row.block_timestamp ?? row.raw_data?.timestamp ?? Date.now()) : null
+}
+
+/**
+ * Who actually signed the txs an account sent: the signer address of every signature, recovered from the signature
+ * (TronWeb ecRecover). Newest first, up to `maxTxs`. A key is exposed (public key on chain) once it signed anything,
+ * for its own account or as a co-signer of another one; an account whose owner moved to another key may never have
+ * exposed its own key. `complete` = every sent tx was checked.
+ */
+export async function signersOf(
+  address: string,
+  maxTxs = 1000
+): Promise<{ signers: Map<string, number>; checked: number; complete: boolean }> {
+  if (!TronWeb.isAddress(address)) throw new Error('Invalid address')
+  const { node } = source()
+  const signers = new Map<string, number>()
+  let checked = 0
+  let fingerprint: string | undefined
+  do {
+    const url = new URL(`${nodeUrl(node)}/v1/accounts/${address}/transactions`)
+    url.searchParams.set('only_from', 'true')
+    url.searchParams.set('limit', String(PAGE))
+    if (fingerprint) url.searchParams.set('fingerprint', fingerprint)
+    const res = await throttled(nodeQueueKey(node), nodePolicy(node), () =>
+      checkedFetch(url, { headers: nodeHeaders(node), signal: AbortSignal.timeout(20000) })
+    )
+    if (!res.ok) throw new Error(`History request failed: HTTP ${res.status}`)
+    const body: any = await res.json()
+    if (body?.success === false) throw new Error(body?.error ?? 'History request failed')
+    const rows = (body.data ?? []).filter((d: any) => d.raw_data && d.signature?.length)
+    for (const d of rows) {
+      checked++
+      try {
+        const r = Trx.ecRecover({ txID: d.txID, raw_data: d.raw_data, raw_data_hex: d.raw_data_hex, signature: d.signature } as any)
+        const time = Number(d.block_timestamp ?? d.raw_data.timestamp)
+        for (const a of Array.isArray(r) ? r : [r]) {
+          const prev = signers.get(a)
+          if (prev === undefined || time < prev) signers.set(a, time)
+        }
+      } catch {
+        // malformed / unverifiable row: skip
+      }
+    }
+    fingerprint = body.data?.length ? body.meta?.fingerprint : undefined
+  } while (fingerprint && checked < maxTxs)
+  return { signers, checked, complete: !fingerprint }
 }
