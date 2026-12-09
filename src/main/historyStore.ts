@@ -163,8 +163,8 @@ export async function loadFeedItems(
   return { writable, stored, processed, total }
 }
 
-/** raw rows counted per step of `countRows` */
-const COUNT_WINDOW = 2500
+/** raw rows counted per step of `countRows` (small: on a cold, contended disk a 2500-row window took ~190 ms) */
+export const COUNT_WINDOW = 500
 
 /**
  * Raw rows of a feed, counted in keyset windows over the (time, uid) index with the event loop free in between.

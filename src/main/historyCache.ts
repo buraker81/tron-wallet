@@ -421,12 +421,17 @@ async function account(network: string, address: string): Promise<Account> {
       const r = await loadFeedItems(d, network, address, feed, ctx, (rows) => processRows(address, feed, rows), sink, yieldNow, total)
       if (r.writable) acc.storeCtx[feed] = ctx
     }
-    // receipts: one query (the table stays small: at most RECEIPT_BUDGET new rows per sync)
-    let seen = 0
-    for (const rec of d.prepare('SELECT * FROM receipts WHERE network=?').all(network) as any[]) {
-      const tid = cols.txids.find(String(rec.txid))
-      if (tid >= 0) for (const r of cols.tokenRows(tid)) if (cols.isIncoming(r)) cols.patchReceipt(r, rec)
-      if (++seen % 10_000 === 0) await yieldNow()
+    // receipts in keyset pages (15k rows in one query blocked ~50 ms on the bench account)
+    const page = d.prepare('SELECT * FROM receipts WHERE network=? AND txid > ? ORDER BY txid LIMIT 2000')
+    for (let after = ''; ; ) {
+      const recs = page.all(network, after) as any[]
+      for (const rec of recs) {
+        const tid = cols.txids.find(String(rec.txid))
+        if (tid >= 0) for (const r of cols.tokenRows(tid)) if (cols.isIncoming(r)) cols.patchReceipt(r, rec)
+      }
+      if (recs.length < 2000) break
+      after = String(recs[recs.length - 1].txid)
+      await yieldNow()
     }
     cols.compact()
     accounts.set(key, acc)

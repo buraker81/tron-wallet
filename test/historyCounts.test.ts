@@ -1,7 +1,7 @@
 // W45: raw row counts without COUNT(*) on the hot path — sliced count, stored count tied to sync.synced_at.
 import { describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
-import { bumpRowCount, countRows, createItemTables, moveRowCount, saveRowCount, storedRowCount } from '../src/main/historyStore'
+import { COUNT_WINDOW, bumpRowCount, countRows, createItemTables, moveRowCount, saveRowCount, storedRowCount } from '../src/main/historyStore'
 
 function db(rows: number, ties = false): DatabaseSync {
   const d = new DatabaseSync(':memory:')
@@ -25,12 +25,13 @@ const now = () => Promise.resolve()
 
 describe('row counts', () => {
   it('countRows walks the index in windows and matches COUNT(*)', async () => {
-    for (const [n, ties] of [[0, false], [1, false], [2499, false], [2500, true], [2501, false], [7500, true], [12345, true]] as const) {
+    const W = COUNT_WINDOW
+    for (const [n, ties] of [[0, false], [1, false], [W - 1, false], [W, true], [W + 1, false], [3 * W, true], [5 * W + 123, true]] as const) {
       const d = db(n, ties)
       let yields = 0
       const got = await countRows(d, 'shasta', 'A', 'all', async () => void yields++)
       expect(got).toBe(n)
-      expect(yields).toBe(n < 2500 ? 0 : Math.floor(n / 2500))
+      expect(yields).toBe(n < W ? 0 : Math.floor(n / W))
     }
   })
 
