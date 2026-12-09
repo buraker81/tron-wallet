@@ -42,6 +42,7 @@ merge. Agents working in parallel do **not** edit this file (they report back; t
 | W22 message signing / verify, account name, explicit activation | 3bece03 |
 | W21 Ledger (vault key source, device signing, hash fallback) | merged |
 | W24 Ledger offline signing + message signing | e03455b |
+| W49 account list at scale (search, sort, groups, hide zero, keyboard, virtualised) | merged |
 | W48 diagnostics panel (settings → diagnostics, copy report) | merged |
 | W46 network efficiency (request cache + in-flight sharing, ~33% fewer requests; `npm run bench:requests`) · W47 counterparties view | merged |
 | W43 accessibility (axe e2e, keyboard e2e) · W44 portfolio over time · W45 columnar history engine (main lag per step ≤ 25 ms warm, heap ~30 MB with 100k rows; `npm run bench:app`) | merged |

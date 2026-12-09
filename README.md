@@ -342,6 +342,13 @@ arrow keys move through tab groups and tabs, Up/Down through addresses, Escape c
 dialogs keep focus inside. Errors of a failed action show at the top of the tab, not only in the log. In offline mode
 only sign-tx and messages are available.
 
+## Account list
+
+The sidebar scales to hundreds of addresses: search (address, label, group; `/` focuses it), sort (default, balance,
+label), collapsible groups with counts and the TRX total of signable keys (watch-only never counted), hide zero
+balances, full keyboard navigation (arrows, Home / End, Enter). Long lists are virtualised. Groups of vault keys are
+stored encrypted in the vault, others in `groups.json`.
+
 ## Diagnostics
 
 Settings → **diagnostics**: main-process event-loop lag (max / p95 over the last minute), memory, the slowest IPC
