@@ -138,7 +138,8 @@ tunable thresholds, fees burned by senders of incoming txs via background receip
 quantum tab (PQ exposure audit, hybrid X25519+ML-KEM-768 vault backup signed with ML-DSA-65, ML-DSA commitments),
 batch payouts (CSV) + pre-sign review modal (in `runTx`, always on for mainnet), live alerts (desktop notifications
 from live hits, `liveAlerts.ts`), portfolio USD values (Tronscan price list, mainnet only), history CSV export,
-Shasta integration suite.
+Shasta integration suite, insights cost planner, permission wizard (templates, lock-out checks) + permission
+health findings (also advisor suggestions).
 
 ## Goals / open items
 

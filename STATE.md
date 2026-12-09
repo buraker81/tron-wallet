@@ -21,11 +21,16 @@ merge. Agents working in parallel do **not** edit this file (they report back; t
 | W5 batch payouts + pre-sign review | fcb3057 |
 | W6 live alerts + portfolio values | 8677e2a |
 | Shasta integration suite, history CSV export | 421f442, 6c6a53f |
+| PQ audit by recovered signers, live fake-token rule, sent txids persisted, staked portfolio value | 5f26361, ed21118, 585873d, 42b6a5c |
+| Insights cost planner | 854834d |
+| W9 permission wizard (templates) + permission health (advisor) | 089cf06 |
 | G6 contract tab: read (decoded) / send via `contractCall` builder, estimate with revert reason | cfb1bf7 |
 
 ## In progress
 
-Nothing. Last integration check on origin/main: build green, `npm test` 193/193, `npm run test:shasta` 10/10,
+W7 review on every form + UX pass (`w7-review-ux`), W8 approvals center (`w8-approvals`).
+
+Previously: nothing. Last integration check on origin/main: build green, `npm test` 193/193, `npm run test:shasta` 10/10,
 Electron dev start clean.
 
 ## Open (not started)
