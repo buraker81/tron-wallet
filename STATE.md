@@ -17,16 +17,23 @@ merge. Agents working in parallel do **not** edit this file (they report back; t
 | W1 insights: anomaly rules, incoming fees (receipts), advisor | a871e39 |
 | W2 key migration wizard (sweep / rotate) | 3408c49 |
 | W4 contacts, recipient guards, receive QR, command palette | 18bb588 |
+| W3 quantum tab: PQ exposure audit, PQ backup, ML-DSA commitments | 30db3db |
+| W5 batch payouts + pre-sign review | fcb3057 |
+| W6 live alerts + portfolio values | 8677e2a |
+| Shasta integration suite, history CSV export | 421f442, 6c6a53f |
 | G6 contract tab: read (decoded) / send via `contractCall` builder, estimate with revert reason | cfb1bf7 |
 
 ## In progress
 
-W3 PQC readiness (`w3-pqc`), W5 batch payouts + review (`w5-batch-review`), W6 live alerts + portfolio
-(`w6-alerts-portfolio`) — see `docs/decisions/0001-wallet-flows-roadmap.md`.
-
-Previously: nothing. Last integration check on origin/main: `npm run build` green, `npm test` 84/84, Electron dev start clean.
+Nothing. Last integration check on origin/main: build green, `npm test` 193/193, `npm run test:shasta` 10/10,
+Electron dev start clean.
 
 ## Open (not started)
+
+- Review modal for the other forms (stake, delegate, vote, contract, permissions); today send-trx / send-token / batch.
+- PQ audit: also co-signer exposure (keys that only signed for other accounts) and permission keys.
+- Live alerts: fake-token rule live (needs metadata for unlisted contracts); `external-out` memory survives restarts.
+- Portfolio: optionally count staked / unstaking TRX.
 
 - Contract tab extras: tuples / nested arrays, ABI fetch from chain, raw tx JSON builder.
 

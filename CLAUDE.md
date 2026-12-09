@@ -134,7 +134,11 @@ send-token, live / history labels, per-token balance chart + history token filte
 (`vault.deriveAt`, missing indexes shown per seed, helpers in `src/shared/hd.ts`), vitest unit tests, node network
 check (genesis block per network), contract tab (custom contract read / send), insights tab (anomaly detection with
 tunable thresholds, fees burned by senders of incoming txs via background receipts, optimization advisor), migrate tab
-(sweep to a new address / rotate keys), contacts + recipient safety guards + receive QR + command palette (Cmd/Ctrl+K).
+(sweep to a new address / rotate keys), contacts + recipient safety guards + receive QR + command palette (Cmd/Ctrl+K),
+quantum tab (PQ exposure audit, hybrid X25519+ML-KEM-768 vault backup signed with ML-DSA-65, ML-DSA commitments),
+batch payouts (CSV) + pre-sign review modal (in `runTx`, always on for mainnet), live alerts (desktop notifications
+from live hits, `liveAlerts.ts`), portfolio USD values (Tronscan price list, mainnet only), history CSV export,
+Shasta integration suite.
 
 ## Goals / open items
 
