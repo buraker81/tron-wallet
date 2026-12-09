@@ -17,3 +17,4 @@ contacts.json
 offline.json
 test-results/
 playwright-report/
+bench/.data/

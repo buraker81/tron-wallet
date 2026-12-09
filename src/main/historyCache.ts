@@ -144,6 +144,9 @@ function insert(
   return { added, fresh, min, max }
 }
 
+/** exposed for the benchmark harness (simulates a sync page arriving) */
+export const insertRows = insert
+
 // ---------- sync ----------
 
 const running = new Map<string, { stop: boolean; done: Promise<HistoryFeedStatus[]> }>()
