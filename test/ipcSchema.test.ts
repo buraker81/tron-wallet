@@ -25,7 +25,7 @@ const VALID: Record<string, unknown[][]> = {
   createMnemonic: [['seed', 12], ['seed', 24, 'pass']], importMnemonic: [['seed', 'abandon abandon about'], ['seed', 'abandon about', 'p']],
   deriveNext: [['ab12cd34ef56', 3], ['ab12cd34ef56', 1, 'hd']], deriveAt: [['ab12cd34ef56', 7], ['ab12cd34ef56', 7, 'label']],
   createRandomKey: [['rnd']], importPrivateKey: [['imp', 'a'.repeat(64)], ['imp', '0x' + 'B'.repeat(64)]], addWatchOnly: [['w', A]],
-  ledgerStatus: [[]], ledgerList: [[0, 5]], ledgerAdd: [[0, 'ledger']], importKeysFile: [[]], renameKey: [[3, 'new']], deleteKey: [[3]],
+  ledgerStatus: [[]], ledgerList: [[0, 5]], ledgerAdd: [[0, 'ledger']], importKeysFile: [[]], renameKey: [[3, 'new']], setKeyGroup: [[3, 'cold'], [3, '']], renameGroup: [['cold', 'vault']], deleteGroup: [['cold']], deleteKey: [[3]],
   revealPrivateKey: [[3, PW]], revealMnemonic: [['ab12cd34ef56', PW]],
   backupExport: [[{ mnemonicIds: ['ab12cd34ef56'], keyIds: [1, 2], contacts: true, recurring: true, nodes: true, nodeKeys: false, policies: true }, PW, 'backup pw']], backupCounts: [[]], backupPick: [[]],
   backupPreview: [['bp']], backupRestore: [['bp', PW], ['bp', PW, { wallet: true, nodes: true, nodeKeys: true }]],

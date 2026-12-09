@@ -11,6 +11,7 @@ import { BalancesPanel } from './components/BalancesPanel'
 import { NETWORK_LABELS, NodesModal } from './components/NodesModal'
 import { CreateVaultModal, UnlockModal, VaultBar, VaultModal, type VaultSection } from './components/Vault'
 import { AccountActions } from './components/AccountActions'
+import { AccountList, GroupsModal } from './components/AccountList'
 import type { PendingEntry } from './components/SignTx'
 import { parsePayUri, type PayRequest } from '../../shared/payUri'
 import type { PayCtx } from './components/PayRequest'
@@ -152,6 +153,7 @@ export default function App() {
     }
   })
   const [showSettings, setShowSettings] = useState(false)
+  const [showGroups, setShowGroups] = useState(false)
   // ---- first-run checklist (ADR 0024): auto-shown while there are no keys, re-openable from settings ----
   const [onboardingDismissed, setOnboardingDismissed] = useState(() => localStorage.getItem(ONBOARDING_KEY) === 'dismissed')
   const [onboardingOpen, setOnboardingOpen] = useState(false)
@@ -619,14 +621,6 @@ export default function App() {
     btns[n].focus()
     btns[n].click()
   }
-  const listKeys = (e: React.KeyboardEvent<HTMLElement>) => {
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
-    const items = [...e.currentTarget.querySelectorAll<HTMLElement>(':scope > li')]
-    const i = items.indexOf(document.activeElement as HTMLElement)
-    if (i < 0) return
-    e.preventDefault()
-    items[Math.min(items.length - 1, Math.max(0, i + (e.key === 'ArrowDown' ? 1 : -1)))].focus()
-  }
   const dismissOnboarding = () => {
     localStorage.setItem(ONBOARDING_KEY, 'dismissed')
     setOnboardingDismissed(true)
@@ -773,61 +767,17 @@ export default function App() {
             )}
           </div>
           {keysError && <div className="error pad">{keysError}</div>}
-          <ul className="addr-list" aria-label="addresses" onKeyDown={listKeys}>
-            {keys.map((k) => {
-              const b = balances[k.address]
-              return (
-                <li
-                  key={k.id}
-                  className={`${k.id === selectedId ? 'sel' : ''} ${flash.has(k.address) ? 'flash' : ''}`}
-                  tabIndex={0}
-                  aria-current={k.id === selectedId ? 'true' : undefined}
-                  aria-label={`address ${k.id}${k.label ? ` ${k.label}` : ''}`}
-                  onClick={() => setSelectedId(k.id)}
-                  onKeyDown={(e) => {
-                    if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-                      e.preventDefault()
-                      setSelectedId(k.id)
-                    }
-                  }}
-                >
-                  <div className="addr-line">
-                    <span className="addr-id">{String(k.id).padStart(2, '0')}</span>
-                    <span>{short(k.address)}</span>
-                    <span className={`src src-${k.source}`}>{k.source === 'file' ? 'file' : k.source}</span>
-                    <button
-                      className="copy"
-                      aria-label={`copy address ${k.id}`}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        copy(k.address)
-                      }}
-                    >
-                      {copied === k.address ? 'copied' : 'copy'}
-                    </button>
-                  </div>
-                  {k.label && <div className="addr-label">{k.label}</div>}
-                  <div className="addr-bal">
-                    {b ? (
-                      <>
-                        {fmt(b.trx, 2)} trx
-                        {sidebarTokens(b).map((x) => (
-                          <span key={x.id}> · {fmt(x.balance!, 2)} {x.symbol.toLowerCase()}</span>
-                        ))}
-                        {!b.activated && <> · inactive</>}
-                      </>
-                    ) : balanceErrors[k.address] ? (
-                      <span className="error" title={balanceErrors[k.address]}>
-                        failed to load
-                      </span>
-                    ) : (
-                      '…'
-                    )}
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
+          <AccountList
+            keys={keys}
+            balances={balances}
+            balanceErrors={balanceErrors}
+            selectedId={selectedId}
+            onSelect={setSelectedId}
+            flash={flash}
+            copied={copied}
+            onCopy={copy}
+            onManageGroups={() => setShowGroups(true)}
+          />
         </aside>
 
         <main>
@@ -1089,6 +1039,7 @@ export default function App() {
           onClose={() => setContactsModal(undefined)}
         />
       )}
+      {showGroups && <GroupsModal keys={keys} onClose={() => setShowGroups(false)} />}
       {showSettings && (
         <Settings
           network={network}
@@ -1211,8 +1162,6 @@ export default function App() {
   )
 }
 
-/** Non-zero token balances for the compact sidebar line: at most two, built-in USDT first. */
-const sidebarTokens = (b: Balances) => (b.tokens ?? []).filter((x) => x.balance).slice(0, 2)
 
 /** One log line for a tx seen by live mode. */
 function LiveLine({ h, url, keys }: { h: LiveActivity; url?: string; keys: PublicKey[] }) {

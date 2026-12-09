@@ -60,11 +60,28 @@ const SEED_VAULT_KEYS: PublicKey[] = [
   { id: 4, address: 'TQpzvGQ9Xzn2UfVTn9uvBRV9riqSjvZ1U7', source: 'hd', canSign: true, label: 'multisig/1', hd: { mnemonicId: 'm1', index: 1, path: "m/44'/195'/0'/0/1" } },
   { id: 5, address: 'TGzz8gjYiYRqpfmDwnLxfgPuLVNmpCswVp', source: 'watch', canSign: false, label: 'co-signer' }
 ]
-let vaultKeys: PublicKey[] = EMPTY ? [] : SEED_VAULT_KEYS
+/** `?mock=many`: ~200 accounts (hd, random, watch-only, a few groups), vault unlocked, to exercise the account list at scale */
+const MANY = typeof location !== 'undefined' && new URLSearchParams(location.search).get('mock') === 'many'
+const manyKeys = (): PublicKey[] =>
+  Array.from({ length: 196 }, (_, i): PublicKey => {
+    const id = 100 + i
+    const address = 'TManyAcct' + String(id).padStart(3, '0') + 'ABCDEFGHJKLMNPQRSTUVWXYZ23'.slice(0, 22)
+    const watch = i % 7 === 3
+    return {
+      id,
+      address,
+      source: watch ? 'watch' : i % 5 === 0 ? 'random' : 'hd',
+      canSign: !watch,
+      label: i % 4 === 0 ? undefined : watch ? `watch ${i}` : `${['', 'treasury', 'payroll', 'hot'][i % 4]} ${i}`,
+      hd: !watch && i % 5 !== 0 ? { mnemonicId: 'm1', index: 10 + i, path: `m/44'/195'/0'/0/${10 + i}` } : undefined,
+      group: i % 11 === 0 ? 'cold' : i % 13 === 0 ? 'exchanges' : undefined
+    }
+  })
+let vaultKeys: PublicKey[] = EMPTY ? [] : MANY ? [...SEED_VAULT_KEYS, ...manyKeys()] : SEED_VAULT_KEYS
 const MOCK_BACKUP_COUNTS: Record<BackupSectionId, number> = { recurring: 2, invoices: 3, nfts: 1, tokens: 2, nodes: 2, policies: 2 }
 /** time of the last backup export in this mock session (null = never), read by the checkup */
 let mockLastBackup: number | null = null
-let vault: VaultStatus = { exists: !EMPTY, unlocked: false, path: '/Users/you/projects/tron_wallet/vault.json', autoLockMinutes: 90 }
+let vault: VaultStatus = { exists: !EMPTY, unlocked: MANY, path: '/Users/you/projects/tron_wallet/vault.json', autoLockMinutes: 90 }
 // nextIndex 4 with keys at /0 and /1 only: /2 and /3 show up as missing (removed) indexes
 let seeds: MnemonicInfo[] = EMPTY ? [] : [{ id: 'm1', name: 'multisig', words: 12, hasPassphrase: false, nextIndex: 4, derived: 2, indexes: [0, 1], createdAt: Date.now() }]
 /** derived / indexes always follow the current vault keys (deleting a key opens a gap) */
@@ -92,6 +109,14 @@ const keys = () => [...(EMPTY ? [] : fileKeys), ...(vault.unlocked ? vaultKeys :
 const nextId = () => Math.max(...fileKeys.map((k) => k.id), ...vaultKeys.map((k) => k.id)) + 1
 /** the fake device has two addresses (index 0 and 1; higher indexes repeat them) */
 const MOCK_LEDGER = ['TKTX96CBxr5kvhjsDHcqoiPWZageGxoTW3', 'TCo75zcxTuWn5nnFqZUeK5socdVnG11f2T']
+
+/** set (or clear with '') the group of every key matching `pick`, in both stores */
+const mockRegroup = (pick: (k: PublicKey) => boolean, group: string) => {
+  const set = (k: PublicKey): PublicKey => (pick(k) ? { ...k, group: group || undefined } : k)
+  vaultKeys = vaultKeys.map(set)
+  for (let i = 0; i < fileKeys.length; i++) fileKeys[i] = set(fileKeys[i])
+  changed()
+}
 
 const addVaultKey = (k: Omit<PublicKey, 'id'>) => {
   const key = { ...k, id: nextId() }
@@ -153,6 +178,11 @@ const balances: Record<string, Balances> = {
   [SEED_VAULT_KEYS[1].address]: bal(SEED_VAULT_KEYS[1].address, 0, 0, false),
   [SEED_VAULT_KEYS[2].address]: bal(SEED_VAULT_KEYS[2].address, 310.4, 25)
 }
+if (MANY)
+  manyKeys().forEach((k, i) => {
+    // about a third are empty (a few of those inactive), the rest hold between 1 and ~5000 trx
+    balances[k.address] = i % 3 === 1 ? bal(k.address, 0, 0, i % 9 !== 1) : bal(k.address, Math.round(((i * 7919) % 5000) * 100) / 100 + 1, i % 6 === 0 ? 12 : 0)
+  })
 
 let network: NetworkId = 'shasta'
 let nodes: NodeState = {
@@ -734,6 +764,9 @@ export function installMockApi() {
     onLedgerPrompt: (cb: any) => (ledgerListeners.add(cb), () => ledgerListeners.delete(cb)),
     importKeysFile: () => wait({ added: 0, skipped: 2 }),
     renameKey: (id: number, label: string) => wait((vaultKeys = vaultKeys.map((k) => (k.id === id ? { ...k, label } : k)), changed())),
+    setKeyGroup: (id: number, group: string) => wait(mockRegroup((k) => k.id === id, group.trim())),
+    renameGroup: (from: string, to: string) => wait(mockRegroup((k) => k.group === from, to.trim())),
+    deleteGroup: (name: string) => wait(mockRegroup((k) => k.group === name, '')),
     deleteKey: (id: number) => wait((vaultKeys = vaultKeys.filter((k) => k.id !== id), changed())),
     revealPrivateKey: (_id: number, pw: string) => (pw === 'wrong' ? Promise.reject(new Error('Wrong password')) : wait('9f1c'.repeat(16), 300)),
     revealMnemonic: () => wait({ phrase: PHRASE }, 300),
