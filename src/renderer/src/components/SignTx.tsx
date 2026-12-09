@@ -71,7 +71,7 @@ export function SignTx({ keys, network, pending, json, setJson, onUpdated, onDon
     return () => {
       alive = false
     }
-  }, [json, network])
+  }, [json, network, offline])
 
   // keep the countdown fresh
   useEffect(() => {
@@ -248,14 +248,14 @@ export function SignTx({ keys, network, pending, json, setJson, onUpdated, onDon
           )}
           {summary.offline ? (
             <div className="field">
-              <span>
-                signatures: {summary.signatures}
-                {summary.approved.length > 0 ? ` (by ${summary.approved.map(short).join(', ')})` : ''}
-              </span>
-              <span className="muted small">
-                {summary.statusMessage}. The permission {summary.permissionId === 0 ? 'owner' : `id ${summary.permissionId}`} of {short(summary.owner)} decides
-                whose signature counts.
-              </span>
+              <span>signatures: {summary.signatures}</span>
+              {summary.approved.length > 0 && (
+                <div className="mono-wrap small">signed by {summary.approved.join(', ')}</div>
+              )}
+              <div className="muted small">
+                {summary.statusMessage}. The {summary.permissionId === 0 ? 'owner permission' : `permission id ${summary.permissionId}`} of the
+                account decides whose signature counts.
+              </div>
             </div>
           ) : (
           <div className="field">
