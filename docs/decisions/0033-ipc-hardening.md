@@ -127,8 +127,13 @@ are passed to the handler. A rejection returns `{ok:false, error:"Invalid reques
 logged once with `console.warn` (path and kind only, never the value).
 
 Addresses accept base58 (`T` + 33 chars) or `41` + 40 hex; the base58 checksum is left to TronWeb in the handler.
-Recipient fields typed by the user (`sendTrx.to`, `checkRecipient.to`, contacts) are short free strings on purpose:
-an invalid address must reach the handler to produce the "not a valid address" message the review modal shows.
+Addresses that come from a key of the wallet use the strict format. Fields the user types (`sendTrx.to`,
+`checkRecipient.to`, `balances`, `addWatchOnly`, contacts, recurring, contract / NFT / approval addresses,
+`verifyMessage.expected`) are short free strings (`typedAddress`, at most 128 characters) on purpose: an invalid
+address must reach the handler to produce the "not a valid address" message the UI shows, and the builders re-check.
+Two objects are restored from stored state and are rebuilt with `strip` (unknown keys dropped instead of rejected):
+the anomaly parameters (localStorage, merged over defaults) and `NodeConfig` (the edit form sends the stored object
+back). `explorerUrl('')` is legal (the UI asks for the explorer prefix).
 
 ## Tests
 

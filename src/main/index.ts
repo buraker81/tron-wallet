@@ -38,6 +38,7 @@ import { redactSecrets } from '../shared/redact'
 import * as cold from './cold'
 import { allowPermission } from './cameraPermission'
 import { initOffline, offlineStatus, setOffline } from './offline'
+import { IPC_SCHEMAS, IpcValidationError, senderAllowed, validateChannel } from './ipcSchema'
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -47,7 +48,13 @@ function createWindow(): void {
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
-      sandbox: true
+      sandbox: true,
+      // explicit (W35, ADR 0033): these are the defaults today, pinned so a future change can't loosen them silently
+      nodeIntegration: false,
+      nodeIntegrationInSubFrames: false,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
+      webviewTag: false
     }
   })
   const appUrl = process.env.ELECTRON_RENDERER_URL
@@ -115,11 +122,32 @@ function setMenu(): void {
   )
 }
 
-// Wrap handlers so errors reach the renderer as readable messages.
+// Wrap handlers so errors reach the renderer as readable messages. Every channel needs a schema in ipcSchema.ts:
+// the renderer is untrusted, so arguments are validated here before the handler runs (W35, ADR 0033).
 function handle(channel: string, fn: (...args: any[]) => any): void {
-  ipcMain.handle(channel, async (_e, ...args) => {
+  if (!IPC_SCHEMAS[channel]) {
+    // a channel without a schema must not be reachable; in development fail loudly so it gets one
+    if (!app.isPackaged) throw new Error(`IPC channel "${channel}" has no schema in src/main/ipcSchema.ts`)
+    ipcMain.handle(channel, () => ({ ok: false, error: 'Request refused' }))
+    return
+  }
+  ipcMain.handle(channel, async (e, ...args) => {
+    if (!senderAllowed(e.senderFrame?.url, e.senderFrame === e.sender.mainFrame, process.env.ELECTRON_RENDERER_URL)) {
+      console.warn(`[ipc] ${channel}: refused, sender is not the app window`)
+      return { ok: false, error: 'Request refused' }
+    }
     try {
-      return { ok: true, data: await fn(...args) }
+      let clean: unknown[]
+      try {
+        clean = validateChannel(channel, args)
+      } catch (err) {
+        if (err instanceof IpcValidationError) {
+          console.warn(`[ipc] ${channel}: rejected, ${err.message}`)
+          return { ok: false, error: `Invalid request: ${err.message}` }
+        }
+        throw err
+      }
+      return { ok: true, data: await fn(...clean) }
     } catch (err: any) {
       let error = err?.message ?? String(err)
       try {
