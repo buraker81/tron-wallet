@@ -3,16 +3,27 @@
 // after each step of a history / insights walk (`heap` = V8 heap, `arrayBuffers` = typed arrays outside it, e.g. the
 // columnar history index of ADR 0042) and, since W50, the history engine process's lag / heap (ADR 0047). Scratch
 // key/node files; the bench cache is read, never the real one.
+//   --json            print the steps as one JSON document (CI artifact) instead of the human lines
+//   --max-lag=<ms>    exit 1 when the main-process or engine lag of a history / insights step exceeds it (report only
+//                     without the flag)
+//   writes a markdown table to $GITHUB_STEP_SUMMARY when set. Data folder: BENCH_DATA (default bench/.data).
 import { _electron as electron } from 'playwright'
-import { mkdtempSync, writeFileSync, existsSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, existsSync, appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-const ROOT = new URL('..', import.meta.url).pathname
+import { fileURLToPath } from 'node:url'
+import { createRequire } from 'node:module'
+const ROOT = fileURLToPath(new URL('..', import.meta.url))
+const args = process.argv.slice(2)
+const JSON_OUT = args.includes('--json')
+const MAX_LAG = Number(args.find((a) => a.startsWith('--max-lag='))?.slice(10) || 0)
+const DATA = process.env.BENCH_DATA || join(ROOT, 'bench/.data')
+const steps = []
 const dir = mkdtempSync(join(tmpdir(), 'tron-wallet-bench-app-'))
 writeFileSync(join(dir, 'keys.json'), JSON.stringify([{ id: 1, address: 'TXyZjVcYurrbE43b2MfMtN34uA3tJL85zy', privateKey: '11'.repeat(32) }]))
-if (!existsSync(join(ROOT, 'bench/.data/cache.sqlite'))) throw new Error('run `npm run bench` once first (builds bench/.data)')
+if (!existsSync(join(DATA, 'cache.sqlite'))) throw new Error('run `npm run bench` once first (builds bench/.data)')
 const env = { ...process.env, KEYS_FILE: join(dir, 'keys.json'), NODES_FILE: join(dir, 'nodes.json'), VAULT_FILE: join(dir, 'vault.json'),
-  TOKENS_FILE: join(dir, 'tokens.json'), CONTACTS_FILE: join(dir, 'contacts.json'), CACHE_FILE: join(ROOT, 'bench/.data/cache.sqlite') }
+  TOKENS_FILE: join(dir, 'tokens.json'), CONTACTS_FILE: join(dir, 'contacts.json'), CACHE_FILE: join(DATA, 'cache.sqlite') }
 const app = await electron.launch({ args: [ROOT, `--user-data-dir=${join(dir, 'ud')}`], cwd: ROOT, env })
 await app.evaluate(() => {
   let last = performance.now(); globalThis.__lag = []
@@ -34,7 +45,8 @@ const report = async (label) => {
     return d.engine
   })
   const engine = e?.lag ? `| engine ${e.state} lag max ${Math.round(e.lag.max)} ms heap ${Math.round(e.memory.heapUsed / 1e6)} rss ${Math.round(e.memory.rss / 1e6)}` : `| engine ${e?.state ?? 'n/a'}`
-  console.log(label.padEnd(28), 'main lag max', main.max, 'ms (>50ms x' + main.over50 + ') heap', main.heap, 'arrayBuffers', main.ab, 'rss', main.rss, '| renderer longtasks', r.long, 'max', r.max, 'sum', r.sum, 'heap', r.heap, engine)
+  steps.push({ step: label, main, renderer: r, engine: e?.lag ? { state: e.state, lagMax: Math.round(e.lag.max), heap: Math.round(e.memory.heapUsed / 1e6), rss: Math.round(e.memory.rss / 1e6) } : { state: e?.state ?? 'n/a' } })
+  if (!JSON_OUT) console.log(label.padEnd(28), 'main lag max', main.max, 'ms (>50ms x' + main.over50 + ') heap', main.heap, 'arrayBuffers', main.ab, 'rss', main.rss, '| renderer longtasks', r.long, 'max', r.max, 'sum', r.sum, 'heap', r.heap, engine)
 }
 await page.waitForTimeout(3000); await report('startup')
 const groups = page.locator('nav[aria-label="tab groups"] button')
@@ -49,3 +61,19 @@ await tab(0, 'send-trx'); await page.waitForTimeout(3000); await report('back to
 await tab(3, 'history'); await page.waitForTimeout(4000); await report('history again (warm)')
 
 await app.close()
+
+const info = { platform: process.platform, arch: process.arch, node: process.version, electron: createRequire(import.meta.url)('electron/package.json').version }
+const gated = steps.filter((x) => /^(history|insights)/.test(x.step))
+const over = gated.filter((x) => x.main.max > MAX_LAG || (x.engine.lagMax ?? 0) > MAX_LAG)
+const failed = MAX_LAG > 0 && over.length > 0
+if (JSON_OUT) console.log(JSON.stringify({ info, maxLagMs: MAX_LAG || null, failed, steps }, null, 2))
+if (process.env.GITHUB_STEP_SUMMARY) {
+  const rows = steps.map((x) => `| ${x.step} | ${x.main.max} | ${x.main.over50} | ${x.main.heap} | ${x.engine.lagMax ?? '-'} | ${x.engine.heap ?? '-'} | ${x.renderer.long} | ${x.renderer.max} |`)
+  appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
+    `### bench:app on ${info.platform}/${info.arch} (Electron ${info.electron}, Node ${info.node})`, '',
+    '| step | main lag max ms | main lag >50ms | main heap MB | engine lag max ms | engine heap MB | renderer longtasks | renderer longest ms |',
+    '|---|---:|---:|---:|---:|---:|---:|---:|', ...rows, '',
+    MAX_LAG ? (failed ? `Over the ${MAX_LAG} ms limit: ${over.map((x) => x.step).join(', ')}` : `All history / insights steps within ${MAX_LAG} ms`) : 'Report only (no --max-lag).', ''
+  ].join('\n'))
+}
+if (failed) { console.error(`lag over ${MAX_LAG} ms in: ${over.map((x) => x.step).join(', ')}`); process.exit(1) }

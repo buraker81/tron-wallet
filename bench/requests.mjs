@@ -9,7 +9,8 @@ import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
-const ROOT = new URL('..', import.meta.url).pathname
+import { fileURLToPath } from 'node:url'
+const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const BUDGET_FILE = join(ROOT, 'bench/requests.budget.json')
 const update = process.argv.includes('--update')
 const dir = mkdtempSync(join(tmpdir(), 'tron-wallet-bench-req-'))

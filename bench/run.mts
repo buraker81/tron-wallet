@@ -2,7 +2,7 @@
  * Main-process benchmark: every IPC-facing function that touches the history cache, on a synthetic ~100k-row
  * account. Reports total ms and the longest event-loop block per scenario (what makes a window "Not Responding").
  *   npm run bench            builds bench/.data on first use (needs the network once), then measures
- *   npm run bench -- --rebuild | --reps=5 | --json
+ *   npm run bench -- --rebuild | --reps=5 | --json | --offline (build from bench/fixtures, no network; or BENCH_OFFLINE=1)
  */
 import { DATA, GENESIS } from './env.mts'
 import { existsSync } from 'node:fs'
@@ -15,7 +15,7 @@ const JSON_OUT = args.includes('--json')
 const LIMIT_MS = 100
 
 if (args.includes('--rebuild') || !existsSync(join(DATA, 'cache.sqlite'))) {
-  const r = spawnSync(process.execPath, ['--import', 'tsx', join(import.meta.dirname, 'build.mts')], { stdio: 'inherit' })
+  const r = spawnSync(process.execPath, ['--import', 'tsx', join(import.meta.dirname, 'build.mts'), ...(args.includes('--offline') ? ['--offline'] : [])], { stdio: 'inherit' })
   if (r.status) process.exit(r.status)
 }
 

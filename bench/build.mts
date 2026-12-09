@@ -1,34 +1,68 @@
 /**
  * Builds the synthetic benchmark cache: syncs the Shasta genesis account once (network), then inflates the cache
  * to ~100k rows by copying real rows with new txids / uids / times / counterparties. Deterministic (seeded PRNG).
- *   npx tsx bench/build.ts [rows=100000]
+ *   npx tsx bench/build.mts [rows=100000] [--offline]
+ * `--offline` (or BENCH_OFFLINE=1) builds the same shape from the committed fixtures in bench/fixtures/ (real raw
+ * rows of the public Shasta genesis account) without any network: used by CI. Deterministic.
  */
 import { DATA, GENESIS } from './env.mts'
 import { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
-import { rmSync } from 'node:fs'
+import { rmSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { TronWeb } from 'tronweb'
 
-const TARGET = Number(process.argv[2] || 100_000)
+const OFFLINE = process.argv.includes('--offline') || process.env.BENCH_OFFLINE === '1'
+const TARGET = Number(process.argv.slice(2).find((a) => /^\d+$/.test(a)) || 100_000)
 
 const { setNetwork } = await import('../src/main/client')
-const { syncHistory, cachePath, setHost } = await import('../src/main/historyEngine')
+const hc = await import('../src/main/historyEngine')
+const { syncHistory, cachePath, setHost } = hc
 setHost((await import('../src/main/historyHost')).localHost())
 const { rowTime, rowUid } = await import('../src/main/history')
 
 for (const f of ['cache.sqlite', 'cache.sqlite-wal', 'cache.sqlite-shm']) rmSync(join(DATA, f), { force: true })
 setNetwork('shasta')
-console.log('syncing the Shasta genesis account (once)...')
-const status = await syncHistory(GENESIS)
-console.log(status.map((s) => `${s.feed}: ${s.count}`).join(', '))
+const fixture = (f: string): any[] => JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', f + '.json'), 'utf8'))
+if (OFFLINE) {
+  console.log('offline: base rows from bench/fixtures')
+  hc.clearHistory(GENESIS) // opens the cache and creates the schema
+} else {
+  console.log('syncing the Shasta genesis account (once)...')
+  const status = await syncHistory(GENESIS)
+  console.log(status.map((s) => `${s.feed}: ${s.count}`).join(', '))
+}
 
 const db = new DatabaseSync(cachePath())
 const seeds = (feed: string) =>
-  (db.prepare("SELECT raw FROM rows WHERE network='shasta' AND address=? AND feed=? ORDER BY time DESC LIMIT 2000").all(GENESIS, feed) as any[]).map((r) => JSON.parse(r.raw))
+  OFFLINE ? fixture(feed) : (db.prepare("SELECT raw FROM rows WHERE network='shasta' AND address=? AND feed=? ORDER BY time DESC LIMIT 2000").all(GENESIS, feed) as any[]).map((r) => JSON.parse(r.raw))
 const tpl = { all: seeds('all'), trc20: seeds('trc20'), usdt: seeds('usdt') }
 console.log(`templates: all ${tpl.all.length}, trc20 ${tpl.trc20.length}, usdt ${tpl.usdt.length}`)
 if (!tpl.all.length) throw new Error('no history synced (offline?)')
+if (OFFLINE) {
+  // the fixtures are the "synced" part: the sync state says the account is complete, like after a full sync
+  const ins = db.prepare('INSERT OR IGNORE INTO rows (network, address, feed, uid, time, raw) VALUES (?, ?, ?, ?, ?, ?)')
+  const st = db.prepare('INSERT OR REPLACE INTO sync (network, address, feed, newest, oldest, complete, synced_at) VALUES (?, ?, ?, ?, ?, 1, ?)')
+  db.exec('BEGIN')
+  for (const feed of ['all', 'trc20', 'usdt'] as const) {
+    let lo = Infinity
+    for (const r of (tpl as any)[feed]) {
+      ins.run('shasta', GENESIS, feed, rowUid(feed, r), rowTime(feed, r), JSON.stringify(r))
+      lo = Math.min(lo, rowTime(feed, r))
+    }
+    st.run('shasta', GENESIS, feed, Date.now(), lo, Date.now())
+  }
+  // daily balances of the last ~1000 days (a slow deterministic walk)
+  const bd = db.prepare('INSERT OR REPLACE INTO balance_days (network, address, day, trx) VALUES (?, ?, ?, ?)')
+  let bal = 800_000
+  for (let i = 999; i >= 0; i--) {
+    bal += ((i * 7919) % 13) - 6
+    bd.run('shasta', GENESIS, new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10), bal)
+  }
+  db.prepare('INSERT OR REPLACE INTO balance_sync (network, address, from_day, source) VALUES (?, ?, ?, ?)')
+    .run('shasta', GENESIS, new Date(Date.now() - 999 * 86_400_000).toISOString().slice(0, 10), 'fixtures')
+  db.exec('COMMIT')
+}
 
 // mulberry32
 let s = 0x9e3779b9

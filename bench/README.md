@@ -219,3 +219,16 @@ Before / after (alternating builds, 7 runs per cell, median ms, machine busy so 
 | first contentful paint | 569-584 | 497-500 |
 | interactive | 535-547 | 461-462 |
 | renderer entry chunk | 1516 KB | 330 KB (741 KB total in 32 lazy chunks) |
+
+## CI (W51)
+
+`.github/workflows/ci.yml` runs build, unit, e2e, `test:electron`, then the benches on `windows-latest` and
+`macos-latest` (report only; no secrets, nothing published). The bench account comes from `npm run bench -- --offline`
+(or `BENCH_OFFLINE=1`): `bench/build.mts` inflates the real raw rows in `bench/fixtures/*.json` (public Shasta
+genesis account) to 100k rows, no network. Locally, offline and network-built data gave the same picture (history
+steps 3-30 ms main lag, engine 3-29 ms; `bench` all scenarios under 100 ms; the offline cold load is slower because
+the stored items are built on first use).
+
+`node bench/app.mjs --json` prints the steps as JSON, `--max-lag=<ms>` exits 1 when a history / insights step
+exceeds it, `$GITHUB_STEP_SUMMARY` gets a markdown table, `BENCH_DATA` picks the data folder. The workflow uploads
+`ci-out/` (`bench-main.txt`, `bench-app.json`) as the `bench-<os>` artifact.

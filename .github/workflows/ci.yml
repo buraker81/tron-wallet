@@ -1,0 +1,99 @@
+# CI: build, unit tests, e2e (mock renderer), real-Electron smoke test, and the 100k-row benchmarks on Windows and
+# macOS runners. Report only: no secrets, no publishing, no release builds. The bench account is generated offline
+# from bench/fixtures (ADR 0001, phase 19), so the numbers do not depend on the network.
+name: ci
+
+on:
+  push:
+    branches: [main, w51-ci] # w51-ci: temporary, so a run is visible before the first merge (remove after)
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
+    env:
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: install
+        run: npm ci
+        timeout-minutes: 15
+
+      - name: build (typecheck + bundle)
+        run: npm run build
+        timeout-minutes: 10
+
+      - name: unit tests
+        run: npm test
+        timeout-minutes: 10
+
+      - name: install Playwright Chromium (e2e only)
+        run: npx playwright install --with-deps chromium
+        timeout-minutes: 10
+
+      - name: e2e (mock renderer)
+        run: npm run test:e2e
+        timeout-minutes: 15
+
+      - name: Electron smoke test (every tab through the real preload / IPC)
+        run: npm run test:electron
+        timeout-minutes: 10
+
+      - name: bench data (offline, 100k rows) and main-process bench
+        run: |
+          mkdir -p ci-out
+          npm run bench -- --offline | tee ci-out/bench-main.txt
+          {
+            echo "### bench (history engine, in-process) on ${{ matrix.os }}"
+            echo
+            sed -n '/^| scenario/,$p' ci-out/bench-main.txt
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+        timeout-minutes: 15
+
+      - name: bench:app (real app, main / engine lag, heap)
+        # report only: add --max-lag=<ms> here to start failing on regressions
+        run: node bench/app.mjs --json > ci-out/bench-app.json
+        timeout-minutes: 10
+
+      - name: upload results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bench-${{ matrix.os }}
+          path: ci-out/
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report-${{ matrix.os }}
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 7
