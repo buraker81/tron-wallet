@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Tron Wallet app icon: flat, terminal-like (ADR 0036 palette). Rendered to icon.png by scripts/render-icon.cjs -->
+  <rect width="1024" height="1024" fill="#131312"/>
+  <rect x="88" y="88" width="848" height="848" fill="none" stroke="#3a3933" stroke-width="12"/>
+  <!-- T -->
+  <rect x="248" y="300" width="400" height="88" fill="#e8e6de"/>
+  <rect x="404" y="300" width="88" height="424" fill="#e8e6de"/>
+  <!-- cursor block -->
+  <rect x="584" y="636" width="192" height="88" fill="#e5655a"/>
+</svg>

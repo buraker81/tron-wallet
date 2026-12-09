@@ -1,14 +1,16 @@
+# Icon: build/icon.png (1024 px, from build/icon.svg via `npx electron scripts/render-icon.cjs`); .ico / .icns are made from it.
 # Installers: `npm run dist` (current platform), `npm run dist:mac`, `npm run dist:win`, `npm run dist:linux`.
 # No code signing / notarization: macOS needs right-click -> Open on first launch, Windows shows SmartScreen.
 appId: dev.tronwallet.app
-productName: tron-wallet
-copyright: tron-wallet
+productName: Tron Wallet
+copyright: Tron Wallet
 directories:
   output: dist
   buildResources: build
 # Only the electron-vite output; production node_modules (tronweb + deps) are added automatically.
 files:
   - out/**
+  - resources/**
   - package.json
   - '!**/*.map'
 asar: true
@@ -25,7 +27,7 @@ mac:
   extendInfo:
     NSCameraUsageDescription: "Scan a transaction QR code from another device (sign-tx, only when you press scan)."
 dmg:
-  artifactName: ${productName}-${version}-mac-${arch}.${ext}
+  artifactName: tron-wallet-${version}-mac-${arch}.${ext}
 win:
   target:
     - target: nsis
@@ -34,12 +36,15 @@ nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
-  artifactName: ${productName}-${version}-win-${arch}-setup.${ext}
+  artifactName: tron-wallet-${version}-win-${arch}-setup.${ext}
+  shortcutName: Tron Wallet
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
 linux:
   target:
     - target: AppImage
       arch: [x64]
   category: Finance
 appImage:
-  artifactName: ${productName}-${version}-linux-${arch}.${ext}
+  artifactName: tron-wallet-${version}-linux-${arch}.${ext}
 publish: null

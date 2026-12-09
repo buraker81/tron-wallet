@@ -1,8 +1,10 @@
+import './dataDir' // first: fixes the data folder before any module reads it
 import { app, BrowserWindow, ipcMain, Menu, nativeTheme, session, shell } from 'electron'
 import { dirname, join } from 'node:path'
 import os from 'node:os'
 import { performance } from 'node:perf_hooks'
 import { existsSync, mkdirSync } from 'node:fs'
+import icon from '../../resources/icon.png?asset'
 import { getAddress, listKeys, keysPath, loadFileKeys } from './key'
 import * as vault from './vault'
 import * as groups from './groups'
@@ -61,6 +63,8 @@ function createWindow(): void {
     width: 1200,
     height: 820,
     title: 'Tron Wallet',
+    // Windows / Linux taskbar icon in dev (packaged builds use the installer's .ico); macOS uses the bundle icon
+    ...(process.platform === 'darwin' ? {} : { icon }),
     // W42: created hidden and shown once the page has painted its first frame (themed by main.tsx before render), so
     // there is no white flash in dark theme; backgroundColor (the --bg of the OS theme) covers resizes and reloads
     show: false,
@@ -200,6 +204,7 @@ function handle(channel: string, fn: (...args: any[]) => any): void {
 
 app.whenReady().then(() => {
   mark('appReady')
+  if (process.platform === 'darwin' && !app.isPackaged) app.dock?.setIcon(icon) // dev: the packaged bundle has its own
   denyPermissions()
   initOffline() // before any window or request: a saved offline mode is active from the first call
   vault.initVault(

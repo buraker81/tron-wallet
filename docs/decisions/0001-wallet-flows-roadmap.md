@@ -438,3 +438,8 @@ Decisions:
 - No secrets in CI (no API keys, no funded keys); network-dependent suites (`test:shasta`) stay local.
 - The bench account for CI is generated offline from fixtures (deterministic), not synced from Shasta.
 - CI never builds release artifacts or publishes anything; it only reports.
+
+Amendment (2026-12-09, user request "install it on Windows as a desktop app"): a separate, manually triggered
+`package` workflow builds the unsigned Windows installer on a Windows runner and keeps it as a 14-day workflow
+artifact. It uses no secrets and publishes nothing (no releases). The app is now "Tron Wallet" with its own icon
+(`build/icon.svg`); the data folder stays `tron-wallet` (`src/main/dataDir.ts`).
