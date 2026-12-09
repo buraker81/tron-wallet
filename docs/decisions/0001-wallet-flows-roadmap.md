@@ -349,3 +349,18 @@ Decisions:
 - W35: validation lives next to the handler registration (`src/main/ipcSchema.ts`), pure and unit-tested; a bad
   call returns `{ok:false, error}` like any other failure and is logged once. No new dependency (no zod).
 - W36: no behaviour change in the app; every fix explained in the final report.
+
+## Phase 13 (decided 2026-12-09)
+
+| # | Workstream | Owner | Branch |
+|---|---|---|---|
+| W37 | Energy rental: compare burn vs stake vs rent for the user's real usage (insights cost planner) and rent energy on-chain through JustLend DAO's energy rental contract (rent / return / view orders), mainnet + Nile if deployed | agent (sonnet) | `w37-rental` |
+| W38 | UX consistency pass 2: one layout grammar across the 30+ tabs (headers, form widths, button placement, units, number formatting, loading / empty / error), copy review (`design:ux-copy`), screenshot-based critique (`design:design-critique`) | agent (sonnet) | `w38-ux2` |
+| — | `test:electron` extended to fill forms and run fee estimates through real IPC | coordinator | main |
+
+Decisions:
+- W37: only the official JustLend energy rental contract (address verified from JustLend docs and on-chain code,
+  pinned per network in a table, never user-supplied); rent goes through `BUILDERS` + review + policies; show the
+  rental's real cost (rent + deposit / security, refund on return) before signing. No other rental marketplaces
+  (off-chain, custodial, or API-key based).
+- W38: no new features; changes are visual / copy / consistency only; e2e and test:electron must stay green.
