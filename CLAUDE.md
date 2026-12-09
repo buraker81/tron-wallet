@@ -23,6 +23,8 @@ plain CSS (`src/renderer/src/styles.css`, CSS variables, light/dark themes). No 
   - `nodes.ts` `nodes.json`: built-in TronGrid nodes per network + custom nodes; API key in header or URL
     (`/<key>` or `{key}` placeholder); pacing policy per node; genesis check (`checkNode`; save rejects a node
     whose block 0 is another known network)
+  - `requestCache.ts` short TTL cache + in-flight sharing for whitelisted read endpoints (never builders / sign /
+    broadcast; flushed on broadcast and new blocks; `fresh()` bypasses). ADR 0043
   - `ratelimit.ts` per-host queue + retry on 429/403/503 (TronGrid "suspended for N s")
   - `tron.ts` reads (balances, SRs, permissions, delegations, rewards) and the **`BUILDERS` registry**: one unsigned
     tx builder per action, shared by send (`runAction`) and fee estimate
