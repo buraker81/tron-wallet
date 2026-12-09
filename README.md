@@ -342,6 +342,13 @@ arrow keys move through tab groups and tabs, Up/Down through addresses, Escape c
 dialogs keep focus inside. Errors of a failed action show at the top of the tab, not only in the log. In offline mode
 only sign-tx and messages are available.
 
+## Diagnostics
+
+Settings → **diagnostics**: main-process event-loop lag (max / p95 over the last minute), memory, the slowest IPC
+channels, provider request counts and the history index size per loaded account, refreshed while open. **copy
+report** puts a plain-text summary on the clipboard to paste into a bug report: channel and endpoint names and numbers
+only (no addresses, txids, amounts, labels or keys; custom node hosts appear as `custom-host`).
+
 ## Backup sections
 
 The encrypted backup can also carry recurring templates, invoices, NFT collections, the token list, custom nodes and
