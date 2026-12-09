@@ -208,3 +208,33 @@ W17 owns the receive modal and adds a small hook into the send forms (append-onl
   app's format; no wide standard exists for TRON — check and cite if one does). QR + copy in the receive modal.
 - Pasting a `tron:` URI (or scanning it with the W11 scanner) into a send form fills address / token / amount /
   memo; unknown tokens are not added silently (offer to add); amounts parsed with `toRawUnits`.
+
+## Phase 6 (decided 2026-12-09)
+
+| # | Workstream | Owner | Branch |
+|---|---|---|---|
+| W18 | Settings center + intel follow-ups (history labels, blacklisted incoming senders) | agent (sonnet) | `w18-settings` |
+| W19 | Reminders: withdrawable unstakes, claimable rewards, delegation lock expiry, inbox expiry | agent (sonnet) | `w19-reminders` |
+| W20 | End-to-end UI smoke tests (Playwright against the mock renderer) | agent (sonnet) | `w20-e2e` |
+
+Ownership: W18 owns a new settings modal and `intel.ts` / history label plumbing; W19 owns a new `reminders`
+module and the alerts integration (`alerts.ts` append-only); W20 only adds test files, config and npm scripts
+(no app code changes except `data-testid` attributes if strictly needed, append-only).
+
+### W18 decisions
+- One settings modal (header) collecting: review on/off, live alerts rules / quiet mode, public labels (Tronscan),
+  anomaly params link, theme, offline mode, price display. Settings keep their current storage; the modal is a view.
+- History: Tronscan labels for counterparties when public labels are on (cached, batched, budget per load).
+- Incoming USDT from blacklisted senders: batched `isBlackListed` over distinct senders of the loaded window,
+  budget 50 per sync, cached 24 h; becomes an anomaly flag (append-only rule).
+
+### W19 decisions
+- Pure `src/shared/reminders.ts`: from balances / rewards / delegations / inbox → due items (withdrawable unstake,
+  rewards claimable (24 h since last claim), delegation lock ending within 24 h, inbox tx expiring within 1 h).
+- Shown as a small "due" list (insights + header count); desktop notification once per item (reuse alerts quiet
+  mode). Never signs anything; each item links to the form, pre-filled.
+
+### W20 decisions
+- Playwright (devDependency) runs the renderer with the mock (vite config in repo, port fixed), Chromium only.
+- Tests: every tab renders without console errors (light / dark), send-trx review flow (mock), palette, group
+  shortcuts, payment-request paste, inbox sign. `npm run test:e2e`; not part of `npm test` (needs a browser download).
