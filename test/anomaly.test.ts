@@ -111,3 +111,22 @@ describe('incoming fee totals', () => {
     expect(t.fee).toBe(0) // none paid by this address
   })
 })
+
+describe('blacklisted-sender', () => {
+  const usdtIn = (from: string, p: Partial<HistoryItem> = {}) =>
+    item({ kind: 'trc20', counterparty: from, value: 50, unit: 'usdt', sign: 1, direction: 'in', isUsdt: true, ...p })
+  const withBl = (xs: HistoryItem[], bl: string[]) => detectAnomalies(xs, { ...ctx, blacklisted: bl }).map((a) => a.rule)
+
+  it('flags incoming USDT from a blacklisted sender only', () => {
+    expect(withBl([usdtIn(OTHER)], [OTHER])).toContain('blacklisted-sender')
+    expect(withBl([usdtIn(OTHER)], [FRIEND])).not.toContain('blacklisted-sender')
+    expect(withBl([usdtIn(OTHER)], [])).not.toContain('blacklisted-sender')
+  })
+  it('ignores outgoing transfers and non-USDT tokens', () => {
+    expect(withBl([usdtIn(OTHER, { sign: -1, direction: 'out', paidByMe: true })], [OTHER])).not.toContain('blacklisted-sender')
+    expect(withBl([usdtIn(OTHER, { isUsdt: false, unit: 'fake' })], [OTHER])).not.toContain('blacklisted-sender')
+  })
+  it('is high severity', () => {
+    expect(detectAnomalies([usdtIn(OTHER)], { ...ctx, blacklisted: [OTHER] }).find((a) => a.rule === 'blacklisted-sender')?.severity).toBe('high')
+  })
+})

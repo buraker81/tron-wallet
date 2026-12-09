@@ -9,7 +9,7 @@ const channels = [
   'getNetwork', 'setNetwork', 'balances', 'listSRs', 'srRewards', 'getPermissions',
   'sendTrx', 'sendToken', 'listTokens', 'addToken', 'removeToken', 'stake', 'unstake', 'withdrawUnfrozen', 'vote', 'cancelUnstakes', 'delegationInfo', 'getMemoFee', 'estimateTx', 'rewardInfo', 'claimRewards', 'liveSet', 'alertsConfigure', 'prices', 'historyQuery', 'historyAnomalies', 'historyExport', 'advice', 'historySync', 'historyStop', 'historyClear', 'balanceHistory', 'txReceipt', 'inspectTx', 'getOffline', 'setOffline', 'buildUnsigned', 'saveTxFile', 'openTxFile', 'signTx', 'broadcastTx', 'inboxList', 'inboxAdd', 'inboxRemove', 'delegate', 'undelegate',
   'updatePermissions', 'explorerUrl', 'contractRead', 'contractCall', 'contractAbi', 'approvals',
-  'listContacts', 'saveContact', 'deleteContact', 'checkRecipient', 'intelConfigure',
+  'listContacts', 'saveContact', 'deleteContact', 'checkRecipient', 'intelConfigure', 'historyLabels',
 ]
 
 const api: Record<string, (...args: any[]) => unknown> = {}

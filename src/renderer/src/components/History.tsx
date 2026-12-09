@@ -1,5 +1,6 @@
 import { ANOMALY_RULES, SEVERITY_ORDER, type AnomalyRule, type Severity } from '../../../shared/anomaly'
 import { loadAnomalyParams } from '../anomalyParams'
+import { usePublicLabels } from '../intelSettings'
 import { Fragment, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   Balances,
@@ -214,6 +215,29 @@ export function History({ from, keys, network, balances }: {
       ]),
     [keys, contacts]
   )
+
+  // W18: Tronscan labels of the counterparties on this page (public labels on, mainnet): 30 distinct addresses per
+  // load, asked in chunks of 10 so the first labels appear quickly (main paces the requests, 1 per second)
+  const publicLabels = usePublicLabels()
+  const [tags, setTags] = useState<Record<string, { level: 'scam' | 'caution' | 'label'; label: string }>>({})
+  const pageKey = (res?.rows ?? []).map((r) => r.txid).join(',')
+  useEffect(() => {
+    if (!publicLabels || network !== 'mainnet' || !res) return
+    const todo = [...new Set(res.rows.flatMap((r) => (r.counterparty && !labels.has(r.counterparty) && !(r.counterparty in tags) ? [r.counterparty] : [])))].slice(0, 30)
+    if (!todo.length) return
+    let alive = true
+    ;(async () => {
+      for (let i = 0; i < todo.length && alive; i += 10) {
+        const chunk = todo.slice(i, i + 10)
+        const got = await window.api.historyLabels(chunk).catch(() => ({}))
+        // mark looked-up addresses even without a tag, so they are not asked again on this page
+        if (alive) setTags((t) => ({ ...Object.fromEntries(chunk.map((a) => [a, undefined as any])), ...t, ...got }))
+      }
+    })()
+    return () => {
+      alive = false
+    }
+  }, [pageKey, publicLabels, network])
 
   // balance series: TRX from Tronscan (cached per day); tokens rebuilt in the main process from cached transfers
   const series = seriesSel === 'trx' || tokenList.some((x) => x.address === seriesSel) ? seriesSel : 'trx'
@@ -520,6 +544,15 @@ export function History({ from, keys, network, balances }: {
                   <td className="nowrap" title={x.counterparty}>
                     {x.counterparty ? short(x.counterparty) : ''}{' '}
                     <span className="muted">{x.counterparty ? labels.get(x.counterparty) : ''}</span>
+                    {publicLabels && network === 'mainnet' && x.counterparty && tags[x.counterparty] && (
+                      <span
+                        className={tags[x.counterparty].level === 'label' ? 'muted' : 'warn'}
+                        title="Public label from tronscan (third-party data)"
+                      >
+                        {' '}
+                        [{tags[x.counterparty].label}]
+                      </span>
+                    )}
                     {x.counterparty && addContact && !labels.has(x.counterparty) && (
                       <button className="link small" title="Save this address to contacts" onClick={() => addContact(x.counterparty!)}>
                         + contact

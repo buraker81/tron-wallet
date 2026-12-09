@@ -281,13 +281,15 @@ for (const x of mockAll) if (x.type === 'UnfreezeBalanceV2') x.kind = 'unstake'
   mockAll.push(base({ time: t - 864e5, type: 'Transfer', kind: 'transfer', direction: 'in', sign: 1, value: 500, unit: 'trx', amount: '500 trx', counterparty: others[2], paidByMe: false }))
   mockAll.push(base({ time: t - 864e5 + 40e3, type: 'Transfer', kind: 'transfer', direction: 'out', sign: -1, value: 499, unit: 'trx', amount: '499 trx', counterparty: 'TSweepBotXXXXXXXXXXXXXXXXXXXXXXXXx' }))
   mockAll.push(base({ time: t - 2 * 864e5, type: 'TriggerSmart', kind: 'contract-call', counterparty: USDT, amount: 'approve unlimited', method: '095ea7b3', tokenContract: USDT, approval: { spender: 'TSpenderUnknown1111111111111111111x', unlimited: true, amount: '115792089237316195423570985008687907853269984665640564039457584007913129639935' }, feeTrx: 0, energy: 22000, bandwidth: 313 }))
+  // W18: incoming USDT from a blacklisted sender (same address as MOCK_BLACKLISTED, defined further down)
+  mockTrc20.push(base({ time: t - 3600e3, type: 'USDT transfer', kind: 'trc20', direction: 'in', sign: 1, value: 75, unit: 'usdt', amount: '75 usdt', counterparty: 'TBad' + 'B'.repeat(30), paidByMe: false, isUsdt: true, tokenContract: USDT, bandwidth: 0 }))
   for (const x of mockTrc20) if (x.direction === 'in' && rnd() < 0.7) Object.assign(x, { receipt: true, feeTrx: 13.39, fees: { ...x.fees, energy: 13.0455, bandwidth: 0.345 }, energy: 64285, bandwidth: 345 })
 }
 mockAll.sort((a, b) => b.time - a.time)
 const mockAnomalies = (params?: any) =>
   detectAnomalies(
     mergeFeeds(mockAll, mockTrc20),
-    { own: [...fileKeys, ...vaultKeys].map((k) => k.address), listed: [{ contract: USDT, symbol: 'USDT' }] },
+    { own: [...fileKeys, ...vaultKeys].map((k) => k.address), listed: [{ contract: USDT, symbol: 'USDT' }], blacklisted: [MOCK_BLACKLISTED] },
     { ...DEFAULT_ANOMALY_PARAMS, ...params }
   )
 mockTrc20.sort((a, b) => b.time - a.time)
@@ -711,6 +713,21 @@ export function installMockApi() {
     saveContact: (c: ContactInput) => { try { return wait(saveMockContact(c)) } catch (e) { return Promise.reject(e) } },
     deleteContact: (id: string) => wait((contactState = { ...contactState, contacts: contactState.contacts.filter((c) => c.id !== id) })),
     checkRecipient: (from: string, to: string, kind: 'trx' | 'token' | 'call' | 'delegate', token?: string) => wait(mockRecipientCheck(from, to, kind, token), 350),
+    historyLabels: (addresses: string[]) =>
+      wait(
+        mockPublicLabels && network === 'mainnet'
+          ? Object.fromEntries(
+              [...new Set(addresses)].slice(0, 30).flatMap((a): [string, { level: 'scam' | 'label'; label: string }][] =>
+                a === others[1] || a === MOCK_EXCHANGE
+                  ? [[a, { level: 'label', label: 'Binance-Cold 1' }]]
+                  : a === MOCK_SCAM || a === MOCK_BLACKLISTED
+                    ? [[a, { level: 'scam', label: 'Fake_Phishing123' }]]
+                    : []
+              )
+            )
+          : {},
+        400
+      ),
     intelConfigure: (s: { publicLabels: boolean }) => wait((mockPublicLabels = !!s.publicLabels), 0).then(() => undefined),
     sendTrx: tx, sendToken: tx, stake: tx, unstake: tx, withdrawUnfrozen: tx, vote: tx, updatePermissions: tx,
     explorerUrl: (id: string) => wait(`https://shasta.tronscan.org/#/transaction/${id}`)
@@ -720,7 +737,7 @@ export function installMockApi() {
     'balances', 'listSRs', 'getPermissions', 'sendTrx', 'sendToken', 'stake', 'unstake', 'withdrawUnfrozen', 'vote',
     'cancelUnstakes', 'delegate', 'undelegate', 'claimRewards', 'updatePermissions', 'delegationInfo', 'rewardInfo',
     'getMemoFee', 'estimateTx', 'prices', 'historySync', 'balanceHistory', 'txReceipt', 'approvals', 'advice',
-    'checkRecipient', 'broadcastTx', 'testNode', 'checkNode', 'contractRead', 'contractCall', 'liveSet'
+    'checkRecipient', 'historyLabels', 'broadcastTx', 'testNode', 'checkNode', 'contractRead', 'contractCall', 'liveSet'
   ]
   for (const name of NEEDS_NETWORK) {
     const fn = api[name]

@@ -1,0 +1,138 @@
+import { useState } from 'react'
+import type { LiveAlertSettings } from '../../../shared/liveAlerts'
+import { DEFAULT_ANOMALY_PARAMS } from '../../../shared/anomaly'
+import type { NetworkId } from '../../../shared/types'
+import { loadAnomalyParams, saveAnomalyParams } from '../anomalyParams'
+import { setPublicLabels, setShowPrices, usePublicLabels, useShowPrices } from '../intelSettings'
+import { AlertRules } from './AlertsModal'
+
+/**
+ * Settings center (W18, docs/decisions/0018-settings.md): one place for the toggles that used to crowd the header.
+ * A view over the existing storage: every control calls the same setter the old button used.
+ */
+export function Settings({
+  network,
+  reviewOn,
+  onReview,
+  alertSettings,
+  onAlerts,
+  liveOn,
+  theme,
+  onTheme,
+  offline,
+  onOffline,
+  onInsights,
+  onClose
+}: {
+  network: NetworkId
+  reviewOn: boolean
+  onReview: (on: boolean) => void
+  alertSettings: LiveAlertSettings
+  onAlerts: (s: LiveAlertSettings) => void
+  liveOn: boolean
+  theme: 'light' | 'dark'
+  onTheme: (t: 'light' | 'dark') => void
+  offline: boolean | undefined
+  onOffline: () => void
+  onInsights: () => void
+  onClose: () => void
+}) {
+  const publicLabels = usePublicLabels()
+  const showPrices = useShowPrices()
+  const [, setVersion] = useState(0) // re-read the anomaly params after a reset
+  const params = loadAnomalyParams()
+  const keys = Object.keys(DEFAULT_ANOMALY_PARAMS) as (keyof typeof DEFAULT_ANOMALY_PARAMS)[]
+  const changed = keys.filter((k) => params[k] !== DEFAULT_ANOMALY_PARAMS[k]).length
+  const mainnet = network === 'mainnet'
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal settings" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          settings
+          <button className="ghost" onClick={onClose}>
+            close
+          </button>
+        </div>
+        <div className="modal-body">
+          <section className="set-sec">
+            <h4>review</h4>
+            <label className="check">
+              <input type="checkbox" checked={mainnet || reviewOn} disabled={mainnet} onChange={(e) => onReview(e.target.checked)} />
+              <span>
+                review before sign (decoded tx, signers, fee, risks)
+                <span className="muted small block">Always on for mainnet; optional on testnets.</span>
+              </span>
+            </label>
+          </section>
+
+          <section className="set-sec">
+            <h4>alerts</h4>
+            <AlertRules settings={alertSettings} liveOn={liveOn} onChange={onAlerts} />
+          </section>
+
+          <section className="set-sec">
+            <h4>privacy</h4>
+            <label className="check">
+              <input type="checkbox" checked={publicLabels} onChange={(e) => void setPublicLabels(e.target.checked)} />
+              <span>
+                public labels (tronscan)
+                <span className="muted small block">
+                  Look up tags of recipients and history counterparties on tronscan (mainnet only). Sends those
+                  addresses and your IP to a third party. Off by default.
+                </span>
+              </span>
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={showPrices} onChange={(e) => setShowPrices(e.target.checked)} />
+              <span>
+                usd prices
+                <span className="muted small block">Portfolio values from the tronscan price list (mainnet only). Off = no price request.</span>
+              </span>
+            </label>
+          </section>
+
+          <section className="set-sec">
+            <h4>anomaly thresholds</h4>
+            <p className="muted small">
+              {changed ? `${changed} of ${keys.length} thresholds differ from the defaults.` : 'Defaults in use.'}
+            </p>
+            <div className="actions">
+              <button onClick={onInsights}>edit in insights</button>
+              <button
+                disabled={!changed}
+                onClick={() => {
+                  saveAnomalyParams(undefined)
+                  setVersion((v) => v + 1)
+                }}
+              >
+                reset to defaults
+              </button>
+            </div>
+          </section>
+
+          <section className="set-sec">
+            <h4>appearance</h4>
+            <nav className="seg small-seg">
+              {(['light', 'dark'] as const).map((t) => (
+                <button key={t} className={theme === t ? 'on' : ''} onClick={() => onTheme(t)}>
+                  {t}
+                </button>
+              ))}
+            </nav>
+          </section>
+
+          <section className="set-sec">
+            <h4>offline mode</h4>
+            <label className="check">
+              <input type="checkbox" checked={!!offline} disabled={offline === undefined} onChange={onOffline} />
+              <span>
+                offline: block every network request
+                <span className="muted small block">For signing on an air-gapped machine. Use sign-tx to review and sign from a file or QR.</span>
+              </span>
+            </label>
+          </section>
+        </div>
+      </div>
+    </div>
+  )
+}

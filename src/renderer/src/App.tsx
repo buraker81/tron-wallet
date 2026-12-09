@@ -3,7 +3,7 @@ import type { AccountPermissions, Balances, ContactState, LiveActivity, LiveStat
 import type { PriceResult } from '../../shared/types'
 import { DEFAULT_ALERT_SETTINGS, type LiveAlert, type LiveAlertSettings } from '../../shared/liveAlerts'
 import { fmtUsd, sumValues, valueBalances } from '../../shared/portfolio'
-import { AlertsModal } from './components/AlertsModal'
+import { Settings } from './components/Settings'
 import { TxContext, fmt, short } from './ui'
 import { SendToken, SendTrx } from './components/Send'
 import { TokensModal } from './components/TokensModal'
@@ -27,7 +27,7 @@ import type { PayCtx } from './components/PayRequest'
 import { Palette, type RunnableCommand } from './components/Palette'
 import { REVIEW_KEY, ReviewModal, reviewSetting, type TxReview } from './components/Review'
 import { Batch } from './components/Batch'
-import { syncPublicLabels } from './intelSettings'
+import { syncPublicLabels, useShowPrices } from './intelSettings'
 import { Approvals } from './components/Approvals'
 
 // tab groups (ADR 0014): the single source of truth for the tab bar, Cmd/Ctrl+1..9 and the palette
@@ -121,7 +121,8 @@ export default function App() {
       return DEFAULT_ALERT_SETTINGS
     }
   })
-  const [showAlerts, setShowAlerts] = useState(false)
+  const [showSettings, setShowSettings] = useState(false)
+  const showPrices = useShowPrices()
   const [priceResult, setPriceResult] = useState<PriceResult>()
   const [showPalette, setShowPalette] = useState(false)
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
@@ -235,14 +236,14 @@ export default function App() {
         .then((r) => alive && setPriceResult(r))
         .catch((e) => alive && setPriceResult({ network, prices: {}, error: e.message }))
     setPriceResult(undefined)
-    if (offline !== false) return
+    if (offline !== false || !showPrices) return
     load()
     const t = setInterval(load, 300_000)
     return () => {
       alive = false
       clearInterval(t)
     }
-  }, [network, offline])
+  }, [network, offline, showPrices])
   const prices = priceResult && priceResult.network === network ? priceResult : undefined
   const wallet =
     prices && !prices.unsupported
@@ -567,26 +568,11 @@ export default function App() {
           <span key={liveStatus?.block} className="live-dot" />
           {liveOn ? (liveStatus?.block ? `#${liveStatus.block.toLocaleString('en-US')}` : 'live…') : 'live'}
         </button>
-        <button
-          className="ghost"
-          title={network === 'mainnet' ? 'Review before sign is always on for mainnet' : 'Show a review screen (decoded tx, signers, fee, risks) before signing'}
-          disabled={network === 'mainnet'}
-          onClick={() => setReviewOn((v) => !v)}
-        >
-          review {network === 'mainnet' || reviewOn ? 'on' : 'off'}
-        </button>
         <button className="ghost" onClick={() => setShowTokens(true)} disabled={!tokenState}>
           tokens
         </button>
         <button className="ghost" onClick={() => setContactsModal({})} disabled={!contactState}>
           contacts
-        </button>
-        <button
-          className="ghost"
-          title={`Live alerts: ${alertSettings.quiet ? 'quiet (log only)' : 'desktop notifications on'}. Rules and quiet mode.`}
-          onClick={() => setShowAlerts(true)}
-        >
-          alerts{alertSettings.quiet ? ' (quiet)' : ''}
         </button>
         <button className="ghost" title="Command palette (Cmd/Ctrl+K)" onClick={() => setShowPalette(true)}>
           ⌘k
@@ -598,11 +584,11 @@ export default function App() {
           {loading ? 'loading…' : 'refresh'}
         </button>
         <button
-          className="ghost theme-toggle"
-          title="Toggle light / dark theme"
-          onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+          className="ghost"
+          title={`Settings: review, alerts${alertSettings.quiet ? ' (quiet)' : ''}, privacy, thresholds, theme, offline`}
+          onClick={() => setShowSettings(true)}
         >
-          {theme === 'dark' ? 'light' : 'dark'}
+          settings
         </button>
       </header>
 
@@ -861,8 +847,24 @@ export default function App() {
           onClose={() => setContactsModal(undefined)}
         />
       )}
-      {showAlerts && (
-        <AlertsModal settings={alertSettings} liveOn={liveOn} onChange={setAlertSettings} onClose={() => setShowAlerts(false)} />
+      {showSettings && (
+        <Settings
+          network={network}
+          reviewOn={reviewOn}
+          onReview={setReviewOn}
+          alertSettings={alertSettings}
+          onAlerts={setAlertSettings}
+          liveOn={liveOn}
+          theme={theme}
+          onTheme={setTheme}
+          offline={offline}
+          onOffline={toggleOffline}
+          onInsights={() => {
+            setShowSettings(false)
+            setTab('insights')
+          }}
+          onClose={() => setShowSettings(false)}
+        />
       )}
       {showReceive && selected && (
         <ReceiveModal
@@ -900,6 +902,7 @@ export default function App() {
               keywords: `${c.address} ${c.note}`,
               run: () => navigator.clipboard.writeText(c.address)
             })),
+            { id: 'settings', group: 'open', title: 'settings', keywords: 'review alerts privacy labels prices theme offline thresholds', run: () => setShowSettings(true) },
             { id: 'contacts', group: 'open', title: 'contacts', keywords: 'address book', run: () => setContactsModal({}) },
             { id: 'tokens', group: 'open', title: 'tokens', run: () => setShowTokens(true) },
             { id: 'nodes', group: 'open', title: 'nodes', run: () => setShowNodes(true) },

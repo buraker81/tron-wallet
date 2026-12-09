@@ -21,6 +21,7 @@ export type AnomalyRule =
   | 'failed-fee'
   | 'permission'
   | 'approve'
+  | 'blacklisted-sender'
 
 export interface Anomaly {
   txid: string
@@ -88,7 +89,8 @@ export const ANOMALY_RULES: { rule: AnomalyRule; label: string; hint: string }[]
   { rule: 'high-fee', label: 'high fee', hint: 'fee far above the usual for this tx type' },
   { rule: 'failed-fee', label: 'failed, fee burned', hint: 'tx failed but still burned TRX (often out of energy)' },
   { rule: 'permission', label: 'permission change', hint: 'owner / active permissions were changed' },
-  { rule: 'approve', label: 'token approval', hint: 'a contract was allowed to spend your tokens' }
+  { rule: 'approve', label: 'token approval', hint: 'a contract was allowed to spend your tokens' },
+  { rule: 'blacklisted-sender', label: 'blacklisted sender', hint: 'incoming USDT from an address on the Tether blacklist (funds may be frozen)' }
 ]
 
 export const SEVERITY_ORDER: Record<Severity, number> = { high: 0, medium: 1, low: 2 }
@@ -98,6 +100,8 @@ export interface AnomalyContext {
   own: string[]
   /** listed tokens: contract / TRC10 id + symbol (fake-token check) */
   listed: { contract: string; symbol: string }[]
+  /** senders known to be on the USDT blacklist (checked on chain by the main process, W18) */
+  blacklisted?: string[]
 }
 
 const median = (xs: number[]): number => {
@@ -131,6 +135,7 @@ export function detectAnomalies(
     out.push({ txid: x.txid, time: x.time, rule, severity, message, counterparty: x.counterparty })
   const asc = [...items].sort((a, b) => a.time - b.time)
   const own = new Set(ctx.own)
+  const blacklisted = new Set(ctx.blacklisted ?? [])
 
   // trusted = own addresses + every address we sent value to (successfully), with the time of the first send.
   // A lookalike is flagged when it isn't trusted, or became "trusted" only after the address it imitates (we paid
@@ -184,6 +189,10 @@ export function detectAnomalies(
           `${paid ? 'you sent to ' : ''}${cp}, a lookalike of ${like} (same first ${p.poisonPrefix} / last ${p.poisonSuffix} characters)`
         )
       }
+    }
+
+    if (cp && blacklisted.has(cp) && x.sign > 0 && x.isUsdt) {
+      add(x, 'blacklisted-sender', 'high', `${x.value !== undefined ? fmt(x.value) + ' ' : ''}${x.unit ?? 'usdt'} received from ${cp}, which is blacklisted by Tether: funds from it may be frozen`)
     }
 
     if (x.kind === 'trc20' && x.value === 0 && !x.paidByMe) {

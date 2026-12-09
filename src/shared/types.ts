@@ -630,6 +630,8 @@ export interface Api {
   checkRecipient(from: string, to: string, kind: 'trx' | 'token' | 'call' | 'delegate', token?: string): Promise<RecipientCheck>
   /** W15: allow third-party label lookups (tronscan, mainnet only; sends the recipient address there). Default off. */
   intelConfigure(settings: { publicLabels: boolean }): Promise<void>
+  /** W18: Tronscan labels of history counterparties (public labels on, mainnet; budget 30 per call, cached 24 h) */
+  historyLabels(addresses: string[]): Promise<Record<string, { level: 'scam' | 'caution' | 'label'; label: string }>>
 }
 
 // ---------- W4: address book + send safety ----------

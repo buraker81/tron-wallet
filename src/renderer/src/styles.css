@@ -530,3 +530,10 @@ main { min-width: 0; overflow-x: hidden; }
 .inbox-head { display: flex; justify-content: space-between; gap: 12px; }
 .inbox-label { word-break: break-all; }
 .inbox-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+
+/* settings modal (W18) */
+.modal.settings { max-width: 560px; }
+.modal.settings .modal-body { max-height: 70vh; overflow-y: auto; }
+.set-sec { padding: 10px 0; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.set-sec:last-child { border-bottom: none; }
+.set-sec h4 { margin: 0; font-weight: 500; color: var(--ink-2); }

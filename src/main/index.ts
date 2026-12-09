@@ -20,7 +20,7 @@ import { contractAbi, contractRead } from './contract'
 import { approvals } from './approvals'
 import * as contacts from './contacts'
 import { checkRecipient } from './safety'
-import { configureIntel } from './intel'
+import { configureIntel, historyLabels } from './intel'
 import { externalUrlAllowed } from './networks'
 import { redactSecrets } from '../shared/redact'
 import * as cold from './cold'
@@ -219,6 +219,7 @@ app.whenReady().then(() => {
   handle('deleteContact', contacts.deleteContact)
   handle('checkRecipient', checkRecipient)
   handle('intelConfigure', configureIntel)
+  handle('historyLabels', historyLabels)
 
   setMenu()
   createWindow()

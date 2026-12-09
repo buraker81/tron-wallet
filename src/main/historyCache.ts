@@ -32,6 +32,7 @@ import {
 } from '../shared/historyData'
 import { ZERO_FEES } from '../shared/txtypes'
 import { historyCsv } from '../shared/historyCsv'
+import { checkSenders, knownBlacklisted } from './intel'
 import { DEFAULT_ANOMALY_PARAMS, detectAnomalies, severityCounts, type Anomaly, type AnomalyParams } from '../shared/anomaly'
 import type {
   BalanceHistory,
@@ -210,6 +211,7 @@ export function syncHistory(address: string): Promise<HistoryFeedStatus[]> {
         await syncFeed(network, address, feed, job)
       }
       if (!job.stop) await enrichIncoming(network, address, job).catch(() => undefined)
+      if (!job.stop) await enrichBlacklist(network, address, job).catch(() => undefined)
       return FEEDS.map((f) => state(network, address, f))
     } finally {
       running.delete(key)
@@ -238,6 +240,8 @@ interface Account {
   merged?: HistoryItem[]
   anomalies?: Anomaly[]
   anomalyKey?: string
+  /** senders of incoming USDT found blacklisted (W18), from the intel cache */
+  blacklisted?: string[]
 }
 const MAX_ACCOUNTS = 3
 const accounts = new Map<string, Account>()
@@ -361,11 +365,44 @@ async function enrichIncoming(network: string, address: string, job: { stop: boo
   if (done) progress(address, network, 'receipts', done, 'older')
 }
 
+/** distinct counterparties of incoming USDT transfers (newest first), own keys excluded */
+function usdtSenders(acc: Account, own: Set<string>): string[] {
+  const out = new Set<string>()
+  for (const x of [...acc.tokens.values()].sort((a, b) => b.time - a.time)) {
+    if (x.isUsdt && x.sign > 0 && x.counterparty && !own.has(x.counterparty)) out.add(x.counterparty)
+  }
+  return [...out]
+}
+
+const ownSet = (): Set<string> => {
+  try {
+    return new Set(listKeys().map((k) => k.address))
+  } catch {
+    return new Set()
+  }
+}
+
+/** W18: check incoming USDT senders against the USDT blacklist (budgeted per sync, cached 24 h in intel.ts). */
+async function enrichBlacklist(network: string, address: string, job: { stop: boolean }): Promise<void> {
+  const contract = NETWORKS[network as NetworkId]?.usdt
+  if (!contract) return
+  const acc = await account(network, address)
+  const senders = usdtSenders(acc, ownSet())
+  if (!senders.length) return
+  const n = await checkSenders(contract, senders, address, () => job.stop)
+  if (n) {
+    acc.anomalies = undefined
+    progress(address, network, 'receipts', n, 'older')
+  }
+}
+
 /** Anomalies over the whole cached history (cached per account until rows change or params differ). */
 function accountAnomalies(network: string, acc: Account, params: AnomalyParams): Anomaly[] {
-  const key = JSON.stringify(params)
-  if (acc.anomalies && acc.anomalyKey === key) return acc.anomalies
   acc.merged ??= mergeFeeds([...acc.all.values()], [...acc.tokens.values()])
+  const usdt = NETWORKS[network as NetworkId]?.usdt
+  const blacklisted = usdt ? knownBlacklisted(network, usdt, usdtSenders(acc, ownSet())) : []
+  const key = JSON.stringify(params) + '|' + blacklisted.join(',')
+  if (acc.anomalies && acc.anomalyKey === key) return acc.anomalies
   let own: string[] = []
   try {
     own = listKeys().map((k) => k.address)
@@ -373,7 +410,7 @@ function accountAnomalies(network: string, acc: Account, params: AnomalyParams):
     // keys file unreadable: no own addresses
   }
   const listed = tokensFor(network as NetworkId).map((t) => ({ contract: t.address, symbol: t.symbol }))
-  acc.anomalies = detectAnomalies(acc.merged, { own, listed }, params)
+  acc.anomalies = detectAnomalies(acc.merged, { own, listed, blacklisted }, params)
   acc.anomalyKey = key
   return acc.anomalies
 }
