@@ -4,6 +4,7 @@ import type { AbiEntry, AbiParam, ContractCallInput } from './abi'
 import type { Anomaly, AnomalyParams, AnomalyRule, Severity } from './anomaly'
 import type { ResourcePrices, Suggestion } from './advisor'
 import type { SrRewards } from './voteModel'
+import type { Reminder } from './reminders'
 import type { LiveAlert, LiveAlertSettings } from './liveAlerts'
 
 export interface AdviceResult {
@@ -597,6 +598,8 @@ export interface Api {
   inboxList(refresh?: boolean): Promise<InboxItem[]>
   inboxAdd(json: string, source: InboxSource, label?: string): Promise<InboxItem>
   inboxRemove(txid: string): Promise<void>
+  /** W19: due / coming-up reminders (current network); notifies once per item. `force` skips the 10 min cache. */
+  remindersFor(addresses: string[], force?: boolean): Promise<Reminder[]>
   delegate(
     id: number,
     receiver: string,

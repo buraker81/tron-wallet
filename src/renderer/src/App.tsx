@@ -28,6 +28,8 @@ import { Palette, type RunnableCommand } from './components/Palette'
 import { REVIEW_KEY, ReviewModal, reviewSetting, type TxReview } from './components/Review'
 import { Batch } from './components/Batch'
 import { syncPublicLabels, useShowPrices } from './intelSettings'
+import { focusDue } from './dueFocus'
+import type { Reminder } from '../../shared/reminders'
 import { Approvals } from './components/Approvals'
 
 // tab groups (ADR 0014): the single source of truth for the tab bar, Cmd/Ctrl+1..9 and the palette
@@ -193,6 +195,7 @@ export default function App() {
       )
     )
     setLoading(false)
+    window.api.remindersFor(ks.map((k) => k.address), true).then((r) => setReminders(r.filter((x) => x.network === networkRef.current)), () => {})
   }, [loadKeys])
 
   /** Refresh one address's balance (live hits) without touching the others. */
@@ -452,6 +455,33 @@ export default function App() {
     setTimeout(tick, 3000)
   }
 
+  const [reminders, setReminders] = useState<Reminder[]>([])
+  const loadReminders = useCallback((force?: boolean) => {
+    if (offlineRef.current) { setReminders([]); return }
+    const addrs = keysRef.current.map((k) => k.address)
+    if (!addrs.length) return
+    window.api.remindersFor(addrs, force).then((r) => setReminders(r.filter((x) => x.network === networkRef.current)), () => {})
+  }, [])
+  useEffect(() => {
+    if (offline !== false) { setReminders([]); return }
+    loadReminders()
+    const t = setInterval(() => loadReminders(), 600_000)
+    return () => clearInterval(t)
+  }, [addressKey, network, offline, loadReminders])
+  const openReminder = async (r: Reminder) => {
+    if (r.target.tab === 'sign-tx') {
+      const txid = r.target.txid
+      const item = (await window.api.inboxList(false).catch(() => [])).find((i) => i.txid === txid)
+      if (item) setSignJson(item.json)
+      setTab('sign-tx')
+      return
+    }
+    const k = keysRef.current.find((x) => x.address === r.address)
+    if (k) setSelectedId(k.id)
+    setTab(r.target.tab)
+    focusDue(r.target.tab === 'delegate' ? `reclaim:${r.target.receiver}:${r.target.resource}` : r.kind === 'withdraw' ? 'withdraw' : 'claim')
+  }
+
   const openPending = (json: string) => {
     setSignJson(json)
     setTab('sign-tx')
@@ -529,6 +559,11 @@ export default function App() {
           ))}
         </nav>
         <div className="spacer" />
+        {reminders.length > 0 && (
+          <button className="ghost" title="Things that are due or coming up (see insights)" onClick={() => setTab('insights')}>
+            due {reminders.length}
+          </button>
+        )}
         {nodesError && <span className="error">{nodesError}</span>}
         {nodes && (
           <label className="inline">
@@ -735,7 +770,7 @@ export default function App() {
                 )}
                 {tab === 'history' && <History from={selected} keys={keys} network={network} balances={bal} />}
                 {tab === 'insights' && (
-                  <Insights from={selected} keys={keys} network={network} onTab={(t) => setTab(t as Tab)} balances={bal} />
+                  <Insights from={selected} keys={keys} network={network} onTab={(t) => setTab(t as Tab)} balances={bal} reminders={reminders} onOpenReminder={openReminder} />
                 )}
                 {tab === 'permissions' && <Permissions from={selected} network={network} {...common} />}
                 {tab === 'approvals' && <Approvals from={selected} tokens={tokens} network={network} {...common} />}

@@ -208,7 +208,7 @@ function DelegationTable({ title, empty, rows, keys, onReclaim, busy }: {
               const locked = d.lockedUntil > now
               const amt = Number(amounts[key] ?? d.amount)
               return (
-                <tr key={key}>
+                <tr key={key} data-due={onReclaim ? `reclaim:${d.address}:${d.resource}` : undefined}>
                   <td>
                     <span className="mono">{short(d.address)}</span> <span className="muted">{name(d.address)}</span>
                   </td>

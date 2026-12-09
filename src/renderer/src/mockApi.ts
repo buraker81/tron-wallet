@@ -5,6 +5,7 @@ import type { Balances, MnemonicInfo, NetworkCheck, NetworkId, NodeConfig, NodeS
 import { DEFAULT_OPS } from '../../shared/operations'
 import { DEFAULT_ANOMALY_PARAMS, detectAnomalies, severityCounts } from '../../shared/anomaly'
 import { advise } from '../../shared/advisor'
+import { computeReminders } from '../../shared/reminders'
 import { paramsFromChain, rankSRs, type RankedSr } from '../../shared/voteModel'
 import { historyCsv } from '../../shared/historyCsv'
 import { assessRecipient, looksLikeAddress } from '../../shared/sendSafety'
@@ -620,6 +621,22 @@ export function installMockApi() {
       return wait({ txid: 'f'.repeat(64), ok: true }, 400)
     },
     inboxList: () => wait(inboxSeed().map(inboxItem), 120),
+    // W19: one reminder of each kind for the first file key (inbox item b2 expires in 40 min)
+    remindersFor: (addresses: string[]) => {
+      const a = fileKeys[0].address
+      const now = Date.now()
+      const accounts = addresses.includes(a)
+        ? [{
+            address: a,
+            unfreezing: [{ amount: 50, expireAt: now - 2 * 3600e3 }],
+            claimable: 12.483921,
+            lastClaim: now - 3 * 86400e3,
+            delegationsOut: [{ address: 'TGzz8gjYiYRqpfmDwnLxfgPuLVNmpCswVp', resource: 'ENERGY' as const, amount: 100, lockedUntil: now + 5 * 3600e3 }]
+          }]
+        : []
+      const inbox = inboxSeed().map(inboxItem).map((i: any) => ({ txid: i.txid, owner: i.owner, label: i.label, expiration: i.expiration, state: i.state }))
+      return wait(computeReminders({ network, now, accounts, inbox }), 200)
+    },
     inboxAdd: (json: string, source: string, label?: string) => {
       const m = unwrapMock(json)
       if (!m.mock) return Promise.reject(new Error('Not a TRON transaction (needs txID, raw_data and raw_data_hex)'))
