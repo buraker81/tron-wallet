@@ -21,6 +21,7 @@ import * as prices from './prices'
 import * as tokens from './tokens'
 import { contractAbi, contractRead } from './contract'
 import { approvals } from './approvals'
+import { governance } from './governance'
 import * as messages from './messages'
 import * as contacts from './contacts'
 import { checkRecipient } from './safety'
@@ -227,6 +228,7 @@ app.whenReady().then(() => {
   handle('contractAbi', contractAbi)
   handle('contractCall', tron.contractCall)
   handle('approvals', approvals)
+  handle('governance', governance)
   handle('signMessage', messages.signMessage)
   handle('verifyMessage', messages.verifyMessage)
   handle('accountInfo', messages.accountInfo)

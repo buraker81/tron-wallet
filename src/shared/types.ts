@@ -725,6 +725,9 @@ export interface Api {
   // ---- W8 approvals (docs/decisions/0008-approvals.md) ----
   /** open TRC20 allowances: pairs from history + manual `extra`, allowance read on chain; `fresh` bypasses the 60 s cache */
   approvals(address: string, extra?: { token: string; spender: string }[], fresh?: boolean): Promise<ApprovalsResult>
+  // ---- W27 governance (docs/decisions/0025-governance.md), read-only ----
+  /** chain parameters + proposals (cached 5 min per network; `fresh` bypasses); `address` marks SR approvals */
+  governance(address: string, fresh?: boolean): Promise<GovernanceResult>
   // ---- W4: address book + send safety ----
   listContacts(): Promise<ContactState>
   saveContact(c: ContactInput): Promise<ContactState>
@@ -829,6 +832,32 @@ export interface ApprovalRow {
   lastTxid: string
   flags: ApprovalFlag[]
   risk: ApprovalRisk
+}
+
+// ---- W27 governance (docs/decisions/0025-governance.md) ----
+export interface GovProposal {
+  id: number
+  proposer: string
+  /** SR name (url) or contact label of the proposer, when known */
+  proposerLabel?: string
+  createTime: number
+  expiration: number
+  /** node state: PENDING | APPROVED | DISAPPROVED | CANCELED */
+  state: string
+  /** base58 addresses of the SRs that approved */
+  approvals: string[]
+  changes: { id: number; value: number }[]
+}
+
+export interface GovernanceResult {
+  /** getchainparameters list (a missing value means 0) */
+  params: { key: string; value?: number }[]
+  proposals: GovProposal[]
+  /** set when the proposal list could not be read (parameters still shown) */
+  proposalsError?: string
+  /** the selected address is a registered super representative */
+  isSr: boolean
+  readAt: number
 }
 
 export interface ApprovalsResult {

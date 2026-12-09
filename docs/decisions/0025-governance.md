@@ -31,9 +31,10 @@ action and stays out of scope (nothing is signed or broadcast).
   trx), `sunPerUnit` (sun per byte / energy, shown as is), `bool` (0 / 1 as on / off), `ms` (duration), `blocks`
   (3 s blocks, shown as time), `count` (plain number), `percent` is not needed. Unknown ids render as
   `parameter #N` with the raw value, so a new java-tron parameter never breaks the tab.
-- **Status**: node `state` wins; a `PENDING` proposal whose `expiration_time` is in the past is shown as `expired`.
-  Filter chips: all / open (pending, not expired) / approved / expired (expired pending, plus disapproved and
-  canceled are shown under "closed"). Chosen set: open, approved, closed.
+- **Status**: node `state` wins (`APPROVED` approved, `DISAPPROVED` / `CANCELED` rejected); a `PENDING` proposal whose
+  `expiration_time` is in the past is `expired`, otherwise `open`. Filters: all / open / approved / expired / rejected,
+  each with its count. Single `governance` IPC call returns parameters + proposals; filtering and paging (25 rows,
+  "show more") happen in the renderer on the cached list.
 - **Approval threshold**: java-tron approves with at least 70 % of the 27 active SRs (19 approvals). The count is
   shown as `n / 27` (constant `ACTIVE_SRS`, in the table file) and does not decide status: only the node's `state`
   does. On Shasta the SR set differs, so the denominator is informational.
@@ -52,7 +53,7 @@ action and stays out of scope (nothing is signed or broadcast).
   the rate-limit queue applies. Proposals are returned newest first, paged 25 at a time from the cache, with counts
   per filter.
 - **Placement**: new `governance` tab in the `tools` group (the only group that already mixes read-only network
-  views and tx tools). IPC: `governanceParams`, `governanceProposals`.
+  views and tx tools). IPC: `governance(address, fresh)`.
 - **Out of scope**: proposal create / approve / delete, notifications for new proposals, exchange of parameters
   between networks.
 

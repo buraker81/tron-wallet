@@ -375,6 +375,57 @@ let contactState: ContactState = {
   path: '/Users/you/projects/tron_wallet/contacts.json',
   contacts: [{ id: 'c_demo', label: 'exchange', address: 'TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL', network: 'any', note: 'deposit address' }]
 }
+// governance tab (W27): a small chain parameter list and proposals in every state
+const MOCK_CHAIN_PARAMS: { key: string; value?: number }[] = [
+  { key: 'getMaintenanceTimeInterval', value: 21_600_000 },
+  { key: 'getCreateAccountFee', value: 100_000 },
+  { key: 'getTransactionFee', value: 1000 },
+  { key: 'getCreateNewAccountFeeInSystemContract', value: 1_000_000 },
+  { key: 'getEnergyFee', value: 100 },
+  { key: 'getAllowMultiSign', value: 1 },
+  { key: 'getUpdateAccountPermissionFee', value: 100_000_000 },
+  { key: 'getMultiSignFee', value: 1_000_000 },
+  { key: 'getTotalEnergyLimit', value: 180_000_000_000 },
+  { key: 'getTotalEnergyAverageUsage', value: 34_641 },
+  { key: 'getMaxFeeLimit', value: 15_000_000_000 },
+  { key: 'getFreeNetLimit', value: 600 },
+  { key: 'getTotalNetLimit', value: 43_200_000_000 },
+  { key: 'getMemoFee', value: 1_000_000 },
+  { key: 'getUnfreezeDelayDays', value: 14 },
+  { key: 'getAllowDynamicEnergy', value: 1 },
+  { key: 'getMaxDelegateLockPeriod', value: 864_000 },
+  { key: 'getProposalExpireTime', value: 259_200_000 },
+  { key: 'getAllowTvmOsaka' },
+  { key: 'getFutureParameter', value: 7 }
+]
+const mockGovernance = () => {
+  const now = Date.now()
+  const day = 86_400_000
+  const sr = (i: number) => `TGzz8gjYiYRqpfmDwnLxfgPuLVNmpCs${String(i).padStart(3, '0')}`
+  const names = ['Poloniex', 'Binance Staking', 'JustLend DAO', 'TRONLink']
+  const mk = (id: number, ageDays: number, state: string, nApprovals: number, changes: { id: number; value: number }[], by = id % 4) => ({
+    id,
+    proposer: sr(by),
+    proposerLabel: names[by],
+    createTime: now - ageDays * day,
+    expiration: now - ageDays * day + 3 * day,
+    state,
+    approvals: Array.from({ length: nApprovals }, (_, i) => sr(i)),
+    changes
+  })
+  const proposals = [
+    mk(60, 1, 'PENDING', 11, [{ id: 3, value: 1100 }]),
+    mk(59, 2.5, 'PENDING', 4, [{ id: 68, value: 500_000 }, { id: 200, value: 1 }]),
+    mk(58, 5, 'PENDING', 6, [{ id: 11, value: 210 }]),
+    mk(57, 9, 'APPROVED', 21, [{ id: 3, value: 1000 }, { id: 61, value: 600 }]),
+    mk(56, 20, 'APPROVED', 20, [{ id: 78, value: 864_000 }]),
+    mk(55, 30, 'DISAPPROVED', 0, [{ id: 22, value: 50_000_000 }]),
+    mk(54, 45, 'APPROVED', 23, [{ id: 11, value: 100 }, { id: 23, value: 1_000_000 }]),
+    mk(53, 80, 'CANCELED', 3, [{ id: 70, value: 7 }]),
+    mk(52, 6, 'PENDING', 9, [{ id: 22, value: 120_000_000 }])
+  ]
+  return { params: MOCK_CHAIN_PARAMS, proposals, isSr: false, readAt: now }
+}
 // open allowances of the mock account (W8 approvals tab)
 const MAX_UINT = (2n ** 256n - 1n).toString()
 const mockApprovals = [
@@ -822,6 +873,7 @@ export function installMockApi() {
       const added = extra.map((e) => ({ token: e.token, symbol: 'TKN', decimals: 6, spender: e.spender, spenderIsContract: true, allowance: '5000000', unlimited: false, lastTime: 0, lastTxid: '', flags: ['unknown-spender'], risk: 'medium' }))
       return wait({ rows: [...rows, ...added], skipped: 0, historyKnown: true, readAt: now }, 700)
     },
+    governance: (address: string, _fresh?: boolean) => wait({ ...mockGovernance(), isSr: address === 'TGzz8gjYiYRqpfmDwnLxfgPuLVNmpCs000' }, 500),
     listContacts: () => wait(contactState),
     saveContact: (c: ContactInput) => { try { return wait(saveMockContact(c)) } catch (e) { return Promise.reject(e) } },
     deleteContact: (id: string) => wait((contactState = { ...contactState, contacts: contactState.contacts.filter((c) => c.id !== id) })),
@@ -849,7 +901,7 @@ export function installMockApi() {
   const NEEDS_NETWORK = [
     'balances', 'listSRs', 'getPermissions', 'sendTrx', 'sendToken', 'stake', 'unstake', 'withdrawUnfrozen', 'vote',
     'cancelUnstakes', 'delegate', 'undelegate', 'claimRewards', 'updatePermissions', 'delegationInfo', 'rewardInfo',
-    'getMemoFee', 'estimateTx', 'prices', 'historySync', 'balanceHistory', 'txReceipt', 'approvals', 'advice',
+    'getMemoFee', 'estimateTx', 'prices', 'historySync', 'balanceHistory', 'txReceipt', 'approvals', 'governance', 'advice',
     'checkRecipient', 'historyLabels', 'broadcastTx', 'testNode', 'checkNode', 'contractRead', 'contractCall', 'liveSet', 'setAccountName', 'activateAccount', 'accountInfo'
   ]
   for (const name of NEEDS_NETWORK) {

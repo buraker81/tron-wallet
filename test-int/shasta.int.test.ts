@@ -16,6 +16,8 @@ import { detectAnomalies } from '../src/shared/anomaly'
 import { mergeFeeds, totals } from '../src/shared/historyData'
 import { remindersFor } from '../src/main/reminders'
 import { accountInfo, signMessage, verifyMessage } from '../src/main/messages'
+import { governance } from '../src/main/governance'
+import { formatById, lastChanges, paramRows, paramByKey, proposalStatus } from '../src/shared/governance'
 import { writeFileSync } from 'node:fs'
 import { formatSigned, parseSignedMessage } from '../src/shared/messages'
 
@@ -220,6 +222,39 @@ describe('shasta reminders', () => {
     const r = await remindersFor([GENESIS, fresh()], true)
     expect(Array.isArray(r)).toBe(true)
     for (const x of r) expect(x.network).toBe('shasta')
+  })
+})
+
+describe('shasta governance (W27, read only)', () => {
+  it('loads chain parameters and proposals, decodes them, every id has a table entry or a fallback', async () => {
+    const g = await governance(GENESIS, true)
+    expect(g.proposalsError).toBeUndefined()
+    expect(g.params.length).toBeGreaterThan(30)
+    const rows = paramRows(g.params, lastChanges(g.proposals))
+    // the fee model's constants decode to sensible values
+    const fee = rows.find((r) => r.key === 'getTransactionFee')!
+    expect(fee.value).toBeGreaterThan(0)
+    expect(fee.usedByApp).toBe(true)
+    expect(fee.display).toMatch(/sun \/ byte$/)
+    expect(rows.find((r) => r.key === 'getMemoFee')?.display).toMatch(/ trx$/)
+    // proposals: newest first, addresses in base58, ids resolve or fall back visibly
+    expect(g.proposals.length).toBeGreaterThan(0)
+    for (let i = 1; i < g.proposals.length; i++) expect(g.proposals[i - 1].id).toBeGreaterThan(g.proposals[i].id)
+    const now = Date.now()
+    for (const p of g.proposals) {
+      expect(p.proposer).toMatch(/^T[1-9A-HJ-NP-Za-km-z]{33}$/)
+      expect(['open', 'approved', 'expired', 'rejected']).toContain(proposalStatus(p, now))
+      for (const c of p.changes) {
+        const f = formatById(c.id, c.value)
+        expect(f.label.length).toBeGreaterThan(0)
+        expect(f.display.length).toBeGreaterThan(0)
+      }
+    }
+    // chain parameter keys that are proposal parameters map to a table entry
+    const unknown = g.params.filter((x) => !paramByKey(x.key)).map((x) => x.key)
+    console.log('chain keys without a table entry:', unknown.join(', ') || 'none')
+    const unknownIds = [...new Set(g.proposals.flatMap((p) => p.changes).filter((c) => !formatById(c.id, 0).known).map((c) => c.id))]
+    console.log('proposal ids without a table entry:', unknownIds.join(', ') || 'none')
   })
 })
 

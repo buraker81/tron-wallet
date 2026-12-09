@@ -32,12 +32,13 @@ import { syncPublicLabels, useShowPrices } from './intelSettings'
 import { focusDue } from './dueFocus'
 import type { Reminder } from '../../shared/reminders'
 import { Approvals } from './components/Approvals'
+import { Governance } from './components/Governance'
 
 // tab groups (ADR 0014): the single source of truth for the tab bar, Cmd/Ctrl+1..9 and the palette
 const GROUPS = [
   { id: 'send', tabs: ['send-trx', 'send-token', 'batch'] },
   { id: 'stake', tabs: ['stake', 'delegate', 'vote'] },
-  { id: 'tools', tabs: ['contract', 'approvals', 'sign-tx', 'messages'] },
+  { id: 'tools', tabs: ['contract', 'approvals', 'governance', 'sign-tx', 'messages'] },
   { id: 'records', tabs: ['history', 'insights'] },
   { id: 'security', tabs: ['permissions', 'migrate'] }
 ] as const
@@ -780,6 +781,7 @@ export default function App() {
                   <Insights from={selected} keys={keys} network={network} onTab={(t) => setTab(t as Tab)} balances={bal} reminders={reminders} onOpenReminder={openReminder} />
                 )}
                 {tab === 'permissions' && <Permissions from={selected} network={network} {...common} />}
+                {tab === 'governance' && <Governance from={selected} network={network} />}
                 {tab === 'approvals' && <Approvals from={selected} tokens={tokens} network={network} {...common} />}
                 {tab === 'migrate' &&<Migrate from={selected} tokens={tokens} network={network} {...common} />}
                 <div style={{ display: tab === 'batch' ? 'block' : 'none' }}>
