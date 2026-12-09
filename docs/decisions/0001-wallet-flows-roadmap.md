@@ -403,3 +403,15 @@ Decisions:
 - W44: reuses `priceHistory.ts` (token + date only, never addresses to price APIs); a day with a missing price is
   shown as a gap, never interpolated; daily TRX balances come from the already-used Tronscan analysis endpoint
   (it receives the address, as history v2 already does: say so in the UI).
+
+## Phase 17 (decided 2026-12-09)
+
+| # | Workstream | Owner | Branch |
+|---|---|---|---|
+| W46 | Network efficiency: count provider requests per tab / action (mainnet keyless is ~3 req/s), remove duplicates (same request in flight or within a short TTL served once), cache per block where data can't change faster, prefetch nothing that isn't shown; report before / after request counts per tab | agent (sonnet) | `w46-requests` |
+| W47 | Counterparties view (insights): top counterparties by volume / count per range, flows in / out per counterparty and token, first / last seen, labels (contacts, keys, Tronscan tags if enabled), one click to filter history; computed from the W45 columns | agent (sonnet) | `w47-counterparties` |
+
+Decisions:
+- W46: no behaviour changes visible to the user except speed; a request counter in dev builds (`TRON_WALLET_DEBUG_REQUESTS=1`) and a test that fails when a tab walk exceeds the recorded budget.
+- W47: no new network calls (Tronscan tags only when the existing intel option is on); watch-only accounts follow the
+  existing trust rules.
