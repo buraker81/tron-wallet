@@ -122,6 +122,23 @@ describe('report', () => {
     expect(text).toContain('win32 10.0.19045 x64, 8 cpus')
     expect(text).toContain('max ')
   })
+
+  it('includes the history engine process (W50, ADR 0047)', () => {
+    const engine = {
+      state: 'ready',
+      restarts: 1,
+      lag: { samples: 600, max: 31.5, p95: 4, over: 0, windowMs: 60_000 },
+      memory: { heapUsed: 50e6, heapTotal: 80e6, rss: 250e6, arrayBuffers: 22e6 },
+      uptimeSec: 40,
+      index: [{ rows: 1, bytes: 1 }]
+    }
+    const s = snapshot({ env, index: [], uptimeSec: 100, engine })
+    expect(s.engine).toEqual({ state: 'ready', restarts: 1, lag: engine.lag, memory: engine.memory, uptimeSec: 40 })
+    const text = formatReport(s)
+    expect(text).toContain('history engine process: ready, restarts 1, uptime 40 s')
+    expect(text).toContain('lag max 31.5 ms')
+    expect(formatReport(snapshot({ env, index: [], uptimeSec: 1 }))).not.toContain('history engine')
+  })
 })
 
 import { hostName } from '../src/main/requestStats'

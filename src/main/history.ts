@@ -1,25 +1,35 @@
 /**
- * Account history from the TronGrid v1 API (/v1/accounts/{address}/transactions[/trc20]).
- * Plain java-tron nodes don't serve these endpoints, so a non-TronGrid active node falls back to the
- * built-in TronGrid host of the same network.
+ * Account history from the TronGrid v1 API (/v1/accounts/{address}/transactions[/trc20]), main-process side: the
+ * requests (through the node's rate-limit queue) and receipts. Row processing lives in historyRows.ts, shared with
+ * the history engine process (ADR 0047); this module wires it to the main process's network, tokens and node.
+ * Plain java-tron nodes don't serve the v1 endpoints, so a non-TronGrid active node falls back to the built-in
+ * TronGrid host of the same network.
  */
-import { createHash } from 'node:crypto'
 import { TronWeb } from 'tronweb'
 import { activeNode, builtinNode, nodeHeaders, nodePolicy, nodeQueueKey, nodeUrl } from './nodes'
 import { checkedFetch, throttled } from './ratelimit'
-import { SUN, getNetwork, toBase58, tw } from './client'
+import { SUN, getNetwork, tw } from './client'
 import { NETWORKS } from './networks'
-import { findTrc10, findTrc20, tokensFor } from './tokens'
-import { fromRawUnits, trc10Id } from '../shared/units'
-import { ZERO_FEES, typeKey, type FeeSplit } from '../shared/txtypes'
-import type {
-  BalanceHistory,
-  BalancePoint,
-  HistoryItem,
-  HistoryKind,
-  NodeConfig,
-  TxReceipt
-} from '../shared/types'
+import { tokensFor } from './tokens'
+import { parsePage, setRowsEnv, type Feed } from './historyRows'
+import type { BalanceHistory, BalancePoint, NodeConfig, TxReceipt } from '../shared/types'
+
+export {
+  feeParams,
+  splitFees,
+  processRows,
+  processContext,
+  rowUid,
+  rowTime,
+  setFeeStore,
+  parsePage,
+  type Feed,
+  type FeeParams,
+  type FeeStore
+} from './historyRows'
+
+// row processing in this process uses the main process's network, token list and node
+setRowsEnv({ network: getNetwork, tokens: tokensFor, chainParameters: () => tw().trx.getChainParameters() })
 
 const PAGE = 200
 
@@ -30,259 +40,20 @@ function source(): { node: NodeConfig; fallback: boolean } {
   return isGrid ? { node, fallback: false } : { node: builtinNode(getNetwork()), fallback: true }
 }
 
-const dir = (me: string, from?: string, to?: string): HistoryItem['direction'] =>
-  from === me && to === me ? 'self' : from === me ? 'out' : to === me ? 'in' : 'other'
-
-const utf8 = (hex?: string) => {
-  if (!hex) return undefined
-  try {
-    return Buffer.from(hex, 'hex').toString('utf8')
-  } catch {
-    return undefined
-  }
-}
-
-const sun = (v: unknown) => Number(v ?? 0) / SUN
-const round = (n: number) => Math.round(n * SUN) / SUN
-
-export interface FeeParams {
-  createAccount: number // bandwidth fee when creating an account (0.1 TRX)
-  createNewAccount: number // system fee for a new account (1 TRX)
-  memo: number
-  multisig: number
-  permission: number
-}
-
-const paramCache = new Map<string, { at: number; p: FeeParams }>()
-
-/** Where the last live fee parameters survive a restart (set by historyCache, which owns the database). */
-export interface FeeStore {
-  load(network: string): FeeParams | undefined
-  save(network: string, p: FeeParams): void
-}
-let feeStore: FeeStore | undefined
-export const setFeeStore = (s: FeeStore): void => {
-  feeStore = s
-}
-
-async function fetchFeeParams(): Promise<FeeParams | undefined> {
-  const list: any[] = await tw()
-    .trx.getChainParameters()
-    .catch(() => [])
-  if (!list.length) return undefined
-  const v = (k: string, d: number) => sun(list.find((x) => x.key === k)?.value ?? d)
-  return {
-    createAccount: v('getCreateAccountFee', 100_000),
-    createNewAccount: v('getCreateNewAccountFeeInSystemContract', 1_000_000),
-    memo: v('getMemoFee', 1_000_000),
-    multisig: v('getMultiSignFee', 1_000_000),
-    permission: v('getUpdateAccountPermissionFee', 100_000_000)
-  }
-}
-
-const refreshing = new Set<string>()
-
 /**
- * Current fee parameters of the network. Used to explain what each burned TRX was for. Stale-while-revalidate: a
- * cached (memory, or saved by an earlier run) value is returned at once and refreshed in the background when older
- * than 10 min, so a cold load never waits for the node. Only the very first call ever waits; with no node and
- * nothing cached the long-standing defaults are used (and `processContext` reports the context as unknown).
- */
-export async function feeParams(): Promise<FeeParams> {
-  const net = getNetwork()
-  let hit = paramCache.get(net)
-  if (!hit) {
-    const saved = feeStore?.load(net)
-    if (saved) paramCache.set(net, (hit = { at: 0, p: saved }))
-  }
-  if (hit) {
-    if (Date.now() - hit.at >= 600_000 && !refreshing.has(net)) {
-      refreshing.add(net)
-      void fetchFeeParams()
-        .then((p) => {
-          if (!p || getNetwork() !== net) return
-          paramCache.set(net, { at: Date.now(), p })
-          feeStore?.save(net, p)
-        })
-        .catch(() => undefined)
-        .finally(() => refreshing.delete(net))
-    }
-    return hit.p
-  }
-  const p = await fetchFeeParams()
-  if (p) {
-    paramCache.set(net, { at: Date.now(), p })
-    feeStore?.save(net, p)
-    return p
-  }
-  return { createAccount: 0.1, createNewAccount: 1, memo: 1, multisig: 1, permission: 100 }
-}
-
-/**
- * Split a tx's burned TRX by cause. TronGrid gives total fee, net_fee (bandwidth) and energy_fee; the rest is
- * attributed from the tx itself: memo (raw_data.data), multi-signature (> 1 signature), permission update,
- * account creation (TRX transfer / AccountCreate whose remaining fee covers the system fee; its 0.1 TRX
- * bandwidth fee is moved from bandwidth to account creation). Whatever is left is "other".
- */
-export function splitFees(d: any, contract: string, p: FeeParams): { fees: FeeSplit; createdAccount: boolean } {
-  const fee = sun(d.ret?.[0]?.fee)
-  let bandwidth = sun(d.net_fee)
-  const energy = sun(d.energy_fee)
-  let rest = round(fee - bandwidth - energy)
-  const take = (amount: number, when: boolean) => {
-    if (!when || amount <= 0 || rest + 1e-9 < amount) return 0
-    rest = round(rest - amount)
-    return amount
-  }
-  const memo = take(p.memo, !!d.raw_data?.data)
-  const multisig = take(p.multisig, (d.signature?.length ?? 0) > 1)
-  const permission = take(p.permission, contract === 'AccountPermissionUpdate')
-  let activation = take(p.createNewAccount, contract === 'Transfer' || contract === 'AccountCreate' || contract === 'TransferAsset')
-  const createdAccount = activation > 0
-  if (createdAccount && Math.abs(bandwidth - p.createAccount) < 1e-9) {
-    // creating an account burns getCreateAccountFee as bandwidth when the sender has no staked bandwidth
-    activation = round(activation + bandwidth)
-    bandwidth = 0
-  }
-  return {
-    fees: { bandwidth, energy, activation, memo, multisig, permission, other: Math.max(0, rest) },
-    createdAccount
-  }
-}
-
-function fromTx(me: string, d: any, p: FeeParams): HistoryItem {
-  const c = d.raw_data?.contract?.[0]
-  const v = c?.parameter?.value ?? {}
-  const owner = v.owner_address ? toBase58(v.owner_address) : undefined
-  let to = v.to_address ? toBase58(v.to_address) : v.receiver_address ? toBase58(v.receiver_address) : undefined
-  if (!to && v.account_address) to = toBase58(v.account_address) // AccountCreate
-  const type = String(c?.type ?? 'Unknown').replace(/Contract$/, '')
-  const { fees, createdAccount } = splitFees(d, type, p)
-  const kind: HistoryKind = createdAccount || type === 'AccountCreate' ? 'account-create' : typeKey(type)
-  let value: number | undefined
-  let unit: string | undefined
-  let amount: string | undefined
-  let tokenContract: string | undefined
-  if (type === 'TransferAsset') {
-    const id = trc10Id(v.asset_name)
-    tokenContract = id
-    const tok = findTrc10(getNetwork(), id)
-    value = fromRawUnits(BigInt(v.amount ?? 0), tok?.decimals ?? 0)
-    unit = tok ? tok.symbol.toLowerCase() : 'trc10'
-    if (!tok) amount = `${value} trc10 #${id}`
-  } else if (v.amount !== undefined) {
-    value = sun(v.amount)
-    unit = 'trx'
-  } else if (v.frozen_balance !== undefined) {
-    value = sun(v.frozen_balance)
-    unit = 'trx'
-  } else if (v.unfreeze_balance !== undefined) {
-    value = sun(v.unfreeze_balance)
-    unit = 'trx'
-  } else if (v.balance !== undefined) {
-    value = sun(v.balance)
-    unit = 'trx'
-    amount = `${value} trx ${String(v.resource ?? 'BANDWIDTH').toLowerCase()}`
-  } else if (v.votes) {
-    value = v.votes.reduce((s: number, x: any) => s + x.vote_count, 0)
-    unit = 'votes'
-  }
-  if (type === 'TriggerSmart') {
-    to = v.contract_address ? toBase58(v.contract_address) : undefined
-    value = undefined
-    unit = undefined
-    // the TRC20 feed enriches this row with the decoded token amount (merged by txid in the UI)
-    if (typeof v.data === 'string' && v.data.startsWith('a9059cbb')) amount = 'token transfer'
-  }
-  let method: string | undefined
-  let approval: HistoryItem['approval']
-  if (type === 'TriggerSmart' && typeof v.data === 'string' && v.data.length >= 8) {
-    method = v.data.slice(0, 8).toLowerCase()
-    if (method === '095ea7b3' && v.data.length >= 136) {
-      // approve(address spender, uint256 amount)
-      const spender = toBase58('41' + v.data.slice(32, 72))
-      const raw = BigInt('0x' + v.data.slice(72, 136))
-      approval = { spender, unlimited: raw >= 2n ** 128n, amount: raw.toString() }
-      tokenContract = to
-      amount = approval.unlimited ? 'approve unlimited' : 'approve'
-    }
-  }
-  if (amount === undefined && value !== undefined) amount = `${value} ${unit}`
-
-  // txs started by someone else that list this address (votes for an SR, delegations to us…) count as incoming
-  const direction = owner === me ? dir(me, owner, to) : 'in'
-  const moves = type === 'Transfer' || type === 'TransferAsset'
-  const sign: HistoryItem['sign'] = !moves || direction === 'self' ? 0 : direction === 'out' ? -1 : 1
-
-  return {
-    txid: d.txID,
-    time: d.block_timestamp,
-    type,
-    kind,
-    direction,
-    counterparty: owner === me ? to : owner,
-    amount,
-    value,
-    unit,
-    tokenContract,
-    sign,
-    result: d.ret?.[0]?.contractRet ?? 'SUCCESS',
-    paidByMe: owner === me,
-    feeTrx: sun(d.ret?.[0]?.fee),
-    fees,
-    createdAccount,
-    energy: Number(d.energy_usage_total ?? 0),
-    bandwidth: Number(d.net_usage ?? 0),
-    note: utf8(d.raw_data?.data),
-    method,
-    approval
-  }
-}
-
-function fromTrc20(me: string, d: any): HistoryItem {
-  // TronGrid's token_info, or the listed token's metadata when token_info is missing
-  const listed = findTrc20(getNetwork(), d.token_info?.address)
-  const dec = Number(d.token_info?.decimals ?? listed?.decimals ?? 0)
-  const value = fromRawUnits(BigInt(d.value ?? '0'), dec)
-  const symbol = String(d.token_info?.symbol || listed?.symbol || 'TRC20')
-  const direction = dir(me, d.from, d.to)
-  return {
-    txid: d.transaction_id,
-    time: d.block_timestamp,
-    type: `${symbol} ${String(d.type ?? 'Transfer').toLowerCase()}`,
-    kind: 'trc20',
-    direction,
-    counterparty: d.from === me ? d.to : d.from,
-    amount: `${value} ${symbol.toLowerCase()}`,
-    value,
-    unit: symbol.toLowerCase(),
-    sign: direction === 'out' ? -1 : direction === 'in' ? 1 : 0,
-    tokenContract: d.token_info?.address,
-    isUsdt: d.token_info?.address === NETWORKS[getNetwork()].usdt,
-    result: 'SUCCESS',
-    // fees are on the contract call itself (the 'all' feed row with the same txid)
-    paidByMe: d.from === me,
-    feeTrx: 0,
-    fees: { ...ZERO_FEES },
-    energy: 0,
-    bandwidth: 0
-  }
-}
-
-export type Feed = 'all' | 'trc20' | 'usdt'
-
-/**
- * One raw page of a TronGrid v1 feed, newest first, confirmed txs only (those never change, so they can be cached).
- * - all: /transactions (internal txs skipped)
+ * One raw page of a TronGrid v1 feed as response text (parsed by the caller: the history engine process parses its
+ * pages itself, so the main process only moves the text). Newest first, confirmed txs only.
+ * - all: /transactions (internal txs skipped by `parsePage`)
  * - trc20: /transactions/trc20 (every token)
  * - usdt: /transactions/trc20 filtered to the network's USDT contract
- * `min` / `max` are block timestamps (ms, inclusive); `fingerprint` continues the same query.
+ * `min` / `max` are block timestamps (ms, inclusive); `fingerprint` continues the same query. The request goes
+ * through the node's rate-limit queue (one queue per host, ADR 0019); the API key stays in this process.
  */
-export async function fetchRaw(
+export async function fetchPageText(
   address: string,
   feed: Feed,
   q: { fingerprint?: string; min?: number; max?: number } = {}
-): Promise<{ rows: any[]; next?: string; source: string; fallback: boolean }> {
+): Promise<{ text: string; source: string; fallback: boolean }> {
   if (!TronWeb.isAddress(address)) throw new Error('Invalid address')
   const { node, fallback } = source()
   const url = new URL(`${nodeUrl(node)}/v1/accounts/${address}/transactions${feed === 'all' ? '' : '/trc20'}`)
@@ -292,57 +63,23 @@ export async function fetchRaw(
   if (feed === 'usdt') url.searchParams.set('contract_address', NETWORKS[getNetwork()].usdt)
   if (q.min !== undefined) url.searchParams.set('min_timestamp', String(Math.floor(q.min)))
   if (q.max !== undefined) url.searchParams.set('max_timestamp', String(Math.floor(q.max)))
-  const res = await throttled(nodeQueueKey(node), nodePolicy(node), () =>
-    checkedFetch(url, { headers: nodeHeaders(node), signal: AbortSignal.timeout(20000) })
-  )
-  if (!res.ok) throw new Error(`History request failed: HTTP ${res.status}`)
-  const body: any = await res.json()
-  if (body?.success === false) throw new Error(body?.error ?? 'History request failed')
-  const rows = (body.data ?? []).filter((d: any) => feed !== 'all' || d.raw_data)
-  return {
-    rows,
-    next: rows.length ? body.meta?.fingerprint : undefined,
-    source: new URL(node.fullHost.replace('{key}', 'k')).host,
-    fallback
-  }
+  const text = await throttled(nodeQueueKey(node), nodePolicy(node), async () => {
+    const res = await checkedFetch(url, { headers: nodeHeaders(node), signal: AbortSignal.timeout(20000) })
+    if (!res.ok) throw new Error(`History request failed: HTTP ${res.status}`)
+    return res.text()
+  })
+  return { text, source: new URL(node.fullHost.replace('{key}', 'k')).host, fallback }
 }
 
-/** Stable id of a raw row within its feed (a tx can emit several TRC20 transfers). */
-export function rowUid(feed: Feed, d: any): string {
-  return feed === 'all'
-    ? d.txID
-    : `${d.transaction_id}:${d.token_info?.address ?? ''}:${d.from}:${d.to}:${d.value}`
-}
-
-export const rowTime = (feed: Feed, d: any): number => Number(d.block_timestamp ?? 0)
-
-/** Turn cached raw rows into history items (fee causes use the network's current fee parameters). */
-export async function processRows(address: string, feed: Feed, rows: any[]): Promise<HistoryItem[]> {
-  if (feed !== 'all') return rows.map((d) => fromTrc20(address, d))
-  const params = await feeParams()
-  return rows.map((d) => fromTx(address, d, params))
-}
-
-/**
- * Hash of every external input of `processRows` for a feed (ADR 0026): network, USDT contract, the listed tokens the
- * feed looks up (TRC10 for `all`, TRC20 otherwise) and, for `all`, the chain fee parameters. Stored items are valid
- * while it is unchanged. undefined = fee parameters unknown (offline and nothing cached): nothing may be stored.
- */
-export async function processContext(feed: Feed): Promise<string | undefined> {
-  const net = getNetwork()
-  let fees: FeeParams | null = null
-  if (feed === 'all') {
-    await feeParams()
-    const hit = paramCache.get(net)
-    if (!hit) return undefined
-    fees = hit.p
-  }
-  const type = feed === 'all' ? 'trc10' : 'trc20'
-  const tokens = tokensFor(net)
-    .filter((t) => t.type === type)
-    .map((t) => [t.address, t.symbol, t.decimals])
-    .sort()
-  return createHash('sha1').update(JSON.stringify([net, NETWORKS[net].usdt, tokens, fees])).digest('hex')
+/** One parsed raw page of a TronGrid v1 feed (see fetchPageText). */
+export async function fetchRaw(
+  address: string,
+  feed: Feed,
+  q: { fingerprint?: string; min?: number; max?: number } = {}
+): Promise<{ rows: any[]; next?: string; source: string; fallback: boolean }> {
+  const page = await fetchPageText(address, feed, q)
+  const { rows, fingerprint } = parsePage(feed, page.text)
+  return { rows, next: fingerprint, source: page.source, fallback: page.fallback }
 }
 
 /**
@@ -383,4 +120,3 @@ export async function txReceipt(txid: string): Promise<TxReceipt> {
     block: info.blockNumber
   }
 }
-

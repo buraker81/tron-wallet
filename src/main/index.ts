@@ -208,8 +208,11 @@ app.whenReady().then(() => {
   )
 
   startSampler()
-  handle('diagnostics', () =>
-    snapshot({
+  // ADR 0047: the history engine runs in its own process; start it now so the first history call finds it ready
+  historyCache.startHistoryEngine()
+  handle('diagnostics', async () => {
+    const engine = await historyCache.engineDiagnostics()
+    return snapshot({
       env: {
         app: app.getVersion(),
         electron: process.versions.electron ?? '',
@@ -220,11 +223,15 @@ app.whenReady().then(() => {
         arch: process.arch,
         cpus: os.cpus().length
       },
-      index: historyCache.historyIndexInfo(),
-      uptimeSec: process.uptime()
+      index: engine.index,
+      uptimeSec: process.uptime(),
+      engine
     })
-  )
-  handle('resetDiagnostics', () => resetDiagnostics())
+  })
+  handle('resetDiagnostics', async () => {
+    resetDiagnostics()
+    await historyCache.engineResetDiagnostics()
+  })
   handle('listKeys', () => {
     const path = keysPath()
     try {

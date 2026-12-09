@@ -13,7 +13,8 @@ import { TronWeb } from 'tronweb'
 const TARGET = Number(process.argv[2] || 100_000)
 
 const { setNetwork } = await import('../src/main/client')
-const { syncHistory, cachePath } = await import('../src/main/historyCache')
+const { syncHistory, cachePath, setHost } = await import('../src/main/historyEngine')
+setHost((await import('../src/main/historyHost')).localHost())
 const { rowTime, rowUid } = await import('../src/main/history')
 
 for (const f of ['cache.sqlite', 'cache.sqlite-wal', 'cache.sqlite-shm']) rmSync(join(DATA, f), { force: true })

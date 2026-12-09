@@ -115,6 +115,28 @@ function useHistory(
     }
   }, [address, network])
 
+  // ADR 0047: the history engine process died and restarts: say so, and re-query once it is back
+  const [reloading, setReloading] = useState(false)
+  const reloadingRef = useRef(false)
+  const loadRef = useRef(load)
+  loadRef.current = load
+  useEffect(
+    () =>
+      window.api.onHistoryEngine((e) => {
+        if (e.state === 'ready') {
+          if (!reloadingRef.current) return
+          reloadingRef.current = false
+          setReloading(false)
+          setError(undefined)
+          void loadRef.current()
+        } else if (e.state === 'restarting' || e.state === 'failed') {
+          reloadingRef.current = true
+          setReloading(true)
+        }
+      }),
+    []
+  )
+
   // live mode saw a tx of this address: it is stored once confirmed (~1 min), so sync a bit after that.
   // Several txs in a row share one sync.
   const syncRef = useRef(sync)
@@ -137,6 +159,7 @@ function useHistory(
     syncing,
     added,
     error,
+    reloading,
     sync,
     stop: () => window.api.historyStop(address),
     clear: async () => {
@@ -337,7 +360,12 @@ export function History({ from, keys, network, balances, onLookup, request }: {
         )}
       </div>
       {accounting && <AccountingExport address={from.address} network={network} />}
-      {h.error && <div className="error small">sync stopped: {h.error} (cached data is still shown)</div>}
+      {h.reloading && (
+        <div className="warn small" role="status">
+          history engine restarted, reloading...
+        </div>
+      )}
+      {h.error && !h.reloading && <div className="error small">sync stopped: {h.error} (cached data is still shown)</div>}
 
       {/* balance chart */}
       <section className="panel">

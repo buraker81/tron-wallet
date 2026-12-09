@@ -1,987 +1,266 @@
 /**
- * Local SQLite cache for account history (built-in node:sqlite, no native dependency).
+ * History cache, main-process side (ADR 0047): a thin proxy to the history engine, which runs in an Electron utility
+ * process (historyWorker.ts -> historyEngine.ts) so that loading, merging, filtering and exporting a large history
+ * never blocks the main process (and with it the window). The exported functions keep the signatures the IPC handlers
+ * and other main modules used before; each one is a message to the engine process.
  *
- * Confirmed transactions never change, so raw TronGrid rows are stored once and only new ones are fetched later.
- * Rows are kept raw (API JSON) and turned into history items when read, so fee / type rules can change without
- * re-downloading. Each (network, address, feed) has a sync state:
- *   newest   – newest block time stored          → forward sync asks only for newer rows (min_timestamp)
- *   oldest   – oldest block time stored          → backfill asks for older rows (max_timestamp)
- *   complete – backfill reached the first tx of the account
- * Backfill runs with a per-call budget; the rest continues on the next sync ("load older" / next app start).
- * Past daily balances from Tronscan are cached too (today is always refreshed).
+ * - Inputs (network, cache path, listed tokens, labels, own addresses, blacklist hits) are gathered here and pushed
+ *   before a call, only the parts that changed (historyHost.ts). The engine never sees keys, the vault or node
+ *   settings; its provider requests are made here, through the app's per-host rate-limit queues (historyHost.ts).
+ * - The engine process is started at app ready and restarted when it dies; calls in flight fail with a message,
+ *   later calls wait for the new process. The windows get `history-engine` events ({ state, restarts }), so the
+ *   history tab can show that it is reloading.
  */
-import { DatabaseSync } from 'node:sqlite'
-import { BrowserWindow } from 'electron'
-import { dirname, join } from 'node:path'
-import { keysPath } from './key'
-import { getNetwork, tw } from './client'
+import { app, BrowserWindow, utilityProcess, type UtilityProcess } from 'electron'
+import { join } from 'node:path'
+import { RpcPeer, type RpcHandler } from '../shared/rpc'
+import { changedParts, type InputPart } from '../shared/historyInputs'
+import { getNetwork, onNetworkChange } from './client'
+import { clearStopped, forwardProgress, gatherInputs, hostRequests, markStopped } from './historyHost'
 import { recordSaved } from './requestStats'
-import { balanceHistory as fetchBalanceHistory, fetchRaw, processContext, processRows, rowTime, rowUid, setFeeStore, type Feed } from './history'
-import {
-  bumpRowCount,
-  clearItems,
-  countRows,
-  createItemTables,
-  loadFeedItems,
-  moveRowCount,
-  saveRowCount,
-  storeItems,
-  storedRowCount
-} from './historyStore'
-import { listKeys, signableKeys } from './key'
-import { NETWORKS } from './networks'
-import { tokensFor } from './tokens'
-import { contactsFor } from './contacts'
-import { buildLabels } from '../shared/labels'
-import { cutSeries, dayList, type Filters, type Totals } from '../shared/historyData'
-import {
-  DIRS,
-  F_APPROVAL,
-  F_PAID,
-  F_RECEIPT,
-  F_TOKEN,
-  F_USDT,
-  HistoryColumns,
-  anomalyView,
-  ascendingOrder,
-  buildMergedSteps,
-  counterpartiesSteps,
-  dayNumbers,
-  itemOf,
-  mergedItem,
-  rangeTotalsSteps,
-  scanQuerySteps,
-  sourceRows,
-  tokenSeriesSteps,
-  type MergedView,
-  type ReceiptRow,
-  type ScanResult
-} from '../shared/historyColumns'
-import type { CounterpartyResult, CounterpartySort } from '../shared/types'
-import { CSV_HEADER, historyCsvLine } from '../shared/historyCsv'
-import { runYielding, sortStable, type Steps } from '../shared/chunked'
-import { checkSenders, knownBlacklisted } from './intel'
-import { ANOMALY_CAP, DEFAULT_ANOMALY_PARAMS, capAnomalies, detectAnomaliesAscSteps, severityCounts, type Anomaly, type AnomalyParams, type AnomalyResult } from '../shared/anomaly'
+import type { AnomalyParams, AnomalyResult } from '../shared/anomaly'
+import type { PriceMap } from '../shared/accounting'
+import type { LagStats } from '../shared/diagnostics'
+import type { Totals } from '../shared/historyData'
 import type {
   BalanceHistory,
+  CounterpartyResult,
+  CounterpartySort,
   HistoryFeedStatus,
   HistoryItem,
   HistoryQuery,
-  HistoryQueryResult,
-  NetworkId,
-  TokenSeries
+  HistoryQueryResult
 } from '../shared/types'
+import type * as Engine from './historyEngine'
 
-const FEEDS: Feed[] = ['all', 'trc20', 'usdt']
-const DIR_IN = DIRS.indexOf('in')
-const DIR_OUT = DIRS.indexOf('out')
-/** rows fetched per backfill run and feed (the USDT feed gets more: the USDT chart needs its whole range) */
-const BUDGET: Record<Feed, number> = { all: 5000, trc20: 5000, usdt: 20000 }
-/** re-read this much before `newest` on forward sync, in case rows with the same timestamp arrived late */
-const OVERLAP_MS = 120_000
+export { cachePath } from './cacheFile'
 
-export const cachePath = (): string => process.env.CACHE_FILE || join(dirname(keysPath()), 'cache.sqlite')
+export type EngineState = 'stopped' | 'starting' | 'ready' | 'restarting' | 'failed'
 
-let db: DatabaseSync | undefined
-function open(): DatabaseSync {
-  if (db) return db
-  db = new DatabaseSync(cachePath())
-  db.exec(`
-    PRAGMA journal_mode = WAL;
-    PRAGMA synchronous = NORMAL;
-    CREATE TABLE IF NOT EXISTS rows (
-      network TEXT NOT NULL, address TEXT NOT NULL, feed TEXT NOT NULL, uid TEXT NOT NULL,
-      time INTEGER NOT NULL, raw TEXT NOT NULL,
-      PRIMARY KEY (network, address, feed, uid)
-    ) WITHOUT ROWID;
-    CREATE INDEX IF NOT EXISTS rows_by_time ON rows (network, address, feed, time);
-    CREATE TABLE IF NOT EXISTS sync (
-      network TEXT NOT NULL, address TEXT NOT NULL, feed TEXT NOT NULL,
-      newest INTEGER, oldest INTEGER, complete INTEGER NOT NULL DEFAULT 0, synced_at INTEGER,
-      PRIMARY KEY (network, address, feed)
-    );
-    CREATE TABLE IF NOT EXISTS balance_days (
-      network TEXT NOT NULL, address TEXT NOT NULL, day TEXT NOT NULL, trx REAL NOT NULL,
-      PRIMARY KEY (network, address, day)
-    ) WITHOUT ROWID;
-    CREATE TABLE IF NOT EXISTS receipts (
-      network TEXT NOT NULL, txid TEXT NOT NULL, fee INTEGER NOT NULL, net_fee INTEGER NOT NULL,
-      energy_fee INTEGER NOT NULL, energy INTEGER NOT NULL, bandwidth INTEGER NOT NULL,
-      PRIMARY KEY (network, txid)
-    ) WITHOUT ROWID;
-    CREATE TABLE IF NOT EXISTS balance_sync (
-      network TEXT NOT NULL, address TEXT NOT NULL, from_day TEXT NOT NULL, source TEXT,
-      PRIMARY KEY (network, address)
-    );
-  `)
-  createItemTables(db)
-  db.exec('CREATE TABLE IF NOT EXISTS fee_params (network TEXT PRIMARY KEY, json TEXT NOT NULL)')
-  const d = db
-  setFeeStore({
-    load: (network) => {
-      try {
-        const r: any = d.prepare('SELECT json FROM fee_params WHERE network=?').get(network)
-        return r ? JSON.parse(r.json) : undefined
-      } catch {
-        return undefined
-      }
-    },
-    save: (network, p) => {
-      try {
-        d.prepare('INSERT OR REPLACE INTO fee_params (network, json) VALUES (?, ?)').run(network, JSON.stringify(p))
-      } catch {
-        // cache only
-      }
+/** more than this many exits within CRASH_WINDOW_MS: stop restarting for FAILED_RETRY_MS */
+const MAX_CRASHES = 5
+const CRASH_WINDOW_MS = 60_000
+const FAILED_RETRY_MS = 30_000
+
+let proc: UtilityProcess | undefined
+let peer: RpcPeer | undefined
+let state: EngineState = 'stopped'
+let restarts = 0
+let quitting = false
+const crashes: number[] = []
+const waiting: { resolve(): void; reject(e: Error): void }[] = []
+/** JSON of each input part as last pushed to the current engine process */
+let sent: Partial<Record<InputPart, string>> = {}
+
+/** Requests the engine process may make of this process (see historyHost.ts). */
+const requestHandlers: Record<string, RpcHandler> = Object.fromEntries(
+  Object.entries(hostRequests).map(([name, fn]) => [name, (args: unknown[]) => (fn as (...a: unknown[]) => unknown)(...args)])
+)
+
+function notify(): void {
+  for (const w of BrowserWindow?.getAllWindows?.() ?? []) w.webContents.send('history-engine', { state, restarts })
+}
+
+function setState(s: EngineState): void {
+  state = s
+  if (s === 'ready') for (const w of waiting.splice(0)) w.resolve()
+  if (s === 'failed') for (const w of waiting.splice(0)) w.reject(new Error('The history engine is not available right now; try again in a moment'))
+  notify()
+}
+
+function spawn(): void {
+  if (quitting) return
+  setState(state === 'stopped' ? 'starting' : 'restarting')
+  sent = {}
+  const child = utilityProcess.fork(join(__dirname, 'historyWorker.js'), [], { serviceName: 'tron-wallet history engine', stdio: 'inherit' })
+  const p = new RpcPeer(
+    (m) => child.postMessage(m),
+    requestHandlers,
+    (name, payload) => {
+      if (name === 'ready') setState('ready')
+      else if (name === 'progress') forwardProgress(payload)
+      else if (name === 'saved') recordSaved(String(payload))
+    }
+  )
+  child.on('message', (m) => p.receive(m))
+  child.on('exit', (code) => {
+    if (proc !== child) return
+    proc = undefined
+    peer = undefined
+    p.failAll(new Error('The history engine stopped and is restarting; try again'))
+    if (quitting) return
+    console.warn(`[history-engine] exited (code ${code}), restarting`)
+    restarts++
+    const now = Date.now()
+    crashes.push(now)
+    while (crashes.length && now - crashes[0] > CRASH_WINDOW_MS) crashes.shift()
+    if (crashes.length > MAX_CRASHES) {
+      setState('failed')
+      setTimeout(spawn, FAILED_RETRY_MS)
+    } else {
+      setState('restarting')
+      setTimeout(spawn, 200 * 2 ** (crashes.length - 1))
     }
   })
-  return db
+  proc = child
+  peer = p
 }
 
-// ---------- sync state ----------
-
-/**
- * Raw row count of a feed (W45): kept in `row_counts` by `insert` (historyStore.ts), so no COUNT(*) walks the index
- * on every query. An unknown count is counted in slices (`knownCount`) and stored unless an insert raced with it
- * (`countEpoch`); meanwhile the status shows the loaded index's count of the feed.
- */
-const countEpoch = new Map<string, number>()
-const counting = new Map<string, Promise<number>>()
-const countKey = (network: string, address: string, feed: string) => `${network}:${address}:${feed}`
-
-function rowCount(network: string, address: string, feed: Feed): number {
-  const n = storedRowCount(open(), network, address, feed)
-  if (n !== undefined) return n
-  void knownCount(network, address, feed).catch(() => undefined)
-  return accounts.get(`${network}:${address}`)?.cols.feedRows[feed] ?? 0
-}
-
-/** The feed's raw row count without a long synchronous call: stored, else counted in slices (and stored). */
-function knownCount(network: string, address: string, feed: Feed): Promise<number> {
-  const k = countKey(network, address, feed)
-  const pending = counting.get(k)
-  if (pending) return pending
-  const p = (async () => {
-    const d = open()
-    let counted = 0
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const n = storedRowCount(d, network, address, feed)
-      if (n !== undefined) return n
-      const epoch = countEpoch.get(k)
-      counted = await countRows(d, network, address, feed, yieldNow)
-      if (countEpoch.get(k) === epoch) {
-        saveRowCount(d, network, address, feed, counted)
-        return counted
-      }
-    }
-    return counted // inserts kept racing (a long sync): the next caller counts again
-  })().finally(() => counting.delete(k))
-  counting.set(k, p)
-  return p
-}
-
-function state(network: string, address: string, feed: Feed): HistoryFeedStatus {
-  const d = open()
-  const s: any = d.prepare('SELECT newest, oldest, complete, synced_at FROM sync WHERE network=? AND address=? AND feed=?').get(network, address, feed)
-  return {
-    feed,
-    count: rowCount(network, address, feed),
-    newest: s?.newest ?? undefined,
-    oldest: s?.oldest ?? undefined,
-    complete: !!s?.complete,
-    syncedAt: s?.synced_at ?? undefined
-  }
-}
-
-function saveState(network: string, address: string, s: HistoryFeedStatus): void {
-  const d = open()
-  const prev: any = d.prepare('SELECT synced_at FROM sync WHERE network=? AND address=? AND feed=?').get(network, address, s.feed)
-  moveRowCount(d, network, address, s.feed, prev?.synced_at ?? null, s.syncedAt ?? null)
-  d
-    .prepare(
-      `INSERT INTO sync (network, address, feed, newest, oldest, complete, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT (network, address, feed) DO UPDATE SET
-         newest = excluded.newest, oldest = excluded.oldest, complete = excluded.complete, synced_at = excluded.synced_at`
-    )
-    .run(network, address, s.feed, s.newest ?? null, s.oldest ?? null, s.complete ? 1 : 0, s.syncedAt ?? null)
-}
-
-/** rows per write transaction; the event loop gets a turn whenever WRITE_SLICE_MS of writing has passed */
-const WRITE_CHUNK = 10
-const WRITE_SLICE_MS = 12
-
-/**
- * Run `write(from, to)` over [0, n) in chunks of WRITE_CHUNK, yielding whenever WRITE_SLICE_MS has passed. A sync
- * page of 200 `INSERT OR IGNORE`s in one go took ~100 ms on a cold file cache (W45).
- */
-async function chunkedWrites(n: number, write: (from: number, to: number) => void): Promise<void> {
-  let start = performance.now()
-  for (let i = 0; i < n; i += WRITE_CHUNK) {
-    if (performance.now() - start >= WRITE_SLICE_MS) {
-      await yieldNow()
-      start = performance.now()
-    }
-    write(i, Math.min(n, i + WRITE_CHUNK))
-  }
-}
-
-/**
- * Insert rows, ignoring ones already stored. Returns the new rows and the time span of the page. Written in chunks
- * with the event loop free in between (see chunkedWrites).
- */
-async function insert(
-  network: string,
-  address: string,
-  feed: Feed,
-  rows: any[]
-): Promise<{ added: number; fresh: any[]; min?: number; max?: number }> {
-  const d = open()
-  const stmt = d.prepare('INSERT OR IGNORE INTO rows (network, address, feed, uid, time, raw) VALUES (?, ?, ?, ?, ?, ?)')
-  let added = 0
-  const fresh: any[] = []
-  let min: number | undefined
-  let max: number | undefined
-  const k = countKey(network, address, feed)
-  await chunkedWrites(rows.length, (from, to) => {
-    let chunkAdded = 0
-    d.exec('BEGIN')
-    try {
-      for (const r of rows.slice(from, to)) {
-        const t = rowTime(feed, r)
-        const n = Number(stmt.run(network, address, feed, rowUid(feed, r), t, JSON.stringify(r)).changes)
-        chunkAdded += n
-        if (n) fresh.push(r)
-        min = min === undefined ? t : Math.min(min, t)
-        max = max === undefined ? t : Math.max(max, t)
-      }
-      bumpRowCount(d, network, address, feed, chunkAdded)
-      d.exec('COMMIT')
-    } catch (e) {
-      d.exec('ROLLBACK')
-      throw e
-    }
-    if (chunkAdded) countEpoch.set(k, (countEpoch.get(k) ?? 0) + 1)
-    added += chunkAdded
+/** Start the engine process (app ready). Idempotent. */
+export function startHistoryEngine(): void {
+  if (proc || state !== 'stopped') return
+  app.on('before-quit', () => {
+    quitting = true
   })
-  if (fresh.length) void addToAccount(network, address, feed, fresh)
-  return { added, fresh, min, max }
+  onNetworkChange(() => {
+    // a running sync checks the network between pages: tell the engine at once
+    if (state === 'ready') push(false)
+  })
+  spawn()
 }
 
-/** Any cached row for the account? (an existence probe: COUNT(*) would walk every row of a big account) */
-function hasRows(network: string, address: string): boolean {
-  return !!open().prepare('SELECT 1 AS x FROM rows WHERE network=? AND address=? LIMIT 1').get(network, address)
+/** Kill the engine process (tests of the restart path; app quit kills it anyway). */
+export function killHistoryEngine(): boolean {
+  return proc?.kill() ?? false
 }
 
-/** exposed for the benchmark harness (simulates a sync page arriving) */
-export const insertRows = insert
+export const historyEngineState = (): { state: EngineState; restarts: number } => ({ state, restarts })
 
-// ---------- sync ----------
-
-const running = new Map<string, { stop: boolean; done: Promise<HistoryFeedStatus[]> }>()
-let lastSource: { host: string; fallback: boolean } | undefined
-
-function progress(address: string, network: string, feed: Feed | 'receipts', added: number, phase: 'new' | 'older'): void {
-  for (const w of BrowserWindow?.getAllWindows?.() ?? []) {
-    w.webContents.send('history-progress', { address, network, feed, added, phase })
-  }
+function whenReady(): Promise<void> {
+  if (state === 'stopped') startHistoryEngine()
+  if (state === 'ready') return Promise.resolve()
+  if (state === 'failed') return Promise.reject(new Error('The history engine is not available right now; try again in a moment'))
+  return new Promise((resolve, reject) => waiting.push({ resolve, reject }))
 }
 
-async function syncFeed(network: string, address: string, feed: Feed, job: { stop: boolean }): Promise<void> {
-  const s = state(network, address, feed)
-
-  // 1) forward: everything newer than what we have (bounded by nature: it's only what happened since last sync)
-  if (s.newest !== undefined) {
-    let fp: string | undefined
-    let added = 0
-    do {
-      const page = await fetchRaw(address, feed, { fingerprint: fp, min: s.newest - OVERLAP_MS })
-      lastSource = { host: page.source, fallback: page.fallback }
-      const r = await insert(network, address, feed, page.rows)
-      if (r.max !== undefined) s.newest = Math.max(s.newest, r.max)
-      added += r.added
-      if (r.added) progress(address, network, feed, added, 'new')
-      fp = page.next
-    } while (fp && !job.stop)
-  }
-
-  // 2) backfill: older rows, up to the budget; the rest continues next time
-  if (!s.complete && !job.stop) {
-    let fp: string | undefined
-    let fetched = 0
-    let added = 0
-    const max = s.oldest // undefined on the very first sync = start from now
-    do {
-      const page = await fetchRaw(address, feed, { fingerprint: fp, max })
-      lastSource = { host: page.source, fallback: page.fallback }
-      const r = await insert(network, address, feed, page.rows)
-      fetched += page.rows.length
-      added += r.added
-      if (r.min !== undefined) s.oldest = s.oldest === undefined ? r.min : Math.min(s.oldest, r.min)
-      if (r.max !== undefined) s.newest = s.newest === undefined ? r.max : Math.max(s.newest, r.max)
-      if (r.added) progress(address, network, feed, added, 'older')
-      fp = page.next
-      if (!fp) s.complete = true // reached the account's first tx
-    } while (fp && !job.stop && fetched < BUDGET[feed])
-  }
-
-  s.syncedAt = Date.now()
-  saveState(network, address, s)
+function push(full: boolean): void {
+  const parts = changedParts(gatherInputs(full), sent)
+  if (Object.keys(parts).length) peer?.emit('inputs', parts)
 }
 
-/** a sync that finished this recently is reused: History, Insights and Checkup open one after another (ADR 0043) */
-const REUSE_SYNC_MS = 5_000
-const finished = new Map<string, number>()
+/**
+ * Outside Electron (vitest integration suite, ad-hoc `npx tsx` scripts) there is no utility process: the engine is
+ * loaded into this process with its host wired to the main-process modules, as the benchmark does.
+ */
+const inElectron = !!process.versions.electron && typeof utilityProcess?.fork === 'function'
+let local: Promise<Record<string, (...a: unknown[]) => unknown>> | undefined
+function localEngine(): Promise<Record<string, (...a: unknown[]) => unknown>> {
+  local ??= Promise.all([import('./historyEngine'), import('./historyHost')]).then(([engine, h]) => {
+    engine.setHost(h.localHost())
+    return engine as unknown as Record<string, (...a: unknown[]) => unknown>
+  })
+  return local
+}
+
+/** Call the engine; `full` pushes the inputs queries need (labels, own addresses, blacklist hits) first. */
+async function call<T>(method: string, args: unknown[], full = false, stream = false): Promise<T> {
+  if (!inElectron) return (await localEngine())[method](...args) as T
+  await whenReady()
+  if (!peer) throw new Error('The history engine stopped and is restarting; try again')
+  push(full)
+  return peer.call<T>(method, args, { stream })
+}
+
+// ---------- the history API (same signatures as the in-process engine) ----------
 
 /** Fetch new rows and continue the backfill for every feed. Concurrent calls for the same account share one run. */
 export function syncHistory(address: string): Promise<HistoryFeedStatus[]> {
-  const network = getNetwork()
-  const key = `${network}:${address}`
-  const existing = running.get(key)
-  if (existing) return existing.done
-  const doneAt = finished.get(key)
-  if (doneAt !== undefined && Date.now() - doneAt < REUSE_SYNC_MS) {
-    recordSaved('history-sync')
-    return Promise.resolve(FEEDS.map((f) => state(network, address, f)))
-  }
-  const job = { stop: false, done: undefined as unknown as Promise<HistoryFeedStatus[]> }
-  job.done = (async () => {
-    try {
-      for (const feed of FEEDS) {
-        if (job.stop) break
-        await syncFeed(network, address, feed, job)
-      }
-      if (!job.stop) await enrichIncoming(network, address, job).catch(() => undefined)
-      if (!job.stop) await enrichBlacklist(network, address, job).catch(() => undefined)
-      if (!job.stop) finished.set(key, Date.now())
-      return FEEDS.map((f) => state(network, address, f))
-    } finally {
-      running.delete(key)
-    }
-  })()
-  running.set(key, job)
-  return job.done
+  clearStopped(getNetwork(), address)
+  return call('syncHistory', [address], true)
 }
 
-export function stopHistorySync(address: string): void {
-  const job = running.get(`${getNetwork()}:${address}`)
-  if (job) job.stop = true
+export async function stopHistorySync(address: string): Promise<void> {
+  markStopped(getNetwork(), address)
+  if (state === 'ready' || !inElectron) await call('stopHistorySync', [address])
 }
 
-// ---------- read: columnar account index + queries ----------
+export const historyAnomalies = (address: string, days: number, params?: Partial<AnomalyParams>): Promise<AnomalyResult> =>
+  call('historyAnomalies', [address, days, params], true)
 
-/**
- * Processed history of an account as a columnar index (ADR 0042, src/shared/historyColumns.ts): typed arrays and
- * string tables, a few MB for 100k rows, updated incrementally as sync inserts rows. No `HistoryItem` objects are
- * kept: queries run over the columns and only the rows that leave the main process (a page, an export, small lists)
- * are rebuilt as items. Indexes are kept by memory (LRU within INDEX_BUDGET), so portfolio / insights walking every
- * account no longer reload them.
- */
-interface Account {
-  cols: HistoryColumns
-  /** merged view (mergeFeeds order), valid for one `cols.rowsVersion` */
-  view?: MergedView
-  viewPending?: Promise<MergedView>
-  anomalies?: Anomaly[]
-  anomalyKey?: string
-  /** rows or receipts changed since `anomalies` was computed */
-  anomaliesStale?: boolean
-  anomalyPending?: { key: string; promise: Promise<Anomaly[]> }
-  /** incoming USDT senders, newest first (own keys not yet excluded) */
-  senders?: { version: number; list: string[] }
-  /** per feed: the processing context the stored items are valid for (absent = do not write new items) */
-  storeCtx: Partial<Record<Feed, string>>
-}
-/** memory for loaded indexes (a 100k-row account takes ~10 MB); the least recently used ones beyond it are dropped */
-const INDEX_BUDGET = 96 * 1024 * 1024
-/** let pending events run (keeps the window responsive during long work in the main process) */
-const yieldNow = () => new Promise<void>((r) => setImmediate(r))
-const accounts = new Map<string, Account>()
-const loading = new Map<string, Promise<Account>>()
+export const historyQuery = (address: string, q: HistoryQuery): Promise<HistoryQueryResult> => call('historyQuery', [address, q], true)
 
-const accountBytes = (a: Account): number =>
-  a.cols.memBytes() + (a.view ? a.view.order.byteLength + a.view.overlay.byteLength : 0) + (a.anomalies?.length ?? 0) * 300
-
-/** Drop least recently used indexes while over budget (the most recent one always stays). */
-function evict(): void {
-  let total = 0
-  for (const a of accounts.values()) total += accountBytes(a)
-  for (const [k, a] of accounts) {
-    if (total <= INDEX_BUDGET || accounts.size <= 1) break
-    total -= accountBytes(a)
-    accounts.delete(k)
-  }
+export const clearHistory = (address: string): Promise<void> => {
+  markStopped(getNetwork(), address)
+  return call('clearHistory', [address])
 }
 
-async function account(network: string, address: string): Promise<Account> {
-  const key = `${network}:${address}`
-  const hit = accounts.get(key)
-  if (hit) {
-    accounts.delete(key) // refresh LRU position
-    accounts.set(key, hit)
-    return hit
-  }
-  const pending = loading.get(key)
-  if (pending) return pending
-  const p = (async () => {
-    const d = open()
-    const cols = new HistoryColumns()
-    const acc: Account = { cols, storeCtx: {} }
-    // processed items come from the `items` table (ADR 0026) straight into the columns; only rows without a stored
-    // item are parsed and processed. Everything runs in slices with the event loop free in between.
-    for (const feed of FEEDS) {
-      const ctx = await processContext(feed)
-      const sink = { set: (uid: string, item: HistoryItem) => cols.set(feed, uid, item) }
-      const total = await knownCount(network, address, feed)
-      const r = await loadFeedItems(d, network, address, feed, ctx, (rows) => processRows(address, feed, rows), sink, yieldNow, total)
-      if (r.writable) acc.storeCtx[feed] = ctx
-    }
-    // receipts in keyset pages (15k rows in one query blocked ~50 ms on the bench account)
-    const page = d.prepare('SELECT * FROM receipts WHERE network=? AND txid > ? ORDER BY txid LIMIT 2000')
-    for (let after = ''; ; ) {
-      const recs = page.all(network, after) as any[]
-      for (const rec of recs) {
-        const tid = cols.txids.find(String(rec.txid))
-        if (tid >= 0) for (const r of cols.tokenRows(tid)) if (cols.isIncoming(r)) cols.patchReceipt(r, rec)
-      }
-      if (recs.length < 2000) break
-      after = String(recs[recs.length - 1].txid)
-      await yieldNow()
-    }
-    cols.compact()
-    accounts.set(key, acc)
-    evict()
-    return acc
-  })()
-  loading.set(key, p)
-  try {
-    return await p
-  } finally {
-    loading.delete(key)
-  }
-}
+export const balanceHistoryCached = (address: string, days: number): Promise<BalanceHistory> => call('balanceHistoryCached', [address, days])
 
-/** Process just the newly inserted rows into a loaded account (no-op when the account isn't in memory). */
-async function addToAccount(network: string, address: string, feed: Feed, rows: any[]): Promise<void> {
-  const acc = accounts.get(`${network}:${address}`)
-  if (!acc) return
-  const items = await processRows(address, feed, rows)
-  const uids = rows.map((r) => rowUid(feed, r))
-  uids.forEach((uid, i) => acc.cols.set(feed, uid, items[i]))
-  // persist while the processing context is still the one the account was loaded with; otherwise the next cold load
-  // finds the rows without items and processes them
-  const want = acc.storeCtx[feed]
-  if (want && (await processContext(feed)) === want) {
-    try {
-      await chunkedWrites(uids.length, (from, to) => storeItems(open(), network, address, feed, uids.slice(from, to), items.slice(from, to)))
-    } catch {
-      // the store is only a cache: raw rows stay the source of truth
-    }
-  }
-  // anomalies are recomputed lazily; while a sync runs the previous result is kept (see accountAnomalies)
-  acc.anomaliesStale = true
-}
+export const windowTotals = (address: string, days: number): Promise<Totals> => call('windowTotals', [address, days])
 
-/** Run a long pure computation in slices, letting the event loop run between them. */
-const sliced = <T>(g: Steps<T>): Promise<T> => runYielding(g, yieldNow)
+export const pastRecipients = (address: string): Promise<{ addresses: string[]; known: boolean }> => call('pastRecipients', [address])
 
-/** The merged view (mergeFeeds order) of an account; concurrent callers share one build, built in slices. */
-async function viewOf(acc: Account): Promise<MergedView> {
-  const c = acc.cols
-  if (acc.view && acc.view.version === c.rowsVersion) return acc.view
-  if (!acc.viewPending) {
-    const v = c.rowsVersion
-    const p = sliced(buildMergedSteps(c))
-      .then((m) => {
-        // rows that arrived while merging make this result stale: hand it to the callers, but don't keep it
-        const view = { ...m, version: v }
-        if (c.rowsVersion === v) acc.view = view
-        return view
-      })
-      .finally(() => {
-        acc.viewPending = undefined
-      })
-    acc.viewPending = p
-  }
-  return acc.viewPending
-}
+export const recentOutgoing = (address: string, sinceMs: number): Promise<{ items: HistoryItem[]; known: boolean }> =>
+  call('recentOutgoing', [address, sinceMs])
 
-/** Visit every source row (the `all` feed rows, then the token rows, in insertion order), yielding now and then. */
-async function eachRow(acc: Account, fn: (r: number) => void, size = 20_000): Promise<void> {
-  let n = 0
-  for (const r of sourceRows(acc.cols)) {
-    fn(r)
-    if (++n % size === 0) await yieldNow()
-  }
-}
+export const recentIncoming = (address: string, sinceMs: number): Promise<{ items: HistoryItem[]; known: boolean }> =>
+  call('recentIncoming', [address, sinceMs])
 
-/** Rebuild the items of rows (in order), yielding every `size` items. */
-async function itemsOf(rows: ArrayLike<number>, make: (r: number) => HistoryItem, size = 2000): Promise<HistoryItem[]> {
-  const out: HistoryItem[] = new Array(rows.length)
-  for (let i = 0; i < rows.length; i++) {
-    out[i] = make(rows[i])
-    if (i % size === size - 1) await yieldNow()
-  }
-  return out
-}
+export const topCounterparties = (address: string, limit: number): Promise<{ addresses: string[]; known: boolean }> =>
+  call('topCounterparties', [address, limit])
 
-// ---------- incoming fees (receipts) ----------
+export const counterparties = (address: string, q: { days: number; by: CounterpartySort; limit: number }): Promise<CounterpartyResult> =>
+  call('counterparties', [address, q])
 
-/** receipts fetched per sync run (keyless mainnet TronGrid does ~3 req/s) */
-const RECEIPT_BUDGET = 300
+/** Every cached item of an account. Large: prefer the aggregations below, which run in the engine process. */
+export const historyAll = (address: string): Promise<{ items: HistoryItem[]; complete: boolean }> => call('historyAll', [address])
 
-/**
- * Read the receipts of incoming token transfers (newest first, budgeted) so the fees their senders burned are known.
- * Stored per network; applied to the in-memory index as they arrive.
- */
-async function enrichIncoming(network: string, address: string, job: { stop: boolean }): Promise<void> {
-  const acc = await account(network, address)
-  const c = acc.cols
-  const todo: string[] = []
-  const seen = new Set<number>()
-  // the incoming transfers without a receipt, newest first (stable: insertion order on ties, as before)
-  const pending: number[] = []
-  for (let r = 0; r < c.n; r++) if (c.flags[r] & F_TOKEN && c.isIncoming(r) && !(c.flags[r] & F_RECEIPT)) pending.push(r)
-  for (const r of await sliced(sortStable(pending, (a, b) => c.time[b] - c.time[a]))) {
-    const tid = c.tx[r]
-    if (seen.has(tid)) continue
-    seen.add(tid)
-    todo.push(c.txids.str(tid))
-    if (todo.length >= RECEIPT_BUDGET) break
-  }
-  const ins = open().prepare(
-    'INSERT OR REPLACE INTO receipts (network, txid, fee, net_fee, energy_fee, energy, bandwidth) VALUES (?, ?, ?, ?, ?, ?, ?)'
-  )
-  let done = 0
-  for (const txid of todo) {
-    if (job.stop || getNetwork() !== network) break
-    const info: any = await tw().trx.getTransactionInfo(txid)
-    if (!info?.id) continue // not found on this node: try again next run
-    const r: ReceiptRow = {
-      fee: Number(info.fee ?? 0),
-      net_fee: Number(info.receipt?.net_fee ?? 0),
-      energy_fee: Number(info.receipt?.energy_fee ?? 0),
-      energy: Number(info.receipt?.energy_usage_total ?? 0),
-      bandwidth: Number(info.receipt?.net_usage ?? 0)
-    }
-    ins.run(network, txid, r.fee, r.net_fee, r.energy_fee, r.energy, r.bandwidth)
-    const tid = c.txids.find(txid)
-    if (tid >= 0) for (const row of c.tokenRows(tid)) if (c.isIncoming(row) && !(c.flags[row] & F_RECEIPT)) c.patchReceipt(row, r)
-    acc.anomaliesStale = true // the sync keeps serving the previous flags until it ends (see accountAnomalies)
-    done++
-    if (done % 10 === 0) progress(address, network, 'receipts', done, 'older')
-  }
-  if (done) progress(address, network, 'receipts', done, 'older')
-}
+/** CSV of the range + filters; streamed from the engine in pieces. */
+export const historyExport = (address: string, q: { days: number; filters: HistoryQuery['filters']; anomaly?: HistoryQuery['anomaly'] }): Promise<string> =>
+  call('historyExport', [address, q], true, true)
 
-/** distinct counterparties of incoming USDT transfers (newest first), own keys excluded; cached per index version */
-async function usdtSenders(acc: Account, own: Set<string>): Promise<string[]> {
-  const c = acc.cols
-  let s = acc.senders
-  if (!s || s.version !== c.version) {
-    const v = c.version
-    // sort only the incoming USDT rows: same order as sorting every token row (the sort is stable)
-    const rows: number[] = []
-    for (let r = 0; r < c.n; r++) if (c.flags[r] & F_TOKEN && c.flags[r] & F_USDT && c.sign[r] > 0 && c.cp[r] >= 0) rows.push(r)
-    const sorted = await sliced(sortStable(rows, (a, b) => c.time[b] - c.time[a]))
-    s = { version: v, list: [...new Set(sorted.map((r) => c.str(c.cp[r])!))] }
-    acc.senders = s
-  }
-  return s.list.filter((a) => !own.has(a))
-}
-
-const ownSet = (): Set<string> => {
-  try {
-    return new Set(signableKeys().map((k) => k.address))
-  } catch {
-    return new Set()
-  }
-}
-
-/** W18: check incoming USDT senders against the USDT blacklist (budgeted per sync, cached 24 h in intel.ts). */
-async function enrichBlacklist(network: string, address: string, job: { stop: boolean }): Promise<void> {
-  const contract = NETWORKS[network as NetworkId]?.usdt
-  if (!contract) return
-  const acc = await account(network, address)
-  const senders = await usdtSenders(acc, ownSet())
-  if (!senders.length) return
-  const n = await checkSenders(contract, senders, address, () => job.stop)
-  if (n) {
-    acc.anomalies = undefined
-    progress(address, network, 'receipts', n, 'older')
-  }
-}
-
-/** Anomalies over the whole cached history (cached per account until rows change or params differ). */
-async function accountAnomalies(network: string, address: string, acc: Account, params: AnomalyParams): Promise<Anomaly[]> {
-  const view = await viewOf(acc)
-  const usdt = NETWORKS[network as NetworkId]?.usdt
-  const blacklisted = usdt ? knownBlacklisted(network, usdt, await usdtSenders(acc, ownSet())) : []
-  const key = JSON.stringify(params) + '|' + blacklisted.join(',')
-  if (acc.anomalies && acc.anomalyKey === key) {
-    // fresh, or a sync is still adding pages: every rule over the whole history after each page is wasted work
-    if (!acc.anomaliesStale || running.has(`${network}:${address}`)) return acc.anomalies
-  }
-  // concurrent callers (history tab, insights, export) share one run
-  if (acc.anomalyPending?.key === key) return acc.anomalyPending.promise
-  let own: string[] = []
-  try {
-    own = signableKeys().map((k) => k.address)
-  } catch {
-    // keys file unreadable: no own addresses
-  }
-  const listed = tokensFor(network as NetworkId).map((t) => ({ contract: t.address, symbol: t.symbol }))
-  const c = acc.cols
-  const v = c.version
-  const asc = ascendingOrder(view, c.time)
-  const promise: Promise<Anomaly[]> = sliced(detectAnomaliesAscSteps(asc.length, anomalyView(c, view, asc), { own, listed, blacklisted }, params))
-    .then((list) => {
-      // a result for older rows is still returned, but only a current one is kept as the cache
-      if (c.version === v) {
-        acc.anomalies = list
-        acc.anomalyKey = key
-        acc.anomaliesStale = false
-      }
-      return list
-    })
-    .finally(() => {
-      if (acc.anomalyPending?.promise === promise) acc.anomalyPending = undefined
-    })
-  acc.anomalyPending = { key, promise }
-  return promise
-}
-
-/** Anomalies in the last `days` days: the newest ANOMALY_CAP per severity, plus counts over the whole range. */
-export async function historyAnomalies(address: string, days: number, params?: Partial<AnomalyParams>): Promise<AnomalyResult> {
-  const network = getNetwork()
-  const acc = await account(network, address)
-  const from = Date.now() - days * 86_400_000
-  const list = (await accountAnomalies(network, address, acc, { ...DEFAULT_ANOMALY_PARAMS, ...params })).filter((a) => a.time >= from)
-  return capAnomalies(list, ANOMALY_CAP)
-}
-
-/** Address -> label text for filters and the CSV: own key > contact > watch-only (shared/labels.ts, ADR 0032). */
-function keyLabels(network: NetworkId = getNetwork()): Map<string, string> {
-  let keys: ReturnType<typeof listKeys> = []
-  let contacts: { address: string; label: string }[] = []
-  try {
-    keys = listKeys()
-  } catch {
-    // keys unreadable: contacts alone
-  }
-  try {
-    contacts = contactsFor(network)
-  } catch {
-    // contacts.json unreadable
-  }
-  return new Map(Object.entries(buildLabels({ keys, contacts })).map(([a, l]) => [a, l.text]))
-}
-
-/** Range + filters over the merged view (one pass over the columns). */
-async function scan(acc: Account, view: MergedView, network: NetworkId, days: number, filters: Filters, labels: Map<string, string>): Promise<ScanResult> {
-  const list = dayList(days)
-  const listed = new Set(tokensFor(network).map((t) => t.address))
-  return sliced(
-    scanQuerySteps(acc.cols, view, { from: Date.now() - days * 86_400_000, filters, labels, listed, days: list, dayNums: dayNumbers(list) })
-  )
-}
-
-/** One page of the account's history plus everything the history tab shows for the range and filters. */
-export async function historyQuery(address: string, q: HistoryQuery): Promise<HistoryQueryResult> {
-  const network = getNetwork()
-  const acc = await account(network, address)
-  const c = acc.cols
-  // local reference: a sync may add rows (and replace acc.view) while this query yields
-  const view = await viewOf(acc)
-  const s = await scan(acc, view, network, q.days, q.filters, keyLabels(network))
-  const days = dayList(q.days)
-  const dayNums = dayNumbers(days)
-  const pageSize = Math.max(10, Math.min(500, Math.floor(q.pageSize) || 100))
-  const pages = Math.max(1, Math.ceil(s.total / pageSize))
-  const page = Math.max(0, Math.min(pages - 1, Math.floor(q.page) || 0))
-
-  // balance per day for each listed token, rebuilt from its cached transfers back from today's balance.
-  // Exact only back to the oldest cached row of the feed it comes from: the dedicated feed for USDT, the generic
-  // TRC20 feed for other TRC20 tokens, the "all" feed for TRC10 (TransferAsset txs).
-  const status = FEEDS.map((f) => state(network, address, f))
-  const usdt = NETWORKS[network].usdt
-  const series: TokenSeries[] = []
-  for (const { contract, balance } of q.tokens ?? []) {
-    if (balance == null) continue
-    await yieldNow()
-    const trc10 = /^\d+$/.test(contract)
-    const feed: Feed = contract === usdt ? 'usdt' : trc10 ? 'all' : 'trc20'
-    const t = await sliced(tokenSeriesSteps(c, contract, trc10, balance, days, dayNums))
-    const cut = cutSeries(t.points, status.find((x) => x.feed === feed)!, days)
-    series.push({ contract, points: cut.points, count: t.count, cutFrom: cut.cutFrom })
-  }
-
-  const positions = s.filtered.subarray(page * pageSize, (page + 1) * pageSize)
-  const rows = await itemsOf(positions, (i) => mergedItem(c, view, view.order[i]))
-  await yieldNow()
-  const anomalies = await accountAnomalies(network, address, acc, { ...DEFAULT_ANOMALY_PARAMS, ...q.anomaly })
-  const onPage = new Set(rows.map((r) => r.txid))
-  const flags: HistoryQueryResult['flags'] = {}
-  for (const a of anomalies) {
-    if (onPage.has(a.txid)) (flags[a.txid] ??= []).push({ rule: a.rule, severity: a.severity, message: a.message })
-  }
-  const fromMs = Date.now() - q.days * 86_400_000
-
-  return {
-    rows,
-    flags,
-    anomalyCounts: severityCounts(anomalies.filter((a) => a.time >= fromMs)),
-    page,
-    pageSize,
-    total: s.total,
-    rangeTotal: s.rangeTotal,
-    cachedTotal: view.order.length,
-    counts: s.counts,
-    totals: s.totals,
-    buckets: s.buckets,
-    weekly: days.length > 120,
-    tokens: series,
-    status,
-    syncing: running.has(`${network}:${address}`),
-    source: lastSource,
-    path: cachePath()
-  }
-}
-
-/** Forget an account's cached history on the current network (next sync starts from scratch). */
-export function clearHistory(address: string): void {
-  stopHistorySync(address)
-  finished.delete(`${getNetwork()}:${address}`)
-  const network = getNetwork()
-  accounts.delete(`${network}:${address}`)
-  const d = open()
-  for (const t of ['rows', 'sync', 'balance_days', 'balance_sync']) {
-    d.prepare(`DELETE FROM ${t} WHERE network=? AND address=?`).run(network, address)
-  }
-  clearItems(d, network, address)
-  for (const f of FEEDS) {
-    const k = countKey(network, address, f)
-    countEpoch.set(k, (countEpoch.get(k) ?? 0) + 1)
-  }
-}
-
-// ---------- daily balances ----------
-
-const dayKey = (ms: number) => new Date(ms).toISOString().slice(0, 10)
-
-/**
- * Daily TRX balance for the last `days` days. Past days come from the cache once fetched; only the last couple of
- * days are re-fetched (today is still changing). A range reaching further back than ever fetched is fetched once.
- */
-export async function balanceHistoryCached(address: string, days: number): Promise<BalanceHistory> {
-  const network = getNetwork()
-  const d = open()
-  const from = dayKey(Date.now() - (days - 1) * 86_400_000)
-  const sync: any = d.prepare('SELECT from_day, source FROM balance_sync WHERE network=? AND address=?').get(network, address)
-  const covered = sync && sync.from_day <= from
-  const fresh = await fetchBalanceHistory(address, covered ? 3 : days).catch((e: Error) => {
-    if (!covered) throw e
-    return undefined // offline: serve the cache
-  })
-  if (fresh) {
-    const up = d.prepare(
-      'INSERT INTO balance_days (network, address, day, trx) VALUES (?, ?, ?, ?) ON CONFLICT (network, address, day) DO UPDATE SET trx = excluded.trx'
-    )
-    d.exec('BEGIN')
-    for (const p of fresh.points) up.run(network, address, p.day, p.trx)
-    if (!covered) {
-      d.prepare(
-        `INSERT INTO balance_sync (network, address, from_day, source) VALUES (?, ?, ?, ?)
-         ON CONFLICT (network, address) DO UPDATE SET from_day = MIN(from_day, excluded.from_day), source = excluded.source`
-      ).run(network, address, from, fresh.source)
-    }
-    d.exec('COMMIT')
-  }
-  const points = (d
-    .prepare('SELECT day, trx FROM balance_days WHERE network=? AND address=? AND day >= ? ORDER BY day')
-    .all(network, address, from) as any[]).map((r) => ({ day: String(r.day), trx: Number(r.trx) }))
-  return { points, source: fresh?.source ?? sync?.source ?? 'cache' }
-}
-
-/** Totals of the last `days` days over the whole cached history (no filters); used by the advisor. */
-export async function windowTotals(address: string, days: number): Promise<Totals> {
-  const acc = await account(getNetwork(), address)
-  const view = await viewOf(acc)
-  return sliced(rangeTotalsSteps(acc.cols, view, Date.now() - days * 86_400_000))
-}
-
-/**
- * Addresses this account paid before (outgoing transfers incl. tokens), from the local cache only, no network.
- * `known` is false when nothing was ever synced for the account, so callers can word "first time" carefully.
- */
-export async function pastRecipients(address: string): Promise<{ addresses: string[]; known: boolean }> {
-  const network = getNetwork()
-  if (!hasRows(network, address)) return { addresses: [], known: false }
-  const acc = await account(network, address)
-  const c = acc.cols
-  const self = c.strings.find(address)
-  const out = new Set<number>()
-  await eachRow(acc, (r) => {
-    if (c.dir[r] === DIR_OUT && c.cp[r] >= 0 && c.cp[r] !== self) out.add(c.cp[r])
-  })
-  return { addresses: [...out].map((id) => c.str(id)!), known: true }
-}
-
-/** Source rows (any feed, insertion order) matching `pick`, rebuilt as items. */
-async function pickItems(acc: Account, pick: (r: number) => boolean): Promise<HistoryItem[]> {
-  const rows: number[] = []
-  await eachRow(acc, (r) => {
-    if (pick(r)) rows.push(r)
-  })
-  return itemsOf(rows, (r) => itemOf(acc.cols, r))
-}
-
-/**
- * Outgoing transfers (TRX / tokens) of an account since `sinceMs`, from the local cache only, no network (recurring
- * payments, W33). `known` is false when nothing was ever synced for the account.
- */
-export async function recentOutgoing(address: string, sinceMs: number): Promise<{ items: HistoryItem[]; known: boolean }> {
-  const network = getNetwork()
-  if (!hasRows(network, address)) return { items: [], known: false }
-  const acc = await account(network, address)
-  const c = acc.cols
-  const items = await pickItems(acc, (r) => c.dir[r] === DIR_OUT && c.sign[r] === -1 && c.time[r] >= sinceMs && c.cp[r] >= 0)
-  return { items, known: true }
-}
-
-/**
- * Incoming transfers (TRX / tokens) of an account since `sinceMs`, from the local cache only, no network (invoices,
- * W39). `known` is false when nothing was ever synced for the account.
- */
-export async function recentIncoming(address: string, sinceMs: number): Promise<{ items: HistoryItem[]; known: boolean }> {
-  const network = getNetwork()
-  if (!hasRows(network, address)) return { items: [], known: false }
-  const acc = await account(network, address)
-  const c = acc.cols
-  const items = await pickItems(acc, (r) => c.dir[r] === DIR_IN && c.sign[r] === 1 && c.time[r] >= sinceMs && c.cp[r] >= 0)
-  return { items, known: true }
-}
-
-/**
- * The `limit` most frequent counterparties (both directions, transfers only) from the local cache, no network.
- * Used by the security checkup. `known` is false when nothing was ever synced for the account.
- */
-export async function topCounterparties(address: string, limit: number): Promise<{ addresses: string[]; known: boolean }> {
-  const network = getNetwork()
-  if (!hasRows(network, address)) return { addresses: [], known: false }
-  const acc = await account(network, address)
-  const c = acc.cols
-  const self = c.strings.find(address)
-  const counts = new Map<number, number>()
-  await eachRow(acc, (r) => {
-    const cp = c.cp[r]
-    if ((c.dir[r] === DIR_IN || c.dir[r] === DIR_OUT) && cp >= 0 && cp !== self) counts.set(cp, (counts.get(cp) ?? 0) + 1)
-  })
-  const addresses = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([a]) => c.str(a)!)
-  return { addresses, known: true }
-}
-
-/**
- * Top counterparties of an account over the last `days` days (0 = all) from the local cache, no network (W47, ADR
- * 0044). One sliced pass over the columns. `known` is false when nothing was ever synced for the account.
- */
-export async function counterparties(address: string, q: { days: number; by: CounterpartySort; limit: number }): Promise<CounterpartyResult> {
-  const network = getNetwork()
-  if (!hasRows(network, address)) return { rows: [], distinct: 0, known: false }
-  const acc = await account(network, address)
-  const view = await viewOf(acc)
-  const from = q.days > 0 ? Date.now() - q.days * 86_400_000 : 0
-  const r = await sliced(counterpartiesSteps(acc.cols, view, { from, self: address, by: q.by, limit: q.limit }))
-  return { ...r, known: true }
-}
-
-/**
- * Every cached item of an account (any age), and whether the backfill reached its first tx. Accounting export
- * (ADR 0038). The items are rebuilt for this call only (nothing is kept).
- */
-export async function historyAll(address: string): Promise<{ items: HistoryItem[]; complete: boolean }> {
-  const network = getNetwork()
-  const acc = await account(network, address)
-  const view = await viewOf(acc)
-  const items = await itemsOf(view.order, (b) => mergedItem(acc.cols, view, b))
-  return { items, complete: state(network, address, 'all').complete }
-}
-
-/** All rows matching range + filters as CSV (history export), with key / contact labels and anomaly flags. */
-export async function historyExport(address: string, q: { days: number; filters: HistoryQuery['filters']; anomaly?: HistoryQuery['anomaly'] }): Promise<string> {
-  const network = getNetwork()
-  const acc = await account(network, address)
-  const view = await viewOf(acc)
-  const labels = keyLabels(network)
-  const s = await scan(acc, view, network, q.days, q.filters, labels)
-  const flags = new Map<string, string[]>()
-  for (const a of await accountAnomalies(network, address, acc, { ...DEFAULT_ANOMALY_PARAMS, ...q.anomaly })) {
-    const l = flags.get(a.txid) ?? []
-    if (!l.includes(a.rule)) l.push(a.rule)
-    flags.set(a.txid, l)
-  }
-  // same text as historyCsv(rows, labels, flags); items rebuilt and dropped one by one
-  const lines = [CSV_HEADER.join(',')]
-  const c = acc.cols
-  for (let i = 0; i < s.filtered.length; i++) {
-    lines.push(historyCsvLine(mergedItem(c, view, view.order[s.filtered[i]]), labels, flags))
-    if (i % 2000 === 1999) await yieldNow()
-  }
-  return lines.join('\n') + '\n'
-}
-
-/**
- * What the live alert check needs to know about an account, from the local cache only (no network): addresses it
- * paid before and the median / count of its earlier sends per unit. `known` is false when nothing was ever synced.
- */
-export async function liveContext(
+export const liveContext = (
   address: string
-): Promise<{ pastRecipients: string[]; medians: Record<string, { median: number; count: number }>; known: boolean }> {
-  const network = getNetwork()
-  if (!hasRows(network, address)) return { pastRecipients: [], medians: {}, known: false }
-  const acc = await account(network, address)
-  const c = acc.cols
-  const self = c.strings.find(address)
-  const recipients = new Set<number>()
-  const values = new Map<string, number[]>()
-  await eachRow(acc, (r) => {
-    const cp = c.cp[r]
-    if (c.dir[r] !== DIR_OUT || cp < 0 || cp === self) return
-    recipients.add(cp)
-    const value = c.value[r]
-    if (c.flags[r] & F_PAID && c.sign[r] < 0 && value && c.resultOf(r) === 'SUCCESS') {
-      const unit = c.str(c.unit[r]) ?? ''
-      const list = values.get(unit) ?? []
-      list.push(value)
-      values.set(unit, list)
-    }
-  })
-  const medians: Record<string, { median: number; count: number }> = {}
-  for (const [unit, list] of values) {
-    const s = list.sort((a, b) => a - b)
-    const m = s.length >> 1
-    medians[unit] = { median: s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2, count: s.length }
-  }
-  return { pastRecipients: [...recipients].map((id) => c.str(id)!), medians, known: true }
-}
+): Promise<{ pastRecipients: string[]; medians: Record<string, { median: number; count: number }>; known: boolean }> => call('liveContext', [address])
 
-/** Approve txs of the cached account history (W8 approvals tab). `known` = the account has cached rows. */
-export async function approvalHistory(address: string): Promise<{ items: HistoryItem[]; known: boolean }> {
-  const network = getNetwork()
-  if (!hasRows(network, address)) return { items: [], known: false }
-  const acc = await account(network, address)
-  const c = acc.cols
-  const rows: number[] = []
-  for (let r = 0; r < c.n; r++) if (!(c.flags[r] & F_TOKEN) && c.flags[r] & F_APPROVAL) rows.push(r)
-  return { items: await itemsOf(rows, (r) => itemOf(c, r)), known: true }
-}
+export const approvalHistory = (address: string): Promise<{ items: HistoryItem[]; known: boolean }> => call('approvalHistory', [address])
+
+/** Portfolio: per-day token balances of one account (computed in the engine process, see historyEngine.ts). */
+export const tokenBalances = (...args: Parameters<typeof Engine.tokenBalances>): ReturnType<typeof Engine.tokenBalances> => call('tokenBalances', args)
+
+/** Accounting export, step 1 (prices needed). */
+export const accountingNeeds = (...args: Parameters<typeof Engine.accountingNeeds>): ReturnType<typeof Engine.accountingNeeds> =>
+  call('accountingNeeds', args)
+
+/** Accounting export, step 2 (rows, summary, CSV). */
+export const accountingBuild = (address: string, prices: PriceMap, range: { from: number; to: number }, csvAt?: string): ReturnType<typeof Engine.accountingBuild> =>
+  call('accountingBuild', [address, prices, range, csvAt])
 
 /** Rows and bytes of each loaded index, least recently used first (diagnostics panel; no addresses). */
-export function historyIndexInfo(): { rows: number; bytes: number }[] {
-  return [...accounts.values()].map((a) => ({ rows: a.cols.n, bytes: accountBytes(a) }))
-}
+export const historyIndexInfo = (): Promise<{ rows: number; bytes: number }[]> => call('historyIndexInfo', [])
 
 /** Memory of the loaded history indexes (bench / diagnostics). */
-export function historyIndexStats(): { accounts: number; bytes: number } {
-  let bytes = 0
-  for (const a of accounts.values()) bytes += accountBytes(a)
-  return { accounts: accounts.size, bytes }
+export async function historyIndexStats(): Promise<{ accounts: number; bytes: number }> {
+  const info = await historyIndexInfo()
+  return { accounts: info.length, bytes: info.reduce((s, x) => s + x.bytes, 0) }
+}
+
+export interface EngineDiagnostics {
+  state: EngineState
+  restarts: number
+  lag?: LagStats
+  memory?: { heapUsed: number; heapTotal: number; rss: number; arrayBuffers: number }
+  index: { rows: number; bytes: number }[]
+  uptimeSec?: number
+}
+
+/** Clear the engine process's lag samples ("reset counters"). */
+export async function engineResetDiagnostics(): Promise<void> {
+  if (state === 'ready' && peer) await peer.call('resetDiagnostics', []).catch(() => undefined)
+}
+
+/** The engine process's lag, memory and indexes for the diagnostics panel; never waits long for a busy engine. */
+export async function engineDiagnostics(timeoutMs = 1500): Promise<EngineDiagnostics> {
+  const base = { state, restarts, index: [] }
+  if (state !== 'ready' || !peer) return base
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<undefined>((r) => (timer = setTimeout(() => r(undefined), timeoutMs)))
+  try {
+    const d = await Promise.race([peer.call<Omit<EngineDiagnostics, 'state' | 'restarts'>>('diagnostics', []), timeout])
+    return d ? { ...d, state, restarts } : base
+  } catch {
+    return base
+  } finally {
+    clearTimeout(timer)
+  }
 }

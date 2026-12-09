@@ -45,6 +45,17 @@ export interface DiagnosticsSnapshot {
   slow: SlowCall[]
   requests: { name: string; count: number; saved: number }[]
   index: IndexInfo[]
+  /** the history engine process (ADR 0047) */
+  engine?: EngineInfo
+}
+
+/** History engine process (ADR 0047): its own event-loop lag and memory; state and restarts as seen by main. */
+export interface EngineInfo {
+  state: string
+  restarts: number
+  lag?: LagStats
+  memory?: { heapUsed: number; heapTotal: number; rss: number; arrayBuffers: number }
+  uptimeSec?: number
 }
 
 export const SLOW_MS = 100
@@ -130,6 +141,13 @@ export function formatReport(s: DiagnosticsSnapshot): string {
   L.push('memory (main process)')
   L.push(`  heap used ${mb(s.memory.heapUsed)} MB / ${mb(s.memory.heapTotal)} MB, rss ${mb(s.memory.rss)} MB, arrayBuffers ${mb(s.memory.arrayBuffers)} MB`)
   L.push('')
+  if (s.engine) {
+    const e = s.engine
+    L.push(`history engine process: ${safeName(e.state, 20)}, restarts ${e.restarts}${e.uptimeSec !== undefined ? `, uptime ${Math.round(e.uptimeSec)} s` : ''}`)
+    if (e.lag) L.push(`  lag max ${ms(e.lag.max)} ms, p95 ${ms(e.lag.p95)} ms, over ${SLOW_MS} ms: ${e.lag.over} (${e.lag.samples} samples)`)
+    if (e.memory) L.push(`  heap used ${mb(e.memory.heapUsed)} MB / ${mb(e.memory.heapTotal)} MB, rss ${mb(e.memory.rss)} MB, arrayBuffers ${mb(e.memory.arrayBuffers)} MB`)
+    L.push('')
+  }
   L.push('ipc channels (slowest max first)')
   if (!s.ipc.length) L.push('  none')
   for (const c of s.ipc) L.push(`  ${safeName(c.channel)}: n ${c.count}, max ${ms(c.max)} ms, p95 ${ms(c.p95)} ms, total ${ms(c.total)} ms`)

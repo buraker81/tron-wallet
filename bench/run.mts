@@ -20,7 +20,10 @@ if (args.includes('--rebuild') || !existsSync(join(DATA, 'cache.sqlite'))) {
 }
 
 const { setNetwork } = await import('../src/main/client')
-const hc = await import('../src/main/historyCache')
+// ADR 0047: the engine runs in-process here (this measures the engine itself; in the app it runs in a utility
+// process behind src/main/historyCache.ts), with its host wired straight to the main-process modules
+const hc = await import('../src/main/historyEngine')
+hc.setHost((await import('../src/main/historyHost')).localHost())
 const { EMPTY_FILTERS } = await import('../src/shared/historyData')
 setNetwork('shasta')
 

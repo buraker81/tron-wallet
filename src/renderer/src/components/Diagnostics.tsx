@@ -69,6 +69,17 @@ export function Diagnostics() {
             <dd>
               heap {mb(snap.memory.heapUsed)} / {mb(snap.memory.heapTotal)}, rss {mb(snap.memory.rss)}, buffers {mb(snap.memory.arrayBuffers)}
             </dd>
+            {snap.engine && (
+              <>
+                <dt>history engine</dt>
+                <dd data-testid="diag-engine">
+                  {snap.engine.state}
+                  {snap.engine.restarts ? `, ${snap.engine.restarts} restarts` : ''}
+                  {snap.engine.lag ? `, lag max ${ms(snap.engine.lag.max)}, p95 ${ms(snap.engine.lag.p95)}` : ''}
+                  {snap.engine.memory ? `, heap ${mb(snap.engine.memory.heapUsed)}, rss ${mb(snap.engine.memory.rss)}` : ''}
+                </dd>
+              </>
+            )}
             <dt>system</dt>
             <dd>
               {snap.env.platform} {snap.env.release} {snap.env.arch}, {snap.env.cpus} cpus, app {snap.env.app}, electron {snap.env.electron}

@@ -46,5 +46,6 @@ api.onLiveGap = subscribe('live-gap')
 api.onLiveAlert = subscribe('live-alert')
 api.onLiveAlertOpen = subscribe('live-alert-open')
 api.onLedgerPrompt = subscribe('ledger-prompt')
+api.onHistoryEngine = subscribe('history-engine')
 
 contextBridge.exposeInMainWorld('api', api)

@@ -139,7 +139,7 @@ export function optimize(params: RewardParams, srs: SrInput[], o: OptimizeOption
 
 /**
  * `optimize` in slices (chunked.ts): yields after every greedy round. A round re-ranks the SR list once per candidate,
- * so the whole run took ~1 s in the main process (insights advice, W45); a round is a few ms.
+ * so the whole run took ~1 s in the main process (insights advice, W45); it also yields every 8 candidates (W50).
  */
 export function* optimizeSteps(params: RewardParams, srs: SrInput[], o: OptimizeOptions): Steps<OptimizeResult> {
   const current = Object.fromEntries(Object.entries(o.current).filter(([, v]) => v > 0))
@@ -159,7 +159,10 @@ export function* optimizeSteps(params: RewardParams, srs: SrInput[], o: Optimize
     let best: string | undefined
     let bestVal = -Infinity
     let bestAdd = 0
+    let tried = 0
     for (const a of candidates) {
+      // W50: a whole round still took 15-30 ms in the main process (one ranking per candidate): yield within it too
+      if (++tried % 8 === 0) yield
       const room = cap - (alloc[a] ?? 0)
       if (room <= 0) continue
       if (!have.includes(a) && have.length >= maxSRs) continue

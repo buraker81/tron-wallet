@@ -580,6 +580,12 @@ export interface HistoryProgress {
   phase: 'new' | 'older'
 }
 
+/** State of the history engine process (ADR 0047), sent to the windows on every change. */
+export interface HistoryEngineEvent {
+  state: 'stopped' | 'starting' | 'ready' | 'restarting' | 'failed'
+  restarts: number
+}
+
 export interface TxReceipt {
   found: boolean
   result?: string
@@ -904,6 +910,8 @@ export interface Api {
   historyStop(address: string): Promise<void>
   historyClear(address: string): Promise<void>
   onHistoryProgress(cb: (p: HistoryProgress) => void): () => void
+  /** ADR 0047: the history engine process started / died and is restarting / is ready again */
+  onHistoryEngine(cb: (e: HistoryEngineEvent) => void): () => void
   liveSet(on: boolean, addresses: string[]): Promise<LiveStatus>
   onLiveStatus(cb: (s: LiveStatus) => void): () => void
   onLiveActivity(cb: (hits: LiveActivity[]) => void): () => void

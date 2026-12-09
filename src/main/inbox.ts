@@ -3,8 +3,8 @@
  * Dedupe by (network, txid) with signature merge; progress from getSignWeight online, from recovered signers and the
  * stored permission keys offline; expiry is computed on every list. Never signs or broadcasts.
  */
-import { DatabaseSync } from 'node:sqlite'
-import { cachePath } from './historyCache'
+import type { DatabaseSync } from 'node:sqlite'
+import { cachePath, openCacheDb } from './cacheFile'
 import { getNetwork, tw } from './client'
 import { isOffline } from './offlineGuard'
 import { parseTx, recoverSigners, summarize, summarizeLocal } from './multisig'
@@ -14,7 +14,7 @@ import type { InboxItem, InboxSource, NetworkId, PermissionKey, TxSummary } from
 let db: DatabaseSync | undefined
 function open(): DatabaseSync {
   if (db) return db
-  db = new DatabaseSync(cachePath())
+  db = openCacheDb(cachePath())
   db.exec(`
     CREATE TABLE IF NOT EXISTS inbox (
       network TEXT NOT NULL, txid TEXT NOT NULL, tx TEXT NOT NULL, owner TEXT NOT NULL, kind TEXT NOT NULL,

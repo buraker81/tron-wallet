@@ -7,9 +7,9 @@
  * Results live in `price_days` of cache.sqlite. A day the source did not have is stored with usd NULL and retried
  * after 7 days. Network failures are not stored. Every request goes through the rate-limit queue.
  */
-import { DatabaseSync } from 'node:sqlite'
+import type { DatabaseSync } from 'node:sqlite'
 import { checkedFetch, throttled, type Policy } from './ratelimit'
-import { cachePath } from './historyCache'
+import { cachePath, openCacheDb } from './cacheFile'
 import { dayStart, dayString, parseBinanceKlines, parseCoinGeckoRange, parseCoinId } from '../shared/priceHistory'
 import { TRX, type PriceMap } from '../shared/accounting'
 
@@ -30,7 +30,7 @@ function open(): DatabaseSync {
   const path = cachePath()
   if (db && dbPath === path) return db
   db?.close()
-  db = new DatabaseSync(path)
+  db = openCacheDb(path)
   dbPath = path
   db.exec(`
     PRAGMA journal_mode = WAL;

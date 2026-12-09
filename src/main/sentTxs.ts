@@ -3,8 +3,8 @@
  * Kept in memory and in the cache database (table sent_txs), so the knowledge survives restarts; entries older than
  * 30 days are pruned (live alerts only look at new blocks).
  */
-import { DatabaseSync } from 'node:sqlite'
-import { cachePath } from './historyCache'
+import type { DatabaseSync } from 'node:sqlite'
+import { cachePath, openCacheDb } from './cacheFile'
 
 const sent = new Set<string>()
 const KEEP_MS = 30 * 86_400_000
@@ -14,7 +14,7 @@ function store(): DatabaseSync | undefined {
   if (db === null) return undefined
   if (db) return db
   try {
-    db = new DatabaseSync(cachePath())
+    db = openCacheDb(cachePath())
     db.exec('CREATE TABLE IF NOT EXISTS sent_txs (txid TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID')
     db.prepare('DELETE FROM sent_txs WHERE at < ?').run(Date.now() - KEEP_MS)
     return db

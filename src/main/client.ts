@@ -7,15 +7,22 @@ import { recordRequest } from './requestStats'
 import { requestCache } from './requestCache'
 import type { NetworkId } from '../shared/types'
 
-export const SUN = 1_000_000
+export { SUN, toBase58 } from './b58'
 
 let current: NetworkId = 'shasta'
+const networkListeners: ((n: NetworkId) => void)[] = []
 
 export const getNetwork = (): NetworkId => current
 export function setNetwork(n: NetworkId): NetworkId {
   if (!NETWORKS[n]) throw new Error(`Unknown network: ${n}`)
+  const changed = n !== current
   current = n
+  if (changed) for (const l of networkListeners) l(n)
   return current
+}
+/** Called after the network changed (the history engine process is told at once, ADR 0047). */
+export const onNetworkChange = (l: (n: NetworkId) => void): void => {
+  networkListeners.push(l)
 }
 
 const cache = new Map<string, TronWeb>()
@@ -56,18 +63,6 @@ export function tw(): TronWeb {
     cache.set(id, t)
   }
   return t
-}
-
-// hex → base58 hashes twice (sha256) per address; history rows repeat the same few addresses, so memoize
-const b58 = new Map<string, string>()
-export const toBase58 = (addr: string): string => {
-  if (addr.startsWith('T')) return addr
-  let a = b58.get(addr)
-  if (a === undefined) {
-    if (b58.size >= 100_000) b58.clear()
-    b58.set(addr, (a = TronWeb.address.fromHex(addr) as string))
-  }
-  return a
 }
 
 /** Decode a node error message (often hex encoded). */

@@ -12,8 +12,10 @@ import {
   safeName,
   scrub,
   type DiagnosticsSnapshot,
+  type EngineInfo,
   type IndexInfo,
   type IpcStat,
+  type LagStats,
   type SlowCall
 } from '../shared/diagnostics'
 import { requestSnapshot, resetRequestStats } from './requestStats'
@@ -34,6 +36,9 @@ export function startSampler(): void {
   }, SAMPLE_MS)
   timer.unref()
 }
+
+/** Lag statistics of this process over the last 60 s (also used inside the history engine process). */
+export const lagStats = (now: number = Date.now()): LagStats => lag.stats(now, LAG_WINDOW_MS)
 
 export function stopSampler(): void {
   if (timer) clearInterval(timer)
@@ -98,6 +103,7 @@ export interface SnapshotInput {
   env: DiagnosticsSnapshot['env']
   index: Omit<IndexInfo, 'account'>[]
   uptimeSec: number
+  engine?: EngineInfo
 }
 
 export function snapshot(input: SnapshotInput, now: number = Date.now()): DiagnosticsSnapshot {
@@ -119,6 +125,9 @@ export function snapshot(input: SnapshotInput, now: number = Date.now()): Diagno
     ipc,
     slow: [...slow],
     requests,
-    index: input.index.map((x, i) => ({ account: `#${i + 1}`, rows: x.rows, bytes: x.bytes }))
+    index: input.index.map((x, i) => ({ account: `#${i + 1}`, rows: x.rows, bytes: x.bytes })),
+    engine: input.engine
+      ? { state: input.engine.state, restarts: input.engine.restarts, lag: input.engine.lag, memory: input.engine.memory, uptimeSec: input.engine.uptimeSec }
+      : undefined
   }
 }

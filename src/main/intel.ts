@@ -11,13 +11,13 @@ import { checkedFetch, throttled, type Policy } from './ratelimit'
 import { tokensFor } from './tokens'
 import { classifyTags, parseAccountTags, parseContractInfo, type ContractInfo, type TagLevel, type RecipientIntel, type TronscanTags } from '../shared/recipientIntel'
 import type { NetworkId } from '../shared/types'
+import { SENDER_TTL_MS } from '../shared/historyInputs'
 
 const TRONSCAN = 'https://apilist.tronscanapi.com/api'
 const POLICY: Policy = { concurrency: 1, minIntervalMs: 1000 }
 const LABEL_TTL_MS = 24 * 3600_000
 const BLACKLIST_TTL_MS = 5 * 60_000
-/** history senders (W18): checked once per day, at most SENDER_BUDGET uncached lookups per sync */
-const SENDER_TTL_MS = 24 * 3600_000
+/** history senders (W18): checked once per day (SENDER_TTL_MS), at most SENDER_BUDGET uncached lookups per sync */
 export const SENDER_BUDGET = 50
 /** history labels (W18): uncached lookups per request */
 export const LABEL_BUDGET = 30
@@ -115,6 +115,14 @@ export async function gatherIntel(from: string, to: string, kind: string, token:
     isContract ? contractFacts(to) : Promise.resolve(undefined)
   ])
   return { ...(tk ? { blacklisted, symbol: tk.symbol } : {}), tags, contract }
+}
+
+/** Every recent blacklist hit (`network:contract:address` -> time of the check), for the history engine process. */
+export function blacklistHits(): [string, number][] {
+  const out: [string, number][] = []
+  const now = Date.now()
+  for (const [k, hit] of blacklistCache) if (hit.value === true && now - hit.at < SENDER_TTL_MS) out.push([k, hit.at])
+  return out
 }
 
 /** Senders from `addresses` that a recent check found blacklisted on `contract` (cache only, never fetches). */

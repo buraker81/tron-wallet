@@ -2,9 +2,9 @@
  * Reminders (W19, ADR 0019): gathers the facts for `shared/reminders.ts` with a few cheap reads per address (cached
  * 10 min), tells the notifier about items not notified before (ids persisted in the cache database). Never signs.
  */
-import { DatabaseSync } from 'node:sqlite'
+import type { DatabaseSync } from 'node:sqlite'
 import { SUN, getNetwork, toBase58, tw } from './client'
-import { cachePath } from './historyCache'
+import { cachePath, openCacheDb } from './cacheFile'
 import { inboxList } from './inbox'
 import { recurringDue } from './recurring'
 import { isOffline } from './offlineGuard'
@@ -16,7 +16,7 @@ const SEEN_KEEP_MS = 60 * 86_400_000
 let db: DatabaseSync | undefined
 function open(): DatabaseSync {
   if (db) return db
-  db = new DatabaseSync(cachePath())
+  db = openCacheDb(cachePath())
   db.exec('CREATE TABLE IF NOT EXISTS reminders_seen (id TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;')
   db.prepare('DELETE FROM reminders_seen WHERE at < ?').run(Date.now() - SEEN_KEEP_MS)
   return db

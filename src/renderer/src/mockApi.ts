@@ -1106,6 +1106,7 @@ export function installMockApi() {
     historyStop: () => wait(undefined),
     historyClear: () => wait(undefined),
     onHistoryProgress: () => () => {},
+    onHistoryEngine: () => () => {},
     // live mode mock: a block every 3 s, sometimes a tx for one of the keys
     liveSet: (on: boolean) => {
       clearInterval(liveTimer)
@@ -1157,7 +1158,14 @@ export function installMockApi() {
             { name: 'api.shasta.trongrid.io wallet/getaccount', count: 12, saved: 0 },
             { name: 'cache wallet/getaccount', count: 0, saved: 9 }
           ],
-          index: [{ account: '#1', rows: 100000, bytes: 9.4e6 }]
+          index: [{ account: '#1', rows: 100000, bytes: 9.4e6 }],
+          engine: {
+            state: 'ready',
+            restarts: 0,
+            lag: { samples: 590, max: 24, p95: 6.1, over: 0, windowMs: 60_000 },
+            memory: { heapUsed: 52e6, heapTotal: 80e6, rss: 240e6, arrayBuffers: 22e6 },
+            uptimeSec: 3600
+          }
         },
         50
       )

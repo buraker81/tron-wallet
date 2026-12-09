@@ -1,6 +1,7 @@
 // Real Electron app (not the mock): visits every tab group / tab and the main modals through the real preload and
 // IPC handlers, then fails if any IPC call was rejected by the schemas (W35) or the page shows "Invalid request".
 // Uses scratch data files with one random throwaway key (Shasta); reads the network, never signs or broadcasts.
+// W50: also kills the history engine process (ADR 0047) and checks that it restarts and answers again.
 // Run after `npm run build`: `npm run test:electron`.
 import { _electron as electron } from 'playwright'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -91,12 +92,33 @@ try {
       await page.keyboard.press('Escape')
     }
   }
+  // W50 (ADR 0047): kill the history engine process; it restarts and history queries are answered again
+  const enginePid = await app.evaluate(({ app }) => app.getAppMetrics().find((m) => m.type === 'Utility' && m.name === 'tron-wallet history engine')?.pid)
+  if (enginePid) {
+    process.kill(enginePid, 'SIGKILL')
+    let back = false
+    for (let i = 0; i < 60 && !back; i++) {
+      await page.waitForTimeout(250)
+      const d = await page.evaluate(() => window.api.diagnostics())
+      back = d.engine?.state === 'ready' && d.engine.restarts >= 1
+    }
+    const q = back
+      ? await page.evaluate(() =>
+          window.api
+            .historyQuery('TXyZjVcYurrbE43b2MfMtN34uA3tJL85zy', { days: 30, filters: { kinds: [], direction: 'all', result: 'all', search: '', token: '' }, page: 0, pageSize: 10, tokens: [] })
+            .then(() => true, (e) => e.message)
+        )
+      : 'engine did not come back'
+    if (q === true) done.push('engine-restart')
+    else console.log('engine restart:', q)
+  } else console.log('engine restart: no history engine process found')
+
   const alerts = (await page.locator('[role="alert"]').allInnerTexts()).filter((a) => /Invalid request|Request refused/.test(a))
   const rejected = logs.join('').match(/\[ipc\][^\n]*/g) ?? []
   console.log(`flows: ${done.join(', ') || 'none'}`)
   console.log(`tabs visited: ${visited}; ipc rejections: ${rejected.length}; invalid-request alerts: ${alerts.length}`)
   for (const r of [...rejected, ...alerts]) console.log('  ' + r)
-  failed = visited < 10 || done.length < 3 || rejected.length > 0 || alerts.length > 0
+  failed = visited < 10 || done.length < 3 || !done.includes('engine-restart') || rejected.length > 0 || alerts.length > 0
 } finally {
   await app.close()
   rmSync(dir, { recursive: true, force: true })
