@@ -194,7 +194,8 @@ const KNOWN_SELECTORS: Record<string, string> = {
   '40c10f19': 'mint(address,uint256)',
   '42966c68': 'burn(uint256)',
   d0e30db0: 'deposit()',
-  '2e1a7d4d': 'withdraw(uint256)'
+  '2e1a7d4d': 'withdraw(uint256)',
+  '42842e0e': 'safeTransferFrom(address,address,uint256)'
 }
 
 export function describe(value: any, network: NetworkId): [string, string][] {

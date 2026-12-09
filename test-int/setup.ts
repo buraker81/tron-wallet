@@ -14,6 +14,7 @@ process.env.KEYS_FILE = join(dir, 'keys.json')
 process.env.NODES_FILE = join(dir, 'nodes.json')
 process.env.VAULT_FILE = join(dir, 'vault.json')
 process.env.TOKENS_FILE = join(dir, 'tokens.json')
+process.env.NFTS_FILE = join(dir, 'nfts.json')
 process.env.CONTACTS_FILE = join(dir, 'contacts.json')
 process.env.CACHE_FILE = join(dir, 'cache.sqlite')
 export const SCRATCH = dir

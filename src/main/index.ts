@@ -24,6 +24,7 @@ import { approvals } from './approvals'
 import { governance } from './governance'
 import * as messages from './messages'
 import * as contacts from './contacts'
+import * as nft from './nft'
 import { checkRecipient } from './safety'
 import { configureIntel, historyLabels } from './intel'
 import { externalUrlAllowed } from './networks'
@@ -239,6 +240,15 @@ app.whenReady().then(() => {
   handle('deleteContact', contacts.deleteContact)
   handle('checkRecipient', checkRecipient)
   handle('intelConfigure', configureIntel)
+  handle('nftCollections', nft.listCollections)
+  handle('nftAddCollection', nft.addCollection)
+  handle('nftRemoveCollection', nft.removeCollection)
+  handle('nftSetIds', nft.setManualIds)
+  handle('nftHoldings', nft.holdings)
+  handle('nftMetadata', nft.metadata)
+  handle('nftImage', nft.image)
+  handle('nftConfigure', nft.configureNft)
+  handle('sendNft', tron.sendNft)
   handle('historyLabels', historyLabels)
 
   setMenu()

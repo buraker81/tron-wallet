@@ -10,6 +10,7 @@ const channels = [
   'sendTrx', 'sendToken', 'listTokens', 'addToken', 'removeToken', 'stake', 'unstake', 'withdrawUnfrozen', 'vote', 'cancelUnstakes', 'delegationInfo', 'getMemoFee', 'estimateTx', 'rewardInfo', 'claimRewards', 'liveSet', 'alertsConfigure', 'remindersFor', 'prices', 'historyQuery', 'historyAnomalies', 'historyExport', 'advice', 'historySync', 'historyStop', 'historyClear', 'balanceHistory', 'txReceipt', 'inspectTx', 'getOffline', 'setOffline', 'buildUnsigned', 'saveTxFile', 'openTxFile', 'signTx', 'broadcastTx', 'inboxList', 'inboxAdd', 'inboxRemove', 'delegate', 'undelegate',
   'updatePermissions', 'explorerUrl', 'contractRead', 'contractCall', 'contractAbi', 'approvals', 'governance', 'signMessage', 'verifyMessage', 'accountInfo', 'setAccountName', 'activateAccount',
   'listContacts', 'saveContact', 'deleteContact', 'checkRecipient', 'intelConfigure', 'historyLabels',
+  'nftCollections', 'nftAddCollection', 'nftRemoveCollection', 'nftSetIds', 'nftHoldings', 'nftMetadata', 'nftImage', 'nftConfigure', 'sendNft',
 ]
 
 const api: Record<string, (...args: any[]) => unknown> = {}

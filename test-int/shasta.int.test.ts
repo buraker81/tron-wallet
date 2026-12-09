@@ -18,6 +18,7 @@ import { remindersFor } from '../src/main/reminders'
 import { accountInfo, signMessage, verifyMessage } from '../src/main/messages'
 import { governance } from '../src/main/governance'
 import { formatById, lastChanges, paramRows, paramByKey, proposalStatus } from '../src/shared/governance'
+import { addCollection, assertOwner, holdings, listCollections, metadata } from '../src/main/nft'
 import { writeFileSync } from 'node:fs'
 import { formatSigned, parseSignedMessage } from '../src/shared/messages'
 
@@ -297,5 +298,50 @@ describe('shasta messages, account name, activation (W22, never broadcast)', () 
     expect(again.warnings.join(' ')).toMatch(/already activated/)
     const n = await estimateTx('setAccountName', 1, ['int test'])
     expect(n.bytes).toBeGreaterThan(0)
+  })
+})
+
+// W29: a small TRC721 on Shasta (token 666 held by TEkppj…, per the Tronscan inventory); nothing is broadcast
+describe('shasta nfts (W29, read only)', () => {
+  const COLLECTION = 'TQC7kvupoqYUyY2dCrhwEifaunTV1eYdi1'
+  const HOLDER = 'TEkppjHrxfK6R9X6RW1PtxdRxhbopEHNVj'
+
+  it('adds a collection, reads holdings without throwing and verifies ids on chain', async () => {
+    const st = await addCollection(COLLECTION)
+    expect(st.collections.some((c) => c.address === COLLECTION)).toBe(true)
+    expect(listCollections().collections).toHaveLength(1)
+    const h = await holdings(HOLDER, true)
+    expect(h.collections).toHaveLength(1)
+    const c = h.collections[0]
+    expect(c.error).toBeUndefined()
+    expect(c.ids).toContain('666')
+    // whatever the source, every listed id is owned on chain
+    for (const id of c.ids) await assertOwner(COLLECTION, id, HOLDER)
+    // a fresh address holds nothing
+    const none = await holdings(fresh(), true)
+    expect(none.collections[0].ids).toEqual([])
+  })
+
+  it('rejects an address that is not an nft contract', async () => {
+    await expect(addCollection(SHASTA_USDT)).rejects.toThrow()
+    await expect(addCollection(fresh())).rejects.toThrow(/not a contract/)
+  })
+
+  it('reads tokenURI and owner without fetching the metadata host', async () => {
+    const m = await metadata(COLLECTION, '666', false)
+    expect(m.owner).toBe(HOLDER)
+    expect(typeof m.uri).toBe('string')
+    expect(m.metadata).toBeUndefined()
+  })
+
+  it('builds safeTransferFrom for the owner and refuses a non-owner (builder + estimate)', async () => {
+    const t = tw()
+    const tx = await BUILDERS.sendNft(t, HOLDER, [COLLECTION, GENESIS, '666'])
+    const v = tx.raw_data.contract[0].parameter.value
+    expect(v.data.startsWith('42842e0e')).toBe(true)
+    expect(TronWeb.address.fromHex(v.contract_address)).toBe(COLLECTION)
+    await expect(BUILDERS.sendNft(t, GENESIS, [COLLECTION, HOLDER, '666'])).rejects.toThrow(/owned by/)
+    await expect(estimateTx('sendNft', 1, [COLLECTION, HOLDER, '666'])).rejects.toThrow(/owned by/)
+    await expect(BUILDERS.sendNft(t, HOLDER, [COLLECTION, GENESIS, '999999999'])).rejects.toThrow(/does not exist/)
   })
 })

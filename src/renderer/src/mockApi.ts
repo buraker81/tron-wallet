@@ -456,12 +456,42 @@ const mockIntel = (to: string, kind: string, token: string | undefined): Recipie
   }
   return intel
 }
-const mockRecipientCheck = (from: string, toIn: string, kind: 'trx' | 'token' | 'call' | 'delegate', token?: string) => {
+// ---- W29: NFTs ----
+const MOCK_NFT_CONTRACTS = [
+  { address: 'TMstXVToe3fNVbPGr9Ep2Mx99x5aU83aan', name: 'AI NFT', symbol: 'AINFT' },
+  { address: 'TKzZo7c3i8AE2FE9NJcPhHVFb5Jy6e6zkR', name: 'Bored Ape Club', symbol: 'BAC' }
+]
+let mockNftList: { network: NetworkId; address: string; name: string; symbol: string; ids?: string[] }[] = []
+let mockNftSettings = { loadImages: false, indexer: true, ipfsGateway: 'https://ipfs.io/ipfs/' }
+const MOCK_NFT_META: Record<string, any> = {
+  '1': { name: 'AI NFT #1', description: 'A generated picture.', image: 'ipfs://bafyexample/1.svg', attributes: [{ trait_type: 'Background', value: 'Blue' }, { trait_type: 'Level', value: 3 }] },
+  '7': { name: 'AI NFT #7', description: 'Seventh of the series.', image: 'https://nft.example.com/img/7.svg', attributes: [{ trait_type: 'Background', value: 'Red' }] }
+}
+const mockNftOwner = () => fileKeys[0]?.address
+const mockHoldings = (owner: string) => ({
+  address: owner,
+  network,
+  collections: mockNftList.filter((c) => c.network === network).map((c) => {
+    const mine = owner === mockNftOwner()
+    const first = c.address === MOCK_NFT_CONTRACTS[0].address
+    const ids = !mine ? [] : first ? ['1', '7', '42'] : ['2188', '2189']
+    const manual = (c.ids ?? []).filter((i) => !ids.includes(i) && mine && !first)
+    return {
+      collection: c,
+      balance: !mine ? 0 : first ? 3 : 3 + manual.length,
+      ids: [...ids, ...manual],
+      source: !mine ? 'none' : first ? 'indexer' : manual.length ? 'manual' : 'indexer',
+      missing: !mine || first ? 0 : 1
+    }
+  })
+})
+const mockNftState = () => ({ collections: mockNftList.filter((c) => c.network === network), path: '/mock/nfts.json' })
+const mockRecipientCheck = (from: string, toIn: string, kind: 'trx' | 'token' | 'call' | 'delegate' | 'nft', token?: string) => {
   const to = toIn.trim()
   const all = [...fileKeys, ...vaultKeys]
   const own = all.filter((k) => k.canSign).map((k) => ({ address: k.address, label: `#${k.id}` }))
   const watched = all.filter((k) => !k.canSign).map((k) => ({ address: k.address, label: k.label ?? `#${k.id}` }))
-  const isContract = Object.values(USDT_BY_NET).includes(to)
+  const isContract = Object.values(USDT_BY_NET).includes(to) || to === MOCK_NFT_CONTRACTS[0].address
   // pretend every address we know nothing about is not activated yet, except those ending in "A"
   const known = all.some((o) => o.address === to) || mockContactsFor().some((c) => c.address === to) || MOCK_PAST.includes(to)
   const facts = looksLikeAddress(to) ? { activated: isContract || known || to.endsWith('A'), isContract } : { activated: null, isContract: null }
@@ -620,7 +650,7 @@ export function installMockApi() {
       if ((opts?.signers?.length ?? 0) > 1) fees.push({ label: 'multi-signature', trx: 1 })
       if (action === 'updatePermissions') fees.push({ label: 'permission update', trx: 100 })
       if (action === 'activateAccount') fees.push({ label: 'activate new account', trx: 1 })
-      const trc20 = (action === 'sendToken' && tokenState.tokens.find((t) => t.id === args[0])?.type === 'trc20') || action === 'contractCall'
+      const trc20 = (action === 'sendToken' && tokenState.tokens.find((t) => t.id === args[0])?.type === 'trc20') || action === 'contractCall' || action === 'sendNft'
       const energy = trc20 ? { required: 64895, available: 50800, burnTrx: 1.4095 } : { required: 0, available: 50800, burnTrx: 0 }
       const total = energy.burnTrx + fees.reduce((x, f) => x + f.trx, 0)
       return wait({ bytes: trc20 ? 345 : 267, bandwidth: { source: 'staked', available: { staked: 390, free: 600 }, burnTrx: 0 }, energy, fees, totalTrx: total, warnings: [] }, 250)
@@ -881,7 +911,7 @@ export function installMockApi() {
     listContacts: () => wait(contactState),
     saveContact: (c: ContactInput) => { try { return wait(saveMockContact(c)) } catch (e) { return Promise.reject(e) } },
     deleteContact: (id: string) => wait((contactState = { ...contactState, contacts: contactState.contacts.filter((c) => c.id !== id) })),
-    checkRecipient: (from: string, to: string, kind: 'trx' | 'token' | 'call' | 'delegate', token?: string) => wait(mockRecipientCheck(from, to, kind, token), 350),
+    checkRecipient: (from: string, to: string, kind: 'trx' | 'token' | 'call' | 'delegate' | 'nft', token?: string) => wait(mockRecipientCheck(from, to, kind, token), 350),
     historyLabels: (addresses: string[]) =>
       wait(
         mockPublicLabels && network === 'mainnet'
@@ -898,6 +928,39 @@ export function installMockApi() {
         400
       ),
     intelConfigure: (s: { publicLabels: boolean }) => wait((mockPublicLabels = !!s.publicLabels), 0).then(() => undefined),
+    nftCollections: () => wait(mockNftState(), 200),
+    nftAddCollection: (address: string) => {
+      const known = MOCK_NFT_CONTRACTS.find((c) => c.address === address)
+      if (!known) return wait(null, 500).then(() => Promise.reject(new Error(`${address} is not a contract on ${network}`)))
+      if (mockNftList.some((c) => c.network === network && c.address === address)) return Promise.reject(new Error('Collection is already listed'))
+      mockNftList = [...mockNftList, { network, ...known }]
+      return wait(mockNftState(), 400)
+    },
+    nftRemoveCollection: (net: NetworkId, address: string) => wait((mockNftList = mockNftList.filter((c) => !(c.network === net && c.address === address)), mockNftState())),
+    nftSetIds: (address: string, ids: string[]) => {
+      if (ids.some((i) => !/^\d+$/.test(i))) return Promise.reject(new Error(`Not a token id: ${ids.find((i) => !/^\d+$/.test(i))}`))
+      mockNftList = mockNftList.map((c) => (c.address === address ? { ...c, ids } : c))
+      return wait(mockNftState(), 100)
+    },
+    nftHoldings: (owner: string) => wait(mockHoldings(owner), 500),
+    nftMetadata: (contract: string, tokenId: string, fetch: boolean) => {
+      const m = contract === MOCK_NFT_CONTRACTS[0].address ? MOCK_NFT_META[tokenId] : undefined
+      const uri = m ? `https://nft.example.com/meta/${tokenId}.json` : ''
+      const base = { contract, tokenId, uri, owner: mockNftOwner() ?? null }
+      if (!m) return wait({ ...base, error: 'the contract has no tokenURI for this token' }, 200)
+      return wait(fetch ? { ...base, metadata: { ...m, attributes: m.attributes.map((a: any) => ({ trait: a.trait_type, value: String(a.value) })) } } : base, fetch ? 600 : 200)
+    },
+    nftImage: (ref: string) => {
+      if (!mockNftSettings.loadImages) return Promise.reject(new Error('Loading nft images is off (settings → privacy)'))
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240"><rect width="240" height="240" fill="#2a4"/><text x="20" y="130" font-size="22" fill="#fff">${ref.slice(-14)}</text></svg>`
+      return wait('data:image/svg+xml;base64,' + btoa(svg), 300)
+    },
+    nftConfigure: (s: any) => {
+      if (!/^https:\/\//.test(s.ipfsGateway)) return Promise.reject(new Error('IPFS gateway must be a plain https URL like https://ipfs.io/ipfs/'))
+      mockNftSettings = s
+      return wait(undefined, 0)
+    },
+    sendNft: tx,
     sendTrx: tx, sendToken: tx, stake: tx, unstake: tx, withdrawUnfrozen: tx, vote: tx, updatePermissions: tx,
     explorerUrl: (id: string) => wait(`https://shasta.tronscan.org/#/transaction/${id}`)
   }
@@ -906,7 +969,8 @@ export function installMockApi() {
     'balances', 'listSRs', 'getPermissions', 'sendTrx', 'sendToken', 'stake', 'unstake', 'withdrawUnfrozen', 'vote',
     'cancelUnstakes', 'delegate', 'undelegate', 'claimRewards', 'updatePermissions', 'delegationInfo', 'rewardInfo',
     'getMemoFee', 'estimateTx', 'prices', 'historySync', 'balanceHistory', 'txReceipt', 'approvals', 'governance', 'advice',
-    'checkRecipient', 'historyLabels', 'broadcastTx', 'testNode', 'checkNode', 'contractRead', 'contractCall', 'liveSet', 'setAccountName', 'activateAccount', 'accountInfo'
+    'checkRecipient', 'historyLabels', 'broadcastTx', 'testNode', 'checkNode', 'contractRead', 'contractCall', 'liveSet', 'setAccountName', 'activateAccount', 'accountInfo',
+    'sendNft', 'nftHoldings', 'nftAddCollection', 'nftMetadata', 'nftImage'
   ]
   for (const name of NEEDS_NETWORK) {
     const fn = api[name]

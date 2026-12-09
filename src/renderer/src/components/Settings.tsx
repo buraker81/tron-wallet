@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import type { LiveAlertSettings } from '../../../shared/liveAlerts'
 import { DEFAULT_ANOMALY_PARAMS } from '../../../shared/anomaly'
-import type { NetworkId } from '../../../shared/types'
+import type { NetworkId, NftSettings } from '../../../shared/types'
+import { DEFAULT_IPFS_GATEWAY } from '../../../shared/nft'
+import { setNftSettings, useNftSettings } from '../nftSettings'
 import { loadAnomalyParams, saveAnomalyParams } from '../anomalyParams'
 import { setPublicLabels, setShowPrices, usePublicLabels, useShowPrices } from '../intelSettings'
 import { AlertRules } from './AlertsModal'
@@ -84,6 +86,7 @@ export function Settings({
                 </span>
               </span>
             </label>
+            <NftPrivacy />
             <label className="check">
               <input type="checkbox" checked={showPrices} onChange={(e) => setShowPrices(e.target.checked)} />
               <span>
@@ -144,5 +147,48 @@ export function Settings({
         </div>
       </div>
     </div>
+  )
+}
+
+/** nft privacy settings (docs/decisions/0027-nft.md) */
+function NftPrivacy() {
+  const nft = useNftSettings()
+  const [gateway, setGateway] = useState(nft.ipfsGateway)
+  const [error, setError] = useState<string>()
+  const apply = async (patch: Partial<NftSettings>) => setError(await setNftSettings(patch))
+  return (
+    <>
+      <label className="check">
+        <input type="checkbox" checked={nft.loadImages} onChange={(e) => void apply({ loadImages: e.target.checked })} />
+        <span>
+          load nft images
+          <span className="muted small block">
+            The app downloads the image of an nft you open and shows it. That tells the image host (and the ipfs
+            gateway) your IP. Off by default.
+          </span>
+        </span>
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={nft.indexer} onChange={(e) => void apply({ indexer: e.target.checked })} />
+        <span>
+          nft indexer (tronscan)
+          <span className="muted small block">
+            List the token ids you hold in a collection through tronscan when the contract cannot list them itself. Sends
+            the collection and your address there. Off = on-chain listing and manual ids only.
+          </span>
+        </span>
+      </label>
+      <label className="field">
+        <span>ipfs gateway</span>
+        <input
+          value={gateway}
+          spellCheck={false}
+          onChange={(e) => setGateway(e.target.value)}
+          onBlur={() => void apply({ ipfsGateway: gateway })}
+          placeholder={DEFAULT_IPFS_GATEWAY}
+        />
+      </label>
+      {error && <div className="warn small">! {error}</div>}
+    </>
   )
 }

@@ -45,6 +45,7 @@ export const reviewSetting = () => localStorage.getItem(REVIEW_KEY) !== 'off'
 const ACTION_LABEL: Record<TxAction | 'broadcast', string> = {
   sendTrx: 'send trx',
   sendToken: 'send token',
+  sendNft: 'send nft',
   stake: 'stake trx',
   unstake: 'unstake trx',
   withdrawUnfrozen: 'withdraw unstaked trx',

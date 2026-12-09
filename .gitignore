@@ -12,6 +12,7 @@ init_plan.md
 scripts/rescue/*.env
 cache.sqlite*
 tokens.json
+nfts.json
 docs/log/
 contacts.json
 offline.json

@@ -8,7 +8,7 @@ import { intelFindings, type RecipientIntel } from './recipientIntel'
 import type { RecipientFacts, SafetyFinding, SafetySeverity } from './types'
 
 /** What is being sent: decides how a contract recipient is judged. */
-export type SendKind = 'trx' | 'token' | 'call' | 'delegate'
+export type SendKind = 'trx' | 'token' | 'call' | 'delegate' | 'nft'
 
 export interface Labeled {
   address: string
@@ -107,6 +107,12 @@ export function assessRecipient(i: SafetyInput): SafetyFinding[] {
       add('contract', 'high', 'the recipient is a smart contract: TRX sent to it may be locked or lost', { needsConfirm: true })
     } else if (i.kind === 'token') {
       add('contract', 'medium', 'the recipient is a smart contract: tokens sent to it are often unrecoverable')
+    } else if (i.kind === 'nft') {
+      add(
+        'contract',
+        'medium',
+        'the recipient is a smart contract: safeTransferFrom reverts unless it implements onERC721Received, and an nft sent to a contract without a way out is stuck'
+      )
     } else if (i.kind === 'delegate') {
       add('contract', 'medium', 'the receiver is a smart contract, not an account that can use the resources')
     }

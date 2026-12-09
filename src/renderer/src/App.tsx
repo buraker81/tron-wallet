@@ -31,6 +31,8 @@ import { Palette, type RunnableCommand } from './components/Palette'
 import { REVIEW_KEY, ReviewModal, reviewSetting, type TxReview } from './components/Review'
 import { Batch } from './components/Batch'
 import { syncPublicLabels, useShowPrices } from './intelSettings'
+import { syncNftSettings } from './nftSettings'
+import { Nfts } from './components/Nfts'
 import { focusDue } from './dueFocus'
 import type { Reminder } from '../../shared/reminders'
 import { Approvals } from './components/Approvals'
@@ -38,7 +40,7 @@ import { Governance } from './components/Governance'
 
 // tab groups (ADR 0014): the single source of truth for the tab bar, Cmd/Ctrl+1..9 and the palette
 const GROUPS = [
-  { id: 'send', tabs: ['send-trx', 'send-token', 'batch'] },
+  { id: 'send', tabs: ['send-trx', 'send-token', 'nfts', 'batch'] },
   { id: 'stake', tabs: ['stake', 'delegate', 'vote'] },
   { id: 'tools', tabs: ['contract', 'approvals', 'governance', 'sign-tx', 'messages'] },
   { id: 'records', tabs: ['history', 'insights'] },
@@ -220,6 +222,7 @@ export default function App() {
   }, [])
 
   useEffect(syncPublicLabels, [])
+  useEffect(syncNftSettings, [])
 
   useEffect(() => {
     localStorage.setItem('alerts', JSON.stringify(alertSettings))
@@ -838,6 +841,7 @@ export default function App() {
                     {...common}
                   />
                 )}
+                {!offlineBlocked && tab === 'nfts' && <Nfts from={selected} network={network} {...common} />}
                 {!offlineBlocked && tab === 'stake' && <Stake from={selected} balances={bal} {...common} />}
                 {!offlineBlocked && tab === 'delegate' && (
                   <Delegate from={selected} balances={bal} network={network} {...common} />

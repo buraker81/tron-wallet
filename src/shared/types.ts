@@ -238,6 +238,7 @@ export type TxAction =
   | 'contractCall'
   | 'setAccountName'
   | 'activateAccount'
+  | 'sendNft'
 
 /** W10: ABI of a contract read from chain (docs/decisions/0010-contract-abi.md) */
 export interface ContractAbiResult {
@@ -499,6 +500,68 @@ export interface TokenState {
   path: string
 }
 
+// ---------- W29: TRC721 NFTs (docs/decisions/0027-nft.md) ----------
+
+export interface NftCollection {
+  network: NetworkId
+  address: string
+  name: string
+  symbol: string
+  /** manually listed token ids (for collections the indexer cannot list); verified with ownerOf */
+  ids?: string[]
+}
+
+export interface NftCollectionState {
+  collections: NftCollection[]
+  path: string
+}
+
+export interface NftItem {
+  contract: string
+  tokenId: string
+}
+
+export interface NftCollectionHoldings {
+  collection: NftCollection
+  /** balanceOf(owner) on chain; null when the call failed */
+  balance: number | null
+  /** ids found and verified with ownerOf */
+  ids: string[]
+  /** how the ids were found */
+  source: 'enumerable' | 'indexer' | 'manual' | 'none'
+  /** ids the owner has but that could not be listed (balance minus found), 0 when complete */
+  missing: number
+  error?: string
+}
+
+export interface NftHoldings {
+  address: string
+  network: NetworkId
+  collections: NftCollectionHoldings[]
+}
+
+export interface NftMetadataResult {
+  contract: string
+  tokenId: string
+  /** tokenURI as the contract returns it (shown before anything is fetched) */
+  uri: string
+  /** current owner on chain */
+  owner: string | null
+  /** set once the metadata was fetched */
+  metadata?: import('./nft').NftMetadata
+  /** why the metadata could not be fetched / parsed */
+  error?: string
+}
+
+export interface NftSettings {
+  /** main process fetches images and returns data: URLs (default off: fetching tells the host your IP) */
+  loadImages: boolean
+  /** use Tronscan to list token ids of a collection when the contract is not enumerable (default on) */
+  indexer: boolean
+  /** https gateway for ipfs:// */
+  ipfsGateway: string
+}
+
 export interface TokenBalance {
   id: string
   /** TRC20 contract (base58) or TRC10 token id */
@@ -733,9 +796,22 @@ export interface Api {
   saveContact(c: ContactInput): Promise<ContactState>
   deleteContact(id: string): Promise<ContactState>
   /** on-chain + local checks of a typed recipient (never blocks, the UI decides) */
-  checkRecipient(from: string, to: string, kind: 'trx' | 'token' | 'call' | 'delegate', token?: string): Promise<RecipientCheck>
+  checkRecipient(from: string, to: string, kind: 'trx' | 'token' | 'call' | 'delegate' | 'nft', token?: string): Promise<RecipientCheck>
   /** W15: allow third-party label lookups (tronscan, mainnet only; sends the recipient address there). Default off. */
   intelConfigure(settings: { publicLabels: boolean }): Promise<void>
+  /** W29: NFT collections of the current network and holdings of an address */
+  nftCollections(): Promise<NftCollectionState>
+  nftAddCollection(address: string): Promise<NftCollectionState>
+  nftRemoveCollection(network: NetworkId, address: string): Promise<NftCollectionState>
+  /** list token ids by hand (verified with ownerOf when holdings are read) */
+  nftSetIds(address: string, ids: string[]): Promise<NftCollectionState>
+  nftHoldings(owner: string, fresh?: boolean): Promise<NftHoldings>
+  /** reads tokenURI + ownerOf; fetches and parses the metadata only when `fetch` is true (user action) */
+  nftMetadata(contract: string, tokenId: string, fetch: boolean): Promise<NftMetadataResult>
+  /** data: URL of an image reference; rejects when the image setting is off */
+  nftImage(ref: string): Promise<string>
+  nftConfigure(settings: NftSettings): Promise<void>
+  sendNft(id: number, contract: string, to: string, tokenId: string, opts?: TxOptions): Promise<TxResult>
   /** W18: Tronscan labels of history counterparties (public labels on, mainnet; budget 30 per call, cached 24 h) */
   historyLabels(addresses: string[]): Promise<Record<string, { level: 'scam' | 'caution' | 'label'; label: string }>>
 }

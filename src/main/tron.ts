@@ -5,6 +5,7 @@ import { execute } from './multisig'
 import { getToken, tokensFor } from './tokens'
 import { fromRawUnits, toRawUnits } from '../shared/units'
 import { callArgs } from './contract'
+import { NFT_FEE_LIMIT_TRX, NFT_TRANSFER_SIGNATURE, assertOwner, nftTransferParams } from './nft'
 import type { ContractCallInput } from '../shared/abi'
 import type {
   AccountPermissions,
@@ -213,6 +214,19 @@ export const BUILDERS: Record<TxAction, (t: TronWeb, from: string, args: any[], 
   setAccountName: (t, from, [name], o) => t.transactionBuilder.updateAccount(name, from, permIdOpt(o)),
   // W22: creates the account `address`; `from` pays the activation fee
   activateAccount: (t, from, [address], o) => t.transactionBuilder.createAccount(address, from, permIdOpt(o)),
+  // W29: TRC721 safeTransferFrom(from, to, tokenId); the owner is checked on chain first
+  sendNft: async (t, from, [contract, to, tokenId], o) => {
+    await assertOwner(contract, String(tokenId), from)
+    const { transaction, result } = await t.transactionBuilder.triggerSmartContract(
+      contract,
+      NFT_TRANSFER_SIGNATURE,
+      { feeLimit: NFT_FEE_LIMIT_TRX * SUN, ...permIdOpt(o) },
+      nftTransferParams(from, to, String(tokenId)),
+      from
+    )
+    if (!transaction || result?.result === false) throw new Error(result?.message ?? 'nft transfer could not be built')
+    return transaction
+  },
   contractCall: async (t, from, [call], o) => {
     const { prepared: p, args } = callArgs(call, from)
     const { transaction, result } = await t.transactionBuilder.triggerSmartContract(
@@ -280,6 +294,8 @@ export const undelegate = (id: number, receiver: string, amount: number, resourc
   runAction('undelegate', id, [receiver, amount, resource], opts)
 export const vote = (id: number, votes: Record<string, number>, opts?: TxOptions) => runAction('vote', id, [votes], opts)
 export const claimRewards = (id: number, opts?: TxOptions) => runAction('claimRewards', id, [], opts)
+export const sendNft = (id: number, contract: string, to: string, tokenId: string, opts?: TxOptions) =>
+  runAction('sendNft', id, [contract, to, String(tokenId)], opts)
 export const contractCall = (id: number, call: ContractCallInput, opts?: TxOptions) =>
   runAction('contractCall', id, [call], opts)
 export const setAccountName = (id: number, name: string, opts?: TxOptions) => runAction('setAccountName', id, [name], opts)

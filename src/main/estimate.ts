@@ -15,6 +15,7 @@ import { prepare, signersFor } from './multisig'
 import { BUILDERS, TOKEN_FEE_LIMIT_TRX, trc20TransferParams } from './tron'
 import { getToken } from './tokens'
 import { callArgs, callRevertReason } from './contract'
+import { NFT_FEE_LIMIT_TRX, NFT_TRANSFER_SIGNATURE, nftTransferParams } from './nft'
 import { revertReason } from '../shared/abi'
 import type { FeeEstimate, TxAction, TxOptions } from '../shared/types'
 import { bandwidthCost, energyBurnTrx, txBytes } from './feeModel'
@@ -76,7 +77,7 @@ export async function estimateTx(action: TxAction, id: number, args: any[], opts
     if (me?.account_name) warnings.push('the account already has a name and TRON allows setting it once: the tx will fail')
   }
 
-  // energy: only smart contract calls (token transfer, or a custom call from the contract tab)
+  // energy: only smart contract calls (token / nft transfer, or a custom call from the contract tab)
   let required = 0
   let call: readonly [string, string, object, any[], string] | undefined
   let feeLimitTrx = TOKEN_FEE_LIMIT_TRX
@@ -84,6 +85,10 @@ export async function estimateTx(action: TxAction, id: number, args: any[], opts
   let why = 'amount above the token balance, or the token blocks it'
   if (trc20) {
     call = [trc20.address, 'transfer(address,uint256)', {}, trc20TransferParams(trc20, args[1], args[2]), owner]
+  } else if (action === 'sendNft') {
+    call = [args[0], NFT_TRANSFER_SIGNATURE, {}, nftTransferParams(owner, args[1], String(args[2])), owner]
+    feeLimitTrx = NFT_FEE_LIMIT_TRX
+    why = 'the recipient contract refuses nfts (no onERC721Received), or the token is not transferable'
   } else if (action === 'contractCall') {
     const c = callArgs(args[0], owner)
     call = c.args as any

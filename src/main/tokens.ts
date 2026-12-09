@@ -86,7 +86,7 @@ export const findTrc10 = (network: NetworkId, id: string): TokenConfig | undefin
 // ---------- on-chain metadata ----------
 
 /** ABI string return value; old tokens return bytes32 instead. */
-function decodeString(hex: string): string {
+export function decodeString(hex: string): string {
   if (!hex) return ''
   if (hex.length >= 128 && BigInt('0x' + hex.slice(0, 64)) === 32n) {
     const len = Number(BigInt('0x' + hex.slice(64, 128)))
