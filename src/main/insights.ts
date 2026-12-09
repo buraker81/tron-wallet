@@ -7,6 +7,9 @@ import { balances, delegationInfo, rewardInfo } from './tron'
 import { windowTotals } from './historyCache'
 import { advise, type ResourcePrices, type Suggestion } from '../shared/advisor'
 import type { AdviceResult } from '../shared/types'
+import { getPermissions } from './tron'
+import { listKeys } from './key'
+import { permissionHealth } from '../shared/permissionHealth'
 
 const WINDOW_DAYS = 30
 
@@ -35,10 +38,30 @@ export async function advice(address: string): Promise<AdviceResult> {
     windowTotals(address, WINDOW_DAYS),
     prices(address)
   ])
+  const suggestions = advise({ balances: b, rewards, delegation, window, windowDays: WINDOW_DAYS, prices: pr })
+  suggestions.push(...(await permissionSuggestions(address)))
   return {
-    suggestions: advise({ balances: b, rewards, delegation, window, windowDays: WINDOW_DAYS, prices: pr }),
+    suggestions,
     windowDays: WINDOW_DAYS,
     window,
     prices: pr
+  }
+}
+
+/** W9: permission health findings (high / medium / low) as suggestions; a failed read adds nothing. */
+async function permissionSuggestions(address: string): Promise<Suggestion[]> {
+  try {
+    const perms = await getPermissions(address)
+    return permissionHealth(perms, address, listKeys())
+      .filter((f) => f.severity !== 'info')
+      .map((f) => ({
+        id: `perm-${f.id}`,
+        kind: f.severity === 'low' ? ('info' as const) : ('warn' as const),
+        title: f.title,
+        detail: f.detail,
+        tab: 'permissions' as const
+      }))
+  } catch {
+    return []
   }
 }

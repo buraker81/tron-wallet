@@ -1,4 +1,5 @@
 // Dev-only fake API for previewing the UI in a browser. Never used inside Electron.
+import { permissionHealth } from '../../shared/permissionHealth'
 import type { Balances, MnemonicInfo, NetworkCheck, NetworkId, NodeConfig, NodeState, PublicKey, TokenConfig, TokenState, VaultStatus } from '../../shared/types'
 import { DEFAULT_OPS } from '../../shared/operations'
 import { DEFAULT_ANOMALY_PARAMS, detectAnomalies, severityCounts } from '../../shared/anomaly'
@@ -464,7 +465,13 @@ export function installMockApi() {
       const window = totals(inRange(mergeFeeds(mockAll, mockTrc20), 30))
       const prices = { energySun: 100, bandwidthSun: 1000, energyPerTrx: 9.52, bandwidthPerTrx: 1.36 }
       const rewards = { claimable: 12.483921, lastClaim: Date.now() - 3 * 86400e3, nextClaim: Date.now() - 2 * 86400e3 }
-      return wait({ suggestions: advise({ balances: b, rewards, window, windowDays: 30, prices }), windowDays: 30, window, prices }, 300)
+      const suggestions = advise({ balances: b, rewards, window, windowDays: 30, prices })
+      // W9: permission health findings (same mapping as src/main/insights.ts)
+      const perms = { owner: { type: 0, permission_name: 'owner', threshold: 1, keys: [{ address: a === fileKeys[0].address ? fileKeys[1].address : a, weight: 1 }] }, witness: null, actives: [{ type: 2, permission_name: 'active0', threshold: 1, operations: DEFAULT_OPS, keys: [{ address: a, weight: 1 }] }] }
+      for (const f of permissionHealth(perms as any, a, [...fileKeys, ...vaultKeys] as any).filter((x) => x.severity !== 'info')) {
+        suggestions.push({ id: `perm-${f.id}`, kind: f.severity === 'low' ? 'info' : 'warn', title: f.title, detail: f.detail, tab: 'permissions' })
+      }
+      return wait({ suggestions, windowDays: 30, window, prices }, 300)
     },
     historyExport: (_a: string, q: any) =>
       wait(historyCsv(applyFilters(inRange(mergeFeeds(mockAll, mockTrc20), q.days), q.filters, new Map()))),
