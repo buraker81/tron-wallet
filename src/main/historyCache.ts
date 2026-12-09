@@ -240,10 +240,16 @@ interface Account {
   merged?: HistoryItem[]
   anomalies?: Anomaly[]
   anomalyKey?: string
+  /** new rows arrived since `anomalies` was computed */
+  anomaliesStale?: boolean
   /** senders of incoming USDT found blacklisted (W18), from the intel cache */
   blacklisted?: string[]
 }
 const MAX_ACCOUNTS = 3
+/** rows parsed per step of a cold load; between steps the event loop runs (window messages, IPC) */
+const LOAD_BATCH = 2000
+/** let pending events run (keeps the window responsive during long work in the main process) */
+const yieldNow = () => new Promise<void>((r) => setImmediate(r))
 const accounts = new Map<string, Account>()
 const loading = new Map<string, Promise<Account>>()
 
@@ -259,17 +265,26 @@ async function account(network: string, address: string): Promise<Account> {
   if (pending) return pending
   const p = (async () => {
     const d = open()
-    const read = (feed: Feed) =>
-      d.prepare('SELECT uid, raw FROM rows WHERE network=? AND address=? AND feed=?').all(network, address, feed) as any[]
     const acc: Account = { all: new Map(), tokens: new Map() }
-    const allRows = read('all')
-    const allItems = await processRows(address, 'all', allRows.map((r) => JSON.parse(r.raw)))
-    allRows.forEach((r, i) => acc.all.set(r.uid, allItems[i]))
-    for (const feed of ['trc20', 'usdt'] as Feed[]) {
-      const rows = read(feed)
-      const items = await processRows(address, feed, rows.map((r) => JSON.parse(r.raw)))
-      rows.forEach((r, i) => acc.tokens.set(r.uid, items[i]))
+    // keyset pages of LOAD_BATCH rows, yielding between pages: a 100k-row account used to block the main process
+    // for seconds (Windows then marks the window "Not Responding")
+    const page = d.prepare(
+      'SELECT uid, raw FROM rows WHERE network=? AND address=? AND feed=? AND uid > ? ORDER BY uid LIMIT ' + LOAD_BATCH
+    )
+    for (const feed of ['all', 'trc20', 'usdt'] as Feed[]) {
+      const target = feed === 'all' ? acc.all : acc.tokens
+      let after = ''
+      for (;;) {
+        const rows = page.all(network, address, feed, after) as any[]
+        if (!rows.length) break
+        const items = await processRows(address, feed, rows.map((r) => JSON.parse(r.raw)))
+        rows.forEach((r, i) => target.set(r.uid, items[i]))
+        after = rows[rows.length - 1].uid
+        await yieldNow()
+        if (rows.length < LOAD_BATCH) break
+      }
     }
+    // receipts: one query (the table stays small: at most RECEIPT_BUDGET new rows per sync)
     const rec = new Map((d.prepare('SELECT * FROM receipts WHERE network=?').all(network) as any[]).map((r) => [String(r.txid), r]))
     for (const x of acc.tokens.values()) {
       const r = isIncoming(x) ? rec.get(x.txid) : undefined
@@ -295,7 +310,8 @@ async function addToAccount(network: string, address: string, feed: Feed, rows: 
   const target = feed === 'all' ? acc.all : acc.tokens
   rows.forEach((r, i) => target.set(rowUid(feed, r), items[i]))
   acc.merged = undefined
-  acc.anomalies = undefined
+  // anomalies are recomputed lazily; while a sync runs the previous result is kept (see accountAnomalies)
+  acc.anomaliesStale = true
 }
 
 // ---------- incoming fees (receipts) ----------
@@ -397,12 +413,15 @@ async function enrichBlacklist(network: string, address: string, job: { stop: bo
 }
 
 /** Anomalies over the whole cached history (cached per account until rows change or params differ). */
-function accountAnomalies(network: string, acc: Account, params: AnomalyParams): Anomaly[] {
+function accountAnomalies(network: string, address: string, acc: Account, params: AnomalyParams): Anomaly[] {
   acc.merged ??= mergeFeeds([...acc.all.values()], [...acc.tokens.values()])
   const usdt = NETWORKS[network as NetworkId]?.usdt
   const blacklisted = usdt ? knownBlacklisted(network, usdt, usdtSenders(acc, ownSet())) : []
   const key = JSON.stringify(params) + '|' + blacklisted.join(',')
-  if (acc.anomalies && acc.anomalyKey === key) return acc.anomalies
+  if (acc.anomalies && acc.anomalyKey === key) {
+    // fresh, or a sync is still adding pages: every rule over the whole history after each page is wasted work
+    if (!acc.anomaliesStale || running.has(`${network}:${address}`)) return acc.anomalies
+  }
   let own: string[] = []
   try {
     own = signableKeys().map((k) => k.address)
@@ -412,6 +431,7 @@ function accountAnomalies(network: string, acc: Account, params: AnomalyParams):
   const listed = tokensFor(network as NetworkId).map((t) => ({ contract: t.address, symbol: t.symbol }))
   acc.anomalies = detectAnomalies(acc.merged, { own, listed, blacklisted }, params)
   acc.anomalyKey = key
+  acc.anomaliesStale = false
   return acc.anomalies
 }
 
@@ -420,7 +440,7 @@ export async function historyAnomalies(address: string, days: number, params?: P
   const network = getNetwork()
   const acc = await account(network, address)
   const from = Date.now() - days * 86_400_000
-  return accountAnomalies(network, acc, { ...DEFAULT_ANOMALY_PARAMS, ...params }).filter((a) => a.time >= from)
+  return accountAnomalies(network, address, acc, { ...DEFAULT_ANOMALY_PARAMS, ...params }).filter((a) => a.time >= from)
 }
 
 function keyLabels(): Map<string, string> {
@@ -435,8 +455,13 @@ function keyLabels(): Map<string, string> {
 export async function historyQuery(address: string, q: HistoryQuery): Promise<HistoryQueryResult> {
   const network = getNetwork()
   const acc = await account(network, address)
-  acc.merged ??= mergeFeeds([...acc.all.values()], [...acc.tokens.values()])
-  const ranged = inRange(acc.merged, q.days)
+  // local reference: a sync may add rows (and drop acc.merged) while this query yields
+  let merged = acc.merged
+  if (!merged) {
+    merged = acc.merged = mergeFeeds([...acc.all.values()], [...acc.tokens.values()])
+    await yieldNow()
+  }
+  const ranged = inRange(merged, q.days)
   const listed = new Set(tokensFor(network).map((t) => t.address))
   const filtered = applyFilters(ranged, q.filters, keyLabels(), listed)
   const days = dayList(q.days)
@@ -463,7 +488,8 @@ export async function historyQuery(address: string, q: HistoryQuery): Promise<Hi
   }
 
   const rows = filtered.slice(page * pageSize, (page + 1) * pageSize)
-  const anomalies = accountAnomalies(network, acc, { ...DEFAULT_ANOMALY_PARAMS, ...q.anomaly })
+  await yieldNow()
+  const anomalies = accountAnomalies(network, address, acc, { ...DEFAULT_ANOMALY_PARAMS, ...q.anomaly })
   const onPage = new Set(rows.map((r) => r.txid))
   const flags: HistoryQueryResult['flags'] = {}
   for (const a of anomalies) {
@@ -479,7 +505,7 @@ export async function historyQuery(address: string, q: HistoryQuery): Promise<Hi
     pageSize,
     total: filtered.length,
     rangeTotal: ranged.length,
-    cachedTotal: acc.merged.length,
+    cachedTotal: merged.length,
     counts: [...kindCounts(ranged)],
     totals: totals(filtered),
     buckets: feeBuckets(filtered, days),
@@ -573,7 +599,7 @@ export async function historyExport(address: string, q: { days: number; filters:
   const labels = keyLabels()
   const rows = applyFilters(inRange(acc.merged, q.days), q.filters, labels, listed)
   const flags = new Map<string, string[]>()
-  for (const a of accountAnomalies(network, acc, { ...DEFAULT_ANOMALY_PARAMS, ...q.anomaly })) {
+  for (const a of accountAnomalies(network, address, acc, { ...DEFAULT_ANOMALY_PARAMS, ...q.anomaly })) {
     const l = flags.get(a.txid) ?? []
     if (!l.includes(a.rule)) l.push(a.rule)
     flags.set(a.txid, l)

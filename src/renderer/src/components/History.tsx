@@ -97,7 +97,7 @@ function useHistory(
     load()
   }, [qKey])
 
-  // progress events: count rows and re-query at most every ~2 s while syncing
+  // progress events: count rows and re-query at most every ~5 s while syncing (each re-query re-merges the history)
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
     const off = window.api.onHistoryProgress((p) => {
@@ -106,7 +106,7 @@ function useHistory(
       timer ??= setTimeout(() => {
         timer = undefined
         load()
-      }, 2000)
+      }, 5000)
     })
     return () => {
       off()
