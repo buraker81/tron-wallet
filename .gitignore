@@ -15,3 +15,5 @@ tokens.json
 docs/log/
 contacts.json
 offline.json
+test-results/
+playwright-report/
