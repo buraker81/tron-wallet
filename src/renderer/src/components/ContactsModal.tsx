@@ -103,7 +103,7 @@ export function ContactsModal({
         </div>
 
         {state.contacts.length > 0 && (
-          <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="filter contacts…" />
+          <input aria-label="filter contacts" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="filter contacts…" />
         )}
         <table className="nodes">
           <thead>
@@ -119,7 +119,7 @@ export function ContactsModal({
             {shown.length === 0 && (
               <tr>
                 <td colSpan={5} className="muted">
-                  {state.contacts.length ? 'no match' : 'no contacts yet'}
+                  {state.contacts.length ? 'no match' : 'no contacts yet. fill in label and address above and click add contact: saved addresses are checked when you send (lookalikes, first-time recipients).'}
                 </td>
               </tr>
             )}

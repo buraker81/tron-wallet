@@ -31,18 +31,22 @@ function mockSrs(): RankedSr[] {
   )
 }
 
+/** `?mock=empty`: a fresh install (no keys.json entries, no vault file, no seeds), to preview the first-run onboarding */
+const EMPTY = typeof location !== 'undefined' && new URLSearchParams(location.search).get('mock') === 'empty'
+
 const fileKeys: PublicKey[] = [
   { id: 1, address: 'TXyZjVcYurrbE43b2MfMtN34uA3tJL85zy', source: 'file', canSign: true },
   { id: 2, address: 'TUjAyePMcSGPyeCcsNRjTLxZkYMTF9UyAA', source: 'file', canSign: true }
 ]
-let vaultKeys: PublicKey[] = [
+const SEED_VAULT_KEYS: PublicKey[] = [
   { id: 3, address: 'TT2RHcg9JRU3LFx8sPukc9UizBYF8D44U2', source: 'hd', canSign: true, label: 'multisig/0', hd: { mnemonicId: 'm1', index: 0, path: "m/44'/195'/0'/0/0" } },
   { id: 4, address: 'TQpzvGQ9Xzn2UfVTn9uvBRV9riqSjvZ1U7', source: 'hd', canSign: true, label: 'multisig/1', hd: { mnemonicId: 'm1', index: 1, path: "m/44'/195'/0'/0/1" } },
   { id: 5, address: 'TGzz8gjYiYRqpfmDwnLxfgPuLVNmpCswVp', source: 'watch', canSign: false, label: 'co-signer' }
 ]
-let vault: VaultStatus = { exists: true, unlocked: false, path: '/Users/you/projects/tron_wallet/vault.json', autoLockMinutes: 90 }
+let vaultKeys: PublicKey[] = EMPTY ? [] : SEED_VAULT_KEYS
+let vault: VaultStatus = { exists: !EMPTY, unlocked: false, path: '/Users/you/projects/tron_wallet/vault.json', autoLockMinutes: 90 }
 // nextIndex 4 with keys at /0 and /1 only: /2 and /3 show up as missing (removed) indexes
-let seeds: MnemonicInfo[] = [{ id: 'm1', name: 'multisig', words: 12, hasPassphrase: false, nextIndex: 4, derived: 2, indexes: [0, 1], createdAt: Date.now() }]
+let seeds: MnemonicInfo[] = EMPTY ? [] : [{ id: 'm1', name: 'multisig', words: 12, hasPassphrase: false, nextIndex: 4, derived: 2, indexes: [0, 1], createdAt: Date.now() }]
 /** derived / indexes always follow the current vault keys (deleting a key opens a gap) */
 const seedView = (): MnemonicInfo[] =>
   seeds.map((s) => {
@@ -64,7 +68,7 @@ const mockSignature = (address: string, message: string): string => {
 }
 const randAddr = () => 'T' + Array.from({ length: 33 }, () => '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'[Math.floor(Math.random() * 58)]).join('')
 const PHRASE = 'abandon ability able about above absent absorb abstract absurd abuse access accident'
-const keys = () => [...fileKeys, ...(vault.unlocked ? vaultKeys : [])]
+const keys = () => [...(EMPTY ? [] : fileKeys), ...(vault.unlocked ? vaultKeys : [])]
 const nextId = () => Math.max(...fileKeys.map((k) => k.id), ...vaultKeys.map((k) => k.id)) + 1
 /** the fake device has two addresses (index 0 and 1; higher indexes repeat them) */
 const MOCK_LEDGER = ['TKTX96CBxr5kvhjsDHcqoiPWZageGxoTW3', 'TCo75zcxTuWn5nnFqZUeK5socdVnG11f2T']
@@ -125,9 +129,9 @@ const bal = (address: string, trx: number, usdt: number, active = true): Balance
 const balances: Record<string, Balances> = {
   [fileKeys[0].address]: bal(fileKeys[0].address, 4821.553, 129.5),
   [fileKeys[1].address]: bal(fileKeys[1].address, 98.2, 0),
-  [vaultKeys[0].address]: bal(vaultKeys[0].address, 12, 0),
-  [vaultKeys[1].address]: bal(vaultKeys[1].address, 0, 0, false),
-  [vaultKeys[2].address]: bal(vaultKeys[2].address, 310.4, 25)
+  [SEED_VAULT_KEYS[0].address]: bal(SEED_VAULT_KEYS[0].address, 12, 0),
+  [SEED_VAULT_KEYS[1].address]: bal(SEED_VAULT_KEYS[1].address, 0, 0, false),
+  [SEED_VAULT_KEYS[2].address]: bal(SEED_VAULT_KEYS[2].address, 310.4, 25)
 }
 
 let network: NetworkId = 'shasta'
@@ -744,7 +748,7 @@ export function installMockApi() {
       inboxTxs = inboxSeed().filter((e) => e.tx.txID !== id)
       return wait({ txid: 'f'.repeat(64), ok: true }, 400)
     },
-    inboxList: () => wait(inboxSeed().map(inboxItem), 120),
+    inboxList: () => wait(EMPTY ? [] : inboxSeed().map(inboxItem), 120),
     // W19: one reminder of each kind for the first file key (inbox item b2 expires in 40 min)
     remindersFor: (addresses: string[]) => {
       const a = fileKeys[0].address
@@ -758,7 +762,7 @@ export function installMockApi() {
             delegationsOut: [{ address: 'TGzz8gjYiYRqpfmDwnLxfgPuLVNmpCswVp', resource: 'ENERGY' as const, amount: 100, lockedUntil: now + 5 * 3600e3 }]
           }]
         : []
-      const inbox = inboxSeed().map(inboxItem).map((i: any) => ({ txid: i.txid, owner: i.owner, label: i.label, expiration: i.expiration, state: i.state }))
+      const inbox = (EMPTY ? [] : inboxSeed()).map(inboxItem).map((i: any) => ({ txid: i.txid, owner: i.owner, label: i.label, expiration: i.expiration, state: i.state }))
       return wait(computeReminders({ network, now, accounts, inbox }), 200)
     },
     inboxAdd: (json: string, source: string, label?: string) => {

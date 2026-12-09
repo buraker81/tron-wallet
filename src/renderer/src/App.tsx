@@ -4,7 +4,9 @@ import type { LedgerPrompt, PriceResult } from '../../shared/types'
 import { DEFAULT_ALERT_SETTINGS, type LiveAlert, type LiveAlertSettings } from '../../shared/liveAlerts'
 import { fmtUsd, sumValues, valueBalances } from '../../shared/portfolio'
 import { Settings } from './components/Settings'
-import { TxContext, fmt, short } from './ui'
+import { EmptyState, TxContext, fmt, short } from './ui'
+import { ONBOARDING_KEY, Onboarding, onboardingSteps } from './components/Onboarding'
+import { useModalA11y } from './modalA11y'
 import { SendToken, SendTrx } from './components/Send'
 import { TokensModal } from './components/TokensModal'
 import { Stake } from './components/Stake'
@@ -126,6 +128,12 @@ export default function App() {
     }
   })
   const [showSettings, setShowSettings] = useState(false)
+  // ---- first-run checklist (ADR 0024): auto-shown while there are no keys, re-openable from settings ----
+  const [onboardingDismissed, setOnboardingDismissed] = useState(() => localStorage.getItem(ONBOARDING_KEY) === 'dismissed')
+  const [onboardingOpen, setOnboardingOpen] = useState(false)
+  /** a failed action, shown where it happened (top of the tab body); the log keeps its own entry */
+  const [actionError, setActionError] = useState<{ label: string; message: string }>()
+  useModalA11y()
   const showPrices = useShowPrices()
   const [priceResult, setPriceResult] = useState<PriceResult>()
   const [showPalette, setShowPalette] = useState(false)
@@ -420,6 +428,7 @@ export default function App() {
       if (!(await askReview(label, review))) return undefined
     } else if (mainnet && !(await askConfirm(label))) return undefined
     setBusy(true)
+    setActionError(undefined)
     const time = new Date().toLocaleTimeString('en-GB')
     const net = networkRef.current
     try {
@@ -434,11 +443,13 @@ export default function App() {
       const url = result.txid ? await window.api.explorerUrl(result.txid) : undefined
       setLog((l) => [{ time, network: net, label, result, url }, ...l])
       if (result.ok) pollReceipt(result.txid)
+      else setActionError({ label, message: result.message ?? 'the transaction was rejected' })
       // give the node a moment to include the tx before refreshing
       setTimeout(() => refresh(keys), 3500)
       return result
     } catch (e: any) {
       setLog((l) => [{ time, network: net, label, error: e.message }, ...l])
+      setActionError({ label, message: e.message })
       return undefined
     } finally {
       setBusy(false)
@@ -513,6 +524,8 @@ export default function App() {
     }
   }, [selected?.address, network, selectedBalance, offline])
 
+  useEffect(() => setActionError(undefined), [tab, selectedId, network])
+
   const copy = (addr: string) => {
     navigator.clipboard.writeText(addr)
     setCopied(addr)
@@ -521,6 +534,43 @@ export default function App() {
 
   const bal = selected ? balances[selected.address] : undefined
   const common = { keys, runTx, busy }
+
+  /** arrow keys / Home / End move between the buttons of a tab nav (roving tabindex) and activate the target */
+  const navKeys = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
+    const btns = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button')]
+    const i = btns.indexOf(document.activeElement as HTMLButtonElement)
+    if (i < 0) return
+    e.preventDefault()
+    const n = e.key === 'Home' ? 0 : e.key === 'End' ? btns.length - 1 : (i + (e.key === 'ArrowRight' ? 1 : -1) + btns.length) % btns.length
+    btns[n].focus()
+    btns[n].click()
+  }
+  const listKeys = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    const items = [...e.currentTarget.querySelectorAll<HTMLElement>(':scope > li')]
+    const i = items.indexOf(document.activeElement as HTMLElement)
+    if (i < 0) return
+    e.preventDefault()
+    items[Math.min(items.length - 1, Math.max(0, i + (e.key === 'ArrowDown' ? 1 : -1)))].focus()
+  }
+  const dismissOnboarding = () => {
+    localStorage.setItem(ONBOARDING_KEY, 'dismissed')
+    setOnboardingDismissed(true)
+    setOnboardingOpen(false)
+  }
+  const reopenOnboarding = () => {
+    localStorage.removeItem(ONBOARDING_KEY)
+    setOnboardingDismissed(false)
+    setOnboardingOpen(true)
+    setShowSettings(false)
+  }
+  const mainnetNode = nodes?.nodes.find((n) => n.id === nodes.selected.mainnet)
+  const mainnetKey = !!mainnetNode && (!!mainnetNode.apiKey || (!!mainnetNode.builtin && !!nodes?.envKey))
+  const showOnboarding = !!vault && ((keys.length === 0 && !onboardingDismissed) || onboardingOpen)
+  const steps = onboardingSteps({ vault, keys, network, mainnetKey, openVault: setVaultModal, openNodes: () => setShowNodes(true) })
+  /** tabs that work without a node (cold signing); every other tab is replaced by an offline empty state */
+  const offlineBlocked = !!offline && tab !== 'sign-tx' && tab !== 'messages'
 
   const activeNode = nodes?.nodes.find((n) => n.id === nodes.selected[network])
   const activeCheck = activeNode ? checks[activeNode.id] : undefined
@@ -616,7 +666,7 @@ export default function App() {
         <button className="ghost" onClick={() => setContactsModal({})} disabled={!contactState}>
           contacts
         </button>
-        <button className="ghost" title="Command palette (Cmd/Ctrl+K)" onClick={() => setShowPalette(true)}>
+        <button className="ghost" title="Command palette (Cmd/Ctrl+K)" aria-label="command palette" onClick={() => setShowPalette(true)}>
           ⌘k
         </button>
         <button className="ghost" onClick={() => setShowNodes(true)} disabled={!nodes}>
@@ -650,14 +700,23 @@ export default function App() {
             )}
           </div>
           {keysError && <div className="error pad">{keysError}</div>}
-          <ul className="addr-list">
+          <ul className="addr-list" aria-label="addresses" onKeyDown={listKeys}>
             {keys.map((k) => {
               const b = balances[k.address]
               return (
                 <li
                   key={k.id}
                   className={`${k.id === selectedId ? 'sel' : ''} ${flash.has(k.address) ? 'flash' : ''}`}
+                  tabIndex={0}
+                  aria-current={k.id === selectedId ? 'true' : undefined}
+                  aria-label={`address ${k.id}${k.label ? ` ${k.label}` : ''}`}
                   onClick={() => setSelectedId(k.id)}
+                  onKeyDown={(e) => {
+                    if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                      e.preventDefault()
+                      setSelectedId(k.id)
+                    }
+                  }}
                 >
                   <div className="addr-line">
                     <span className="addr-id">{String(k.id).padStart(2, '0')}</span>
@@ -665,6 +724,7 @@ export default function App() {
                     <span className={`src src-${k.source}`}>{k.source === 'file' ? 'file' : k.source}</span>
                     <button
                       className="copy"
+                      aria-label={`copy address ${k.id}`}
                       onClick={(e) => {
                         e.stopPropagation()
                         copy(k.address)
@@ -698,6 +758,9 @@ export default function App() {
         </aside>
 
         <main>
+          {showOnboarding && (
+            <Onboarding steps={steps} network={network} onNetwork={switchNetwork} onDismiss={dismissOnboarding} />
+          )}
           {selected ? (
             <>
               <BalancesPanel
@@ -717,12 +780,13 @@ export default function App() {
                 runTx={runTx}
                 busy={busy}
               />
-              <nav className="groups" aria-label="tab groups">
+              <nav className="groups" aria-label="tab groups" onKeyDown={navKeys}>
                 {GROUPS.map((g, i) => (
                   <button
                     key={g.id}
                     className={i === groupOf(tab) ? 'on' : ''}
                     aria-current={i === groupOf(tab) ? 'true' : undefined}
+                    tabIndex={i === groupOf(tab) ? 0 : -1}
                     title={`${g.id} (Cmd/Ctrl+${i + 1})`}
                     onClick={() => goGroup(i)}
                   >
@@ -731,17 +795,40 @@ export default function App() {
                   </button>
                 ))}
               </nav>
-              <nav className="tabs" aria-label="tabs" onWheel={(e) => { if (!e.deltaX && e.currentTarget.scrollWidth > e.currentTarget.clientWidth) e.currentTarget.scrollLeft += e.deltaY }}>
+              <nav className="tabs" aria-label="tabs" onKeyDown={navKeys} onWheel={(e) => { if (!e.deltaX && e.currentTarget.scrollWidth > e.currentTarget.clientWidth) e.currentTarget.scrollLeft += e.deltaY }}>
                 {GROUPS[groupOf(tab)].tabs.map((t) => (
-                  <button key={t} className={t === tab ? 'on' : ''} aria-current={t === tab ? 'page' : undefined} onClick={() => setTab(t)}>
+                  <button key={t} className={t === tab ? 'on' : ''} aria-current={t === tab ? 'page' : undefined} tabIndex={t === tab ? 0 : -1} onClick={() => setTab(t)}>
                     {t}
                     {t === 'sign-tx' && inboxCount > 0 && <span className="tab-badge">{inboxCount}</span>}
                   </button>
                 ))}
               </nav>
               <section className="tab-body">
-                {tab === 'send-trx' && <SendTrx from={selected} balances={bal} pay={pay} {...common} />}
-                {tab === 'send-token' && (
+                {actionError && (
+                  <div className="action-error" role="alert">
+                    <span>
+                      {actionError.label ? `${actionError.label}: ` : ''}
+                      {actionError.message}
+                    </span>
+                    <button className="link" onClick={() => setActionError(undefined)}>
+                      dismiss
+                    </button>
+                  </div>
+                )}
+                {offlineBlocked && (
+                  <EmptyState
+                    title="offline mode is on"
+                    actions={[
+                      { label: 'open sign-tx', onClick: () => setTab('sign-tx'), primary: true },
+                      { label: 'go online', onClick: toggleOffline }
+                    ]}
+                  >
+                    This tab needs a node, and offline mode blocks every network request. Sign-tx and messages work
+                    offline; go online to use the rest.
+                  </EmptyState>
+                )}
+                {!offlineBlocked && tab === 'send-trx' && <SendTrx from={selected} balances={bal} pay={pay} {...common} />}
+                {!offlineBlocked && tab === 'send-token' && (
                   <SendToken
                     from={selected}
                     tokens={tokens}
@@ -751,13 +838,13 @@ export default function App() {
                     {...common}
                   />
                 )}
-                {tab === 'stake' && <Stake from={selected} balances={bal} {...common} />}
-                {tab === 'delegate' && (
+                {!offlineBlocked && tab === 'stake' && <Stake from={selected} balances={bal} {...common} />}
+                {!offlineBlocked && tab === 'delegate' && (
                   <Delegate from={selected} balances={bal} network={network} {...common} />
                 )}
-                {tab === 'vote' && <Vote from={selected} balances={bal} network={network} {...common} />}
+                {!offlineBlocked && tab === 'vote' && <Vote from={selected} balances={bal} network={network} {...common} />}
                 {tab === 'messages' && <Messages from={selected} {...common} />}
-                {tab === 'contract' && <Contract from={selected} tokens={tokens} {...common} />}
+                {!offlineBlocked && tab === 'contract' && <Contract from={selected} tokens={tokens} {...common} />}
                 {tab === 'sign-tx' && (
                   <SignTx
                     keys={keys}
@@ -776,27 +863,46 @@ export default function App() {
                     onInboxCount={setInboxCount}
                   />
                 )}
-                {tab === 'history' && <History from={selected} keys={keys} network={network} balances={bal} />}
-                {tab === 'insights' && (
+                {!offlineBlocked && tab === 'history' && <History from={selected} keys={keys} network={network} balances={bal} />}
+                {!offlineBlocked && tab === 'insights' && (
                   <Insights from={selected} keys={keys} network={network} onTab={(t) => setTab(t as Tab)} balances={bal} reminders={reminders} onOpenReminder={openReminder} />
                 )}
-                {tab === 'permissions' && <Permissions from={selected} network={network} {...common} />}
-                {tab === 'governance' && <Governance from={selected} network={network} />}
-                {tab === 'approvals' && <Approvals from={selected} tokens={tokens} network={network} {...common} />}
-                {tab === 'migrate' &&<Migrate from={selected} tokens={tokens} network={network} {...common} />}
-                <div style={{ display: tab === 'batch' ? 'block' : 'none' }}>
+                {!offlineBlocked && tab === 'permissions' && <Permissions from={selected} network={network} {...common} />}
+                {!offlineBlocked && tab === 'governance' && <Governance from={selected} network={network} />}
+                {!offlineBlocked && tab === 'approvals' && <Approvals from={selected} tokens={tokens} network={network} {...common} />}
+                {!offlineBlocked && tab === 'migrate' &&<Migrate from={selected} tokens={tokens} network={network} {...common} />}
+                <div style={{ display: tab === 'batch' && !offlineBlocked ? 'block' : 'none' }}>
                   <Batch from={selected} tokens={tokens} balances={bal} network={network} {...common} />
                 </div>
               </section>
             </>
           ) : (
-            <div className="empty">
-              {keysError ? 'Put a keys.json at that path (menu: file > open data folder) or create a vault, then refresh.' : 'Select an address.'}
-            </div>
+            !showOnboarding &&
+            vault && (
+              <EmptyState
+                title={vault.exists && !vault.unlocked ? 'the vault is locked' : 'no addresses yet'}
+                actions={[
+                  vault.exists
+                    ? vault.unlocked
+                      ? { label: 'add addresses', onClick: () => setVaultModal('manage'), primary: true }
+                      : { label: 'unlock vault', onClick: () => setVaultModal('unlock'), primary: true }
+                    : { label: 'create vault', onClick: () => setVaultModal('create'), primary: true },
+                  { label: 'show get started', onClick: () => setOnboardingOpen(true) }
+                ]}
+              >
+                {vault.exists && !vault.unlocked
+                  ? 'Unlock it to list its addresses.'
+                  : 'Create or unlock a vault and add a key, or put a keys.json in the data folder (file > open data folder) and refresh.'}
+                {keysError ? ` ${keysError}` : ''}
+              </EmptyState>
+            )
           )}
         </main>
       </div>
 
+      <div className="sr-only" role="status" aria-live="polite">
+        {copied ? 'address copied' : ''}
+      </div>
       <footer>
         <div className="section-title">
           log
@@ -804,7 +910,7 @@ export default function App() {
             {activeNode ? `${network} · ${activeNode.fullHost}` : network}
           </span>
         </div>
-        <div className="log">
+        <div className="log" role="log" aria-live="polite" aria-label="transaction log">
           {log.length === 0 && <div className="muted">$ no transactions yet</div>}
           {log.map((e, i) => (
             <div key={i} className="log-row">
@@ -903,6 +1009,7 @@ export default function App() {
           onTheme={setTheme}
           offline={offline}
           onOffline={toggleOffline}
+          onOnboarding={reopenOnboarding}
           onInsights={() => {
             setShowSettings(false)
             setTab('insights')

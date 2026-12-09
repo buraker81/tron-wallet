@@ -468,6 +468,7 @@ export function History({ from, keys, network, balances }: {
             ))}
           </nav>
           <select
+            aria-label="filter by token"
             value={tokenFilter}
             onChange={(e) => setFilters((f) => ({ ...f, token: e.target.value }))}
             title="Only transfers of one token"
@@ -481,6 +482,7 @@ export function History({ from, keys, network, balances }: {
             <option value={OTHER_TOKENS}>other tokens (not listed)</option>
           </select>
           <input
+            aria-label="search history"
             className="search"
             placeholder="search txid, address, note, #id…"
             value={search}
@@ -505,7 +507,11 @@ export function History({ from, keys, network, balances }: {
       </div>
 
       {/* table */}
-      {res && !h.syncing && total === 0 && <Status kind="empty">no transactions match.</Status>}
+      {res && !h.syncing && total === 0 && <Status kind="empty">
+          {filters.kinds.length > 0 || filters.direction !== 'all' || filters.result !== 'all' || tokenFilter || search
+            ? 'no transactions match. clear the filters or widen the range.'
+            : 'no transactions in this range for this address. try a wider range, or send some trx from the send tab.'}
+        </Status>}
       {res && res.rows.length > 0 && (
         <div className="table-scroll">
           <table className="nodes hist">

@@ -125,3 +125,85 @@ test('inbox shows pending items from the mock', async ({ page }) => {
   await page.locator('nav[aria-label="tabs"] button', { hasText: 'sign-tx' }).click()
   await expect(page.getByRole('button', { name: /sign with my keys/ }).first()).toBeVisible()
 })
+
+// ---- W26: onboarding, modal keyboard behaviour, keyboard-only navigation (ADR 0024) ----
+
+test('onboarding shows in the empty mock, can be dismissed and re-opened from settings', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.goto('/?mock=empty')
+  const panel = page.getByRole('region', { name: 'get started' })
+  await expect(panel).toBeVisible()
+  await expect(panel).toContainText('create a vault')
+  await expect(panel).toContainText('trongrid api key')
+  await panel.getByRole('button', { name: 'dismiss' }).click()
+  await expect(panel).toBeHidden()
+  // dismissal leaves an empty state that says what to do next
+  await expect(page.getByText('no addresses yet')).toBeVisible()
+  await page.reload()
+  await expect(page.getByText('no addresses yet')).toBeVisible()
+  await expect(panel).toBeHidden()
+  await page.getByRole('button', { name: 'settings', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'show get started' }).click()
+  await expect(panel).toBeVisible()
+  // the vault step opens the create dialog; Escape closes it
+  await panel.getByRole('button', { name: 'create vault' }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test('onboarding is not shown when the wallet has keys', async ({ page }) => {
+  await open(page)
+  await expect(page.getByRole('region', { name: 'get started' })).toHaveCount(0)
+})
+
+test('escape closes modals and gives focus back', async ({ page }) => {
+  await open(page)
+  for (const name of ['settings', 'nodes', 'tokens', 'contacts']) {
+    const opener = page.getByRole('button', { name, exact: true })
+    await opener.click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await expect(dialog).toHaveAttribute('aria-modal', 'true')
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(opener).toBeFocused()
+  }
+})
+
+test('keyboard only: arrow keys move through tab groups and tabs, dialog traps focus', async ({ page }) => {
+  await open(page)
+  const groups = page.locator('nav[aria-label="tab groups"] button')
+  await groups.nth(0).focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(groups.nth(1)).toBeFocused()
+  await expect(groups.nth(1)).toHaveAttribute('aria-current', 'true')
+  const tabs = page.locator('nav[aria-label="tabs"] button')
+  await tabs.nth(0).focus()
+  await page.keyboard.press('End')
+  await expect(tabs.last()).toHaveAttribute('aria-current', 'page')
+  await page.keyboard.press('Home')
+  await expect(tabs.first()).toHaveAttribute('aria-current', 'page')
+  // open settings with the keyboard: focus lands inside, Tab never leaves, Escape closes
+  await page.getByRole('button', { name: 'settings', exact: true }).focus()
+  await page.keyboard.press('Enter')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+  const inDialog = () => page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]'))
+  for (let i = 0; i < 40; i++) {
+    await page.keyboard.press('Tab')
+    expect(await inDialog()).toBe(true)
+  }
+  await page.keyboard.press('Shift+Tab')
+  expect(await inDialog()).toBe(true)
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+})
+
+test('the log is a polite live region and the palette button has a name', async ({ page }) => {
+  await open(page)
+  await expect(page.getByRole('log', { name: 'transaction log' })).toHaveAttribute('aria-live', 'polite')
+  await expect(page.getByRole('button', { name: 'command palette' })).toBeVisible()
+})

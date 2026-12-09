@@ -22,6 +22,7 @@ export function Settings({
   offline,
   onOffline,
   onInsights,
+  onOnboarding,
   onClose
 }: {
   network: NetworkId
@@ -35,6 +36,7 @@ export function Settings({
   offline: boolean | undefined
   onOffline: () => void
   onInsights: () => void
+  onOnboarding: () => void
   onClose: () => void
 }) {
   const publicLabels = usePublicLabels()
@@ -119,6 +121,14 @@ export function Settings({
                 </button>
               ))}
             </nav>
+          </section>
+
+          <section className="set-sec">
+            <h4>onboarding</h4>
+            <p className="muted small">The get started checklist: vault, key, network, optional TronGrid key.</p>
+            <div className="actions">
+              <button onClick={onOnboarding}>show get started</button>
+            </div>
           </section>
 
           <section className="set-sec">

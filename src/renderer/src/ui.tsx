@@ -29,8 +29,8 @@ export function AddressInput({
   const { contacts = [] } = useContext(TxContext)
   return (
     <div className="addr-input">
-      <input value={value} onChange={(e) => onChange(e.target.value.trim())} placeholder="T..." />
-      <select value="" onChange={(e) => e.target.value && onChange(e.target.value)}>
+      <input aria-label="address" value={value} onChange={(e) => onChange(e.target.value.trim())} placeholder="T..." />
+      <select aria-label="pick from keys or contacts" value="" onChange={(e) => e.target.value && onChange(e.target.value)}>
         <option value="">Pick from keys / contacts…</option>
         <optgroup label="keys">
           {keys
@@ -229,6 +229,36 @@ export function Status({ kind, children }: { kind: 'loading' | 'empty' | 'error'
   return (
     <div className={`status ${kind}`} role={kind === 'error' ? 'alert' : 'status'}>
       {children}
+    </div>
+  )
+}
+
+/**
+ * A whole-panel empty state (ADR 0024): what is missing, what to do next, and buttons that go there.
+ * `Status kind="empty"` stays for one-line empties inside a panel.
+ */
+export function EmptyState({
+  title,
+  children,
+  actions
+}: {
+  title: string
+  children?: ReactNode
+  actions?: { label: string; onClick: () => void; primary?: boolean }[]
+}) {
+  return (
+    <div className="empty-state" role="status">
+      <div className="empty-title">{title}</div>
+      {children && <p className="muted">{children}</p>}
+      {actions && actions.length > 0 && (
+        <div className="actions">
+          {actions.map((a) => (
+            <button key={a.label} className={a.primary ? 'primary' : ''} onClick={a.onClick}>
+              {a.label}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   )
 }
