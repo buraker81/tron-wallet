@@ -1,3 +1,4 @@
+performance.mark('boot-start')
 import { createRoot } from 'react-dom/client'
 import '@fontsource/ibm-plex-mono/400.css'
 import '@fontsource/ibm-plex-mono/500.css'
@@ -20,6 +21,7 @@ async function boot() {
     const { installMockApi } = await import('./mockApi')
     installMockApi()
   }
+  performance.mark('render-called')
   createRoot(document.getElementById('root')!).render(<App />)
 }
 boot()

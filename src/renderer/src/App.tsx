@@ -96,6 +96,7 @@ export default function App() {
   // last tab opened per group, so Cmd/Ctrl+N returns to where you were
   const lastInGroup = useRef<Record<number, Tab>>({})
   useEffect(() => { lastInGroup.current[groupOf(tab)] = tab }, [tab])
+  useEffect(() => { performance.mark('app-mounted') }, [])
   const goGroup = (i: number) => setTab(lastInGroup.current[i] ?? GROUPS[i].tabs[0])
   /** W11 offline mode: undefined until main answered. While on, main refuses every network request (ADR 0011). */
   const [offline, setOfflineState] = useState<boolean>()

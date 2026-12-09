@@ -43,6 +43,13 @@ import { allowPermission } from './cameraPermission'
 import { initOffline, offlineStatus, setOffline } from './offline'
 import { IPC_SCHEMAS, IpcValidationError, senderAllowed, validateChannel } from './ipcSchema'
 
+/** Startup marks (epoch ms), read by bench/startup.mjs through Playwright's app.evaluate. Cheap, always on. */
+const startupMarks: Record<string, number> = { mainLoaded: Date.now() }
+;(globalThis as any).__startupMarks = startupMarks
+const mark = (name: string): void => {
+  startupMarks[name] = Date.now()
+}
+
 function createWindow(): void {
   const win = new BrowserWindow({
     width: 1200,
@@ -60,6 +67,9 @@ function createWindow(): void {
       webviewTag: false
     }
   })
+  mark('windowCreated')
+  win.once('ready-to-show', () => mark('readyToShow'))
+  win.webContents.once('did-finish-load', () => mark('didFinishLoad'))
   const appUrl = process.env.ELECTRON_RENDERER_URL
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (externalUrlAllowed(url)) shell.openExternal(url)
@@ -164,6 +174,7 @@ function handle(channel: string, fn: (...args: any[]) => any): void {
 }
 
 app.whenReady().then(() => {
+  mark('appReady')
   denyPermissions()
   initOffline() // before any window or request: a saved offline mode is active from the first call
   vault.initVault(
@@ -316,6 +327,7 @@ app.whenReady().then(() => {
   handle('rentalInfo', rental.rentalInfo)
   handle('historyLabels', historyLabels)
 
+  mark('handlersRegistered')
   setMenu()
   createWindow()
   app.on('activate', () => {
