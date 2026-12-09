@@ -357,6 +357,24 @@ test('policies tab: shows the rules, a loosening is scheduled with a countdown a
   await expect(pending).toHaveCount(0)
 })
 
+test('accounting export: disabled on a testnet, mainnet previews a year with totals and warnings', async ({ page }) => {
+  const errors = await open(page)
+  const toHistory = async () => {
+    await page.locator('nav[aria-label="tab groups"] button').nth(3).click()
+    await page.locator('nav[aria-label="tabs"] button', { hasText: 'history' }).click()
+    await page.getByRole('button', { name: 'accounting export' }).click()
+  }
+  await toHistory()
+  await expect(page.locator('.tab-body')).toContainText(/mainnet only/)
+  await page.getByRole('button', { name: 'mainnet', exact: true }).click() // the panel stays open
+  await expect(page.locator('.tab-body')).toContainText(/not tax advice/)
+  await page.locator('.sec select').selectOption('2026')
+  await page.getByRole('button', { name: 'preview', exact: true }).click()
+  await expect(page.locator('.accounting-preview')).toContainText(/rows/)
+  await expect(page.locator('.accounting-preview table')).toContainText('realized gain')
+  expect(errors.filter((e) => !/Failed to load resource|favicon/i.test(e))).toEqual([])
+})
+
 test('rent: testnet shows the comparison without a rent option; mainnet shows rates and a review', async ({ page }) => {
   const errors = await open(page)
   await page.locator('nav[aria-label="tab groups"] button').nth(1).click()

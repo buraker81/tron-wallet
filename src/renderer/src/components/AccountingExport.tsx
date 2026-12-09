@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Actions, Field, Section, Status, fmt } from '../ui'
+import { Actions, Field, Section, Status, fmt, short } from '../ui'
 import type { AccountingExportResult, AccountingPreview, NetworkId } from '../../../shared/types'
 
 const FIRST_YEAR = 2018
@@ -112,8 +112,11 @@ function Summary({ p }: { p: AccountingPreview }) {
           </thead>
           <tbody>
             {p.summary.map((s) => (
-              <tr key={`${s.token}${s.year}`} title={s.token === 'trx' ? 'trx' : s.token}>
-                <td>{s.unit}</td>
+              <tr key={`${s.token}${s.year}`}>
+                <td title={s.token}>
+                  {s.unit}
+                  {s.token !== 'trx' && <span className="muted"> {short(s.token)}</span>}
+                </td>
                 <td className="num">{fmt(s.received)}</td>
                 <td className="num">{fmt(s.sent)}</td>
                 <td className="num">{fmt(s.proceedsUsd, 2)}</td>
