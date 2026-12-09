@@ -3,6 +3,7 @@ import { NETWORKS } from './networks'
 import { activeNode, nodeHeaders, nodePolicy, nodeQueueKey, nodeUrl } from './nodes'
 import { throttled } from './ratelimit'
 import { assertOnline } from './offlineGuard'
+import { recordRequest } from './requestStats'
 import type { NetworkId } from '../shared/types'
 
 export const SUN = 1_000_000
@@ -34,11 +35,20 @@ export function tw(): TronWeb {
   if (!t) {
     t = new TronWeb({ fullHost: url, headers })
     const queue = nodeQueueKey(node)
+    let host = queue
+    try {
+      host = new URL(url).host
+    } catch {
+      /* keep the queue key */
+    }
     for (const provider of [t.fullNode, t.solidityNode, t.eventServer] as any[]) {
       if (!provider?.request) continue
       const request = provider.request.bind(provider)
       provider.request = (path: string, payload?: unknown, method?: string) =>
-        throttled(queue, policy, () => request(path, payload, method))
+        throttled(queue, policy, () => {
+          recordRequest(host, path)
+          return request(path, payload, method)
+        })
     }
     cache.set(id, t)
   }
