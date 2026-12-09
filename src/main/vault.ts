@@ -38,6 +38,8 @@ export interface VaultKey {
   privateKey?: string
   source: Exclude<KeySource, 'file'>
   hd?: { mnemonicId: string; index: number; path: string }
+  /** hardware wallet key: no private key here, the device signs */
+  ledger?: { path: string; index: number }
   createdAt: number
 }
 
@@ -409,6 +411,12 @@ export function addWatchOnly(label: string, address: string) {
   return strip(k)
 }
 
+export function addLedger(label: string, address: string, path: string, index: number) {
+  const k = addKey({ label: label.trim() || `ledger ${index}`, address, source: 'ledger', ledger: { path, index } })
+  save()
+  return strip(k)
+}
+
 /** Copy keys.json entries into the vault as imported keys (skips addresses already there). */
 export function importFromFile(entries: { address: string; privateKey: string }[]): { added: number; skipped: number } {
   const s = requireUnlocked()
@@ -475,7 +483,7 @@ export function exportForBackup(sel: { mnemonicIds: string[]; keyIds: number[] }
     if (k.hd) {
       if (sel.mnemonicIds.includes(k.hd.mnemonicId))
         keys.push({ label: k.label, address: k.address, source: 'hd', hd: { mnemonicId: k.hd.mnemonicId, index: k.hd.index } })
-    } else if (sel.keyIds.includes(k.id)) {
+    } else if (sel.keyIds.includes(k.id) && k.source !== 'ledger') {
       keys.push({ label: k.label, address: k.address, source: k.source as BackupKeyEntry['source'], privateKey: k.privateKey })
     }
   }

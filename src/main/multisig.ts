@@ -11,6 +11,7 @@ import { markSent } from './sentTxs'
 import { confirmSigning } from './confirm'
 import { TronWeb, utils } from 'tronweb'
 import { getAddress, getKey, listKeys } from './key'
+import { signOnDevice } from './ledger'
 import { pickSigners } from '../shared/signers'
 import { SUN, getNetwork, nodeMessage, toBase58, tw } from './client'
 import { findTrc10, findTrc20 } from './tokens'
@@ -76,11 +77,15 @@ async function signWith(
   const permName = w.permission?.permission_name ?? `id ${tx.raw_data.contract[0].Permission_id ?? 0}`
   let weight = Number(w.current_weight ?? 0)
   for (const id of signerIds) {
-    const key = getKey(id)
+    const ledger = listKeys().find((k) => k.id === id && k.source === 'ledger' && k.ledger)
+    const key = ledger ? { address: ledger.address, privateKey: '' } : getKey(id)
     const hex = lower(key.address)
     if (!permKeys.has(hex)) throw new Error(`#${id} ${key.address} is not a key of permission "${permName}"`)
     if (approved.has(hex)) continue // same key listed twice (keys.json + vault), or already signed
-    tx = await t.trx.sign(tx, key.privateKey, false, true)
+    if (ledger) {
+      const sig = await signOnDevice(tx, ledger.address, ledger.ledger!.path)
+      tx = { ...tx, signature: [...(tx.signature ?? []), sig] }
+    } else tx = await t.trx.sign(tx, key.privateKey, false, true)
     approved.add(hex)
     weight += permKeys.get(hex)!
   }

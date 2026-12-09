@@ -9,7 +9,8 @@ const SOURCE_LABEL: Record<PublicKey['source'], string> = {
   hd: 'hd',
   random: 'random',
   imported: 'imported',
-  watch: 'watch-only'
+  watch: 'watch-only',
+  ledger: 'ledger'
 }
 
 export function AccountActions({ k, keys, balances, allBalances, runTx, busy }: {
@@ -55,6 +56,7 @@ export function AccountActions({ k, keys, balances, allBalances, runTx, busy }: 
       <div className="meta">
         <span className="tag">{SOURCE_LABEL[k.source]}</span>
         {k.hd && <span className="mono muted">{k.hd.path}</span>}
+        {k.ledger && <span className="mono muted">{k.ledger.path}</span>}
         {inVault &&
           (editing ? (
             <form className="inline-edit" onSubmit={(e) => (e.preventDefault(), saveLabel())}>
@@ -69,7 +71,7 @@ export function AccountActions({ k, keys, balances, allBalances, runTx, busy }: 
             </>
           ))}
         <span className="spacer" />
-        {inVault && k.canSign && <button className="link" onClick={() => setReveal(true)}>show private key</button>}
+        {inVault && k.canSign && k.source !== 'ledger' && <button className="link" onClick={() => setReveal(true)}>show private key</button>}
         {inVault && <button className="link danger-link" onClick={() => setConfirmDelete(true)}>remove</button>}
       </div>
       {err && <div className="error">{err}</div>}
@@ -135,6 +137,8 @@ export function AccountActions({ k, keys, balances, allBalances, runTx, busy }: 
                 ? ' Its seed stays in the vault, so the key itself is not lost.'
                 : k.source === 'watch'
                   ? ''
+                  : k.source === 'ledger'
+                    ? ' The key stays on the device; you can add it again later.'
                   : ' Its private key is lost unless you have a copy.'}
             </p>
             <div className="actions">

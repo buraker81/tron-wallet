@@ -19,6 +19,8 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@ledgerhq/hw-app-trx": "^6.38.0",
+    "@ledgerhq/hw-transport-node-hid-noevents": "^6.36.0",
     "tronweb": "^6.5.1"
   },
   "overrides": {

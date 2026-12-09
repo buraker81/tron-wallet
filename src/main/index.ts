@@ -7,6 +7,7 @@ import * as backup from './backup'
 import * as tron from './tron'
 import * as nodes from './nodes'
 import * as multisig from './multisig'
+import * as ledger from './ledger'
 import * as inbox from './inbox'
 import { estimateTx } from './estimate'
 import * as hist from './history'
@@ -154,6 +155,10 @@ app.whenReady().then(() => {
   handle('createRandomKey', vault.createRandomKey)
   handle('importPrivateKey', vault.importPrivateKey)
   handle('addWatchOnly', vault.addWatchOnly)
+  ledger.setPromptSink((p) => BrowserWindow.getAllWindows().forEach((w) => w.webContents.send('ledger-prompt', p)))
+  handle('ledgerStatus', ledger.status)
+  handle('ledgerList', ledger.list)
+  handle('ledgerAdd', ledger.addKey)
   handle('importKeysFile', () => vault.importFromFile(loadFileKeys()))
   handle('renameKey', vault.renameKey)
   handle('deleteKey', vault.deleteKey)

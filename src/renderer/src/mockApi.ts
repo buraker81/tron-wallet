@@ -66,6 +66,9 @@ const randAddr = () => 'T' + Array.from({ length: 33 }, () => '123456789ABCDEFGH
 const PHRASE = 'abandon ability able about above absent absorb abstract absurd abuse access accident'
 const keys = () => [...fileKeys, ...(vault.unlocked ? vaultKeys : [])]
 const nextId = () => Math.max(...fileKeys.map((k) => k.id), ...vaultKeys.map((k) => k.id)) + 1
+/** the fake device has two addresses (index 0 and 1; higher indexes repeat them) */
+const MOCK_LEDGER = ['TKTX96CBxr5kvhjsDHcqoiPWZageGxoTW3', 'TCo75zcxTuWn5nnFqZUeK5socdVnG11f2T']
+
 const addVaultKey = (k: Omit<PublicKey, 'id'>) => {
   const key = { ...k, id: nextId() }
   vaultKeys = [...vaultKeys, key]
@@ -211,7 +214,20 @@ const summarize = (json: string) => {
     status: m.signed.length >= 2 ? 'ENOUGH_PERMISSION' : 'NOT_ENOUGH_PERMISSION'
   }
 }
-const tx = (...args: any[]) => (args[args.length - 1]?.signers ? mockMultisig(args[args.length - 1]) : plainTx())
+const ledgerListeners = new Set<(p: { active: boolean; text: string }) => void>()
+/** fake device: signing with a ledger key shows "confirm on device" for a moment */
+const mockLedgerSign = async (ids: unknown[]) => {
+  const l = vaultKeys.some((k) => k.source === 'ledger' && ids.includes(k.id))
+  if (!l) return
+  ledgerListeners.forEach((cb) => cb({ active: true, text: 'confirm the transaction on your ledger' }))
+  await wait(null, 2500)
+  ledgerListeners.forEach((cb) => cb({ active: false, text: '' }))
+}
+const tx = async (...args: any[]) => {
+  const opts = args[args.length - 1]
+  await mockLedgerSign([args[0], ...(opts?.signers ?? [])])
+  return opts?.signers ? mockMultisig(opts) : plainTx()
+}
 const plainTx = () => wait({ txid: Math.random().toString(16).slice(2).padEnd(64, 'a'), ok: Math.random() > 0.3, message: 'CONTRACT_VALIDATE_ERROR: balance is not sufficient' }, 400)
 
 
@@ -448,6 +464,22 @@ export function installMockApi() {
     createRandomKey: (label: string) => wait(addVaultKey({ address: randAddr(), source: 'random', canSign: true, label: label || 'random' })),
     importPrivateKey: (label: string) => wait(addVaultKey({ address: randAddr(), source: 'imported', canSign: true, label: label || 'imported' })),
     addWatchOnly: (label: string, address: string) => wait(addVaultKey({ address, source: 'watch', canSign: false, label: label || 'watch' })),
+    ledgerStatus: () => wait({ connected: true, config: { version: '0.5.2', allowData: false, allowContract: true, signByHash: false, truncateAddress: false } }, 600),
+    ledgerList: (from: number, count: number) =>
+      wait(
+        Array.from({ length: count }, (_, j) => {
+          const index = from + j
+          const address = MOCK_LEDGER[index % MOCK_LEDGER.length]
+          return { index, path: `44'/195'/0'/0/${index}`, address, keyId: vaultKeys.find((k) => k.address === address)?.id }
+        }),
+        500
+      ),
+    ledgerAdd: (index: number, label: string) => {
+      const address = MOCK_LEDGER[index % MOCK_LEDGER.length]
+      if (vaultKeys.some((k) => k.address === address)) return Promise.reject(new Error(`Address already in vault`))
+      return wait(addVaultKey({ address, source: 'ledger', canSign: true, label: label || `ledger ${index}`, ledger: { path: `44'/195'/0'/0/${index}`, index } }), 1200)
+    },
+    onLedgerPrompt: (cb: any) => (ledgerListeners.add(cb), () => ledgerListeners.delete(cb)),
     importKeysFile: () => wait({ added: 0, skipped: 2 }),
     renameKey: (id: number, label: string) => wait((vaultKeys = vaultKeys.map((k) => (k.id === id ? { ...k, label } : k)), changed())),
     deleteKey: (id: number) => wait((vaultKeys = vaultKeys.filter((k) => k.id !== id), changed())),

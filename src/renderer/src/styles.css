@@ -246,6 +246,7 @@ footer { height: 132px; }
 .src { font-size: 10.5px; color: var(--muted); border: 1px solid var(--line); padding: 0 5px; line-height: 16px; }
 .src-hd { color: var(--ok); border-color: currentColor; }
 .src-watch { color: var(--warn); border-color: currentColor; }
+.src-ledger { color: var(--ok); border-color: currentColor; }
 .addr-list li.sel .src { color: var(--sel-muted); border-color: var(--sel-muted); }
 .addr-label { padding-left: 28px; font-size: 11.5px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .addr-list li.sel .addr-label { color: var(--sel-muted); }
@@ -492,6 +493,7 @@ main { min-width: 0; overflow-x: hidden; }
 }
 
 /* W11 cold signing */
+.notice-bar.ledger-bar { background: var(--hover); color: var(--ink); font-weight: 600; }
 .notice-bar.offline-bar { background: var(--err-bg); color: var(--err); font-weight: 600; }
 .offline-toggle.on { color: var(--err); border-color: var(--err); }
 .qr-box { border: 1px solid var(--line); padding: 10px; display: flex; flex-direction: column; gap: 8px; align-items: center; }

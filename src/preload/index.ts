@@ -3,7 +3,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 const channels = [
   'listKeys', 'vaultStatus', 'vaultCreate', 'vaultUnlock', 'vaultLock', 'vaultChangePassword',
   'listMnemonics', 'createMnemonic', 'importMnemonic', 'deriveNext', 'deriveAt', 'createRandomKey',
-  'importPrivateKey', 'addWatchOnly', 'importKeysFile', 'renameKey', 'deleteKey',
+  'importPrivateKey', 'addWatchOnly', 'ledgerStatus', 'ledgerList', 'ledgerAdd', 'importKeysFile', 'renameKey', 'deleteKey',
   'revealPrivateKey', 'revealMnemonic', 'backupExport', 'backupPick', 'backupPreview', 'backupRestore',
   'listNodes', 'saveNode', 'deleteNode', 'selectNode', 'testNode', 'checkNode',
   'getNetwork', 'setNetwork', 'balances', 'listSRs', 'srRewards', 'getPermissions',
@@ -43,5 +43,6 @@ api.onLiveActivity = subscribe('live-activity')
 api.onLiveGap = subscribe('live-gap')
 api.onLiveAlert = subscribe('live-alert')
 api.onLiveAlertOpen = subscribe('live-alert-open')
+api.onLedgerPrompt = subscribe('ledger-prompt')
 
 contextBridge.exposeInMainWorld('api', api)

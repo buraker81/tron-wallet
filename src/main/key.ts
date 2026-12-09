@@ -38,6 +38,7 @@ export function getKey(id: number): Key {
   if (fileKey) return fileKey
   const v = vault.getVaultKey(id)
   if (v) {
+    if (v.source === 'ledger') throw new Error(`#${id} is a Ledger key: it signs on the device, not with a private key here`)
     if (!v.privateKey) throw new Error(`#${id} is watch-only and cannot sign`)
     return { id: v.id, address: v.address, privateKey: v.privateKey }
   }
@@ -62,7 +63,8 @@ export function listKeys(): PublicKey[] {
     label: k.label,
     source: k.source,
     canSign: k.source !== 'watch',
-    hd: k.hd
+    hd: k.hd,
+    ledger: k.ledger
   }))
   const clash = fromVault.find((k) => ids.has(k.id))
   if (clash) throw new Error(`Duplicate id #${clash.id} in keys.json and the vault. Change the id in keys.json.`)

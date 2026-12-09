@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AccountPermissions, Balances, ContactState, LiveActivity, LiveStatus, NetworkCheck, NetworkId, NodeConfig, NodeState, PublicKey, TokenState, TxReceipt, TxResult, VaultStatus } from '../../shared/types'
-import type { PriceResult } from '../../shared/types'
+import type { LedgerPrompt, PriceResult } from '../../shared/types'
 import { DEFAULT_ALERT_SETTINGS, type LiveAlert, type LiveAlertSettings } from '../../shared/liveAlerts'
 import { fmtUsd, sumValues, valueBalances } from '../../shared/portfolio'
 import { Settings } from './components/Settings'
@@ -178,6 +178,9 @@ export default function App() {
       syncKeys()
     })
   }, [syncKeys])
+
+  const [ledgerPrompt, setLedgerPrompt] = useState<LedgerPrompt>()
+  useEffect(() => window.api.onLedgerPrompt((p) => setLedgerPrompt(p.active ? p : undefined)), [])
 
   const [balanceErrors, setBalanceErrors] = useState<Record<string, string>>({})
 
@@ -545,6 +548,7 @@ export default function App() {
           </button>
         </div>
       )}
+      {ledgerPrompt && <div className="notice-bar ledger-bar">ledger: {ledgerPrompt.text}</div>}
       {offline && (
         <div className="notice-bar offline-bar">
           offline mode: no node, price or history requests are made. Balances are not shown. Use sign-tx to review and

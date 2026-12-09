@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { MnemonicInfo, PublicKey, VaultStatus } from '../../../shared/types'
+import type { LedgerAddress, LedgerStatus, MnemonicInfo, PublicKey, VaultStatus } from '../../../shared/types'
 import { Status, Field, short } from '../ui'
 import { BackupSection } from './VaultBackup'
 import { formatRanges, hdGaps, parseHdIndex } from '../../../shared/hd'
@@ -197,7 +197,7 @@ export function UnlockModal({ onClose }: { onClose: () => void }) {
 
 // ---------- manage: seeds, keys, settings ----------
 
-type Section = 'hd' | 'keys' | 'backup' | 'settings'
+type Section = 'hd' | 'ledger' | 'keys' | 'backup' | 'settings'
 
 export function VaultModal({ status, onClose, onCreated }: {
   status: VaultStatus
@@ -211,13 +211,14 @@ export function VaultModal({ status, onClose, onCreated }: {
     <>
       <Modal title="vault" onClose={onClose} wide>
         <nav className="tabs">
-          {(['hd', 'keys', 'backup', 'settings'] as Section[]).map((s) => (
+          {(['hd', 'ledger', 'keys', 'backup', 'settings'] as Section[]).map((s) => (
             <button key={s} className={s === section ? 'on' : ''} onClick={() => setSection(s)}>
-              {s === 'hd' ? 'hd seeds' : s === 'keys' ? 'single keys' : s === 'backup' ? 'backup' : 'settings'}
+              {s === 'hd' ? 'hd seeds' : s === 'ledger' ? 'ledger' : s === 'keys' ? 'single keys' : s === 'backup' ? 'backup' : 'settings'}
             </button>
           ))}
         </nav>
         {section === 'hd' && <HdSection onCreated={onCreated} showSecret={setSecret} />}
+        {section === 'ledger' && <LedgerSection onCreated={onCreated} />}
         {section === 'keys' && <KeysSection onCreated={onCreated} />}
         {section === 'backup' && <BackupSection />}
         {section === 'settings' && <SettingsSection status={status} />}
@@ -509,6 +510,124 @@ function KeysSection({ onCreated }: { onCreated: (k: PublicKey[]) => void }) {
         </button>
       </div>
 
+      <Result {...msg} />
+    </div>
+  )
+}
+
+function LedgerSection({ onCreated }: { onCreated: (k: PublicKey[]) => void }) {
+  const [st, setSt] = useState<LedgerStatus>()
+  const [rows, setRows] = useState<LedgerAddress[]>([])
+  const [from, setFrom] = useState('0')
+  const [count, setCount] = useState('5')
+  const [labels, setLabels] = useState<Record<number, string>>({})
+  const [working, setWorking] = useState<string>()
+  const [msg, setMsg] = useState<{ ok?: string; err?: string }>({})
+
+  const connect = async () => {
+    setMsg({})
+    setWorking('connecting: unlock the ledger and open the TRON app')
+    try {
+      const s = await window.api.ledgerStatus()
+      setSt(s)
+      if (!s.connected) setMsg({ err: s.error })
+    } finally {
+      setWorking(undefined)
+    }
+  }
+  const load = async () => {
+    setMsg({})
+    setWorking('reading addresses from the device')
+    try {
+      setRows(await window.api.ledgerList(Number(from) || 0, Math.max(1, Math.min(20, Number(count) || 1))))
+    } catch (e: any) {
+      setMsg({ err: e.message })
+    } finally {
+      setWorking(undefined)
+    }
+  }
+  const add = async (r: LedgerAddress) => {
+    setMsg({})
+    setWorking(`confirm the address on your ledger (index ${r.index})`)
+    try {
+      const k = await window.api.ledgerAdd(r.index, labels[r.index] ?? '')
+      onCreated([k])
+      setRows((rs) => rs.map((x) => (x.index === r.index ? { ...x, keyId: k.id } : x)))
+      setMsg({ ok: `added #${k.id} ${k.address}` })
+    } catch (e: any) {
+      setMsg({ err: e.message })
+    } finally {
+      setWorking(undefined)
+    }
+  }
+
+  return (
+    <div className="form wide-form">
+      <div className="card form">
+        <b>ledger (TRON app)</b>
+        <p className="muted">
+          The private key never leaves the device: this wallet stores only the address and path (44'/195'/0'/0/index) and
+          asks the device to sign. Connect the Ledger, unlock it and open the TRON app. Close Ledger Live first.
+        </p>
+        <div className="actions">
+          <button className="primary" disabled={!!working} onClick={connect}>{st?.connected ? 'reconnect' : 'connect'}</button>
+          {st?.connected && st.config && (
+            <span className="muted mono">
+              connected · TRON app {st.config.version} · memo {st.config.allowData ? 'on' : 'off'} · contract data{' '}
+              {st.config.allowContract ? 'on' : 'off'} · sign by hash {st.config.signByHash ? 'on' : 'off'}
+            </span>
+          )}
+        </div>
+        {working && <div className="muted">{working}…</div>}
+        {st?.connected && (!st.config?.allowData || !st.config?.allowContract) && (
+          <p className="muted">
+            Notes (memo) and token / contract calls need "allow data" and "allow contract data" in the TRON app settings on the
+            device. Without them a transaction can only be signed when "sign by hash" is on (blind: the device shows a hash only).
+          </p>
+        )}
+      </div>
+
+      {st?.connected && (
+        <div className="card form">
+          <b>addresses</b>
+          <div className="actions">
+            <Field label="from index">
+              <input className="mono" value={from} onChange={(e) => setFrom(e.target.value)} style={{ width: 70 }} />
+            </Field>
+            <Field label="count (max 20)">
+              <input className="mono" value={count} onChange={(e) => setCount(e.target.value)} style={{ width: 70 }} />
+            </Field>
+            <button className="primary" disabled={!!working} onClick={load}>list</button>
+          </div>
+          {rows.length > 0 && (
+            <table className="table">
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.index}>
+                    <td className="mono">{r.index}</td>
+                    <td className="mono">{r.address}</td>
+                    <td>
+                      {r.keyId ? (
+                        <span className="muted">added as #{r.keyId}</span>
+                      ) : (
+                        <span className="actions">
+                          <input
+                            placeholder="label"
+                            value={labels[r.index] ?? ''}
+                            onChange={(e) => setLabels({ ...labels, [r.index]: e.target.value })}
+                            style={{ width: 140 }}
+                          />
+                          <button className="small-btn" disabled={!!working} onClick={() => add(r)}>add</button>
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
       <Result {...msg} />
     </div>
   )

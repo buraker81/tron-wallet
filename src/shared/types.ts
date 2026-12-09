@@ -6,6 +6,7 @@ import type { ResourcePrices, Suggestion } from './advisor'
 import type { SrRewards } from './voteModel'
 import type { Reminder } from './reminders'
 import type { LiveAlert, LiveAlertSettings } from './liveAlerts'
+import type { LedgerConfig } from './ledger'
 
 export interface AdviceResult {
   suggestions: Suggestion[]
@@ -19,7 +20,7 @@ export type { AbiEntry, AbiParam, ContractCallInput }
 export type NetworkId = 'shasta' | 'nile' | 'mainnet'
 export type Resource = 'ENERGY' | 'BANDWIDTH'
 
-export type KeySource = 'file' | 'hd' | 'random' | 'imported' | 'watch'
+export type KeySource = 'file' | 'hd' | 'random' | 'imported' | 'watch' | 'ledger'
 
 export interface PublicKey {
   id: number
@@ -29,6 +30,29 @@ export interface PublicKey {
   /** false for watch-only addresses */
   canSign: boolean
   hd?: { mnemonicId: string; index: number; path: string }
+  /** hardware wallet key: address and path only, the key never leaves the device */
+  ledger?: { path: string; index: number }
+}
+
+export interface LedgerStatus {
+  connected: boolean
+  /** TRON app settings read from the device */
+  config?: LedgerConfig
+  error?: string
+}
+
+export interface LedgerAddress {
+  index: number
+  path: string
+  address: string
+  /** id of the key when this address was already added */
+  keyId?: number
+}
+
+/** shown while the device waits for a button press */
+export interface LedgerPrompt {
+  active: boolean
+  text: string
 }
 
 export interface VaultStatus {
@@ -578,6 +602,10 @@ export interface Api {
   createRandomKey(label: string): Promise<PublicKey>
   importPrivateKey(label: string, privateKey: string): Promise<PublicKey>
   addWatchOnly(label: string, address: string): Promise<PublicKey>
+  ledgerStatus(): Promise<LedgerStatus>
+  ledgerList(from: number, count: number): Promise<LedgerAddress[]>
+  ledgerAdd(index: number, label: string): Promise<PublicKey>
+  onLedgerPrompt(cb: (p: LedgerPrompt) => void): () => void
   importKeysFile(): Promise<{ added: number; skipped: number }>
   renameKey(id: number, label: string): Promise<void>
   deleteKey(id: number): Promise<void>

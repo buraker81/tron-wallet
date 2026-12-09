@@ -28,9 +28,9 @@ export function BackupSection() {
     Promise.all([window.api.listMnemonics(), window.api.listKeys()])
       .then(([m, k]) => {
         setSeeds(m)
-        setSingles(k.keys.filter((x) => x.source !== 'file' && x.source !== 'hd'))
+        setSingles(k.keys.filter((x) => x.source !== 'file' && x.source !== 'hd' && x.source !== 'ledger'))
         setPickSeeds(new Set(m.map((x) => x.id)))
-        setPickKeys(new Set(k.keys.filter((x) => x.source !== 'file' && x.source !== 'hd').map((x) => x.id)))
+        setPickKeys(new Set(k.keys.filter((x) => x.source !== 'file' && x.source !== 'hd' && x.source !== 'ledger').map((x) => x.id)))
       })
       .catch((e) => setLoadErr(e.message))
   }, [])
