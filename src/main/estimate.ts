@@ -49,6 +49,14 @@ export async function estimateTx(action: TxAction, id: number, args: any[], opts
     const to: any = await t.trx.getAccount(action === 'sendTrx' ? args[0] : args[1]).catch(() => ({}))
     createsAccount = !to || Object.keys(to).length === 0
   }
+  // explicit activation (AccountCreateContract): same bandwidth rule as a transfer that creates an account (no free
+  // bandwidth: staked, else a flat 0.1 trx) plus the 1 trx system fee; verified on Shasta receipts (fee 1.1 trx,
+  // net_fee 0.1 trx, 261 bytes)
+  if (action === 'activateAccount') {
+    const target: any = await t.trx.getAccount(args[0]).catch(() => undefined)
+    if (target && Object.keys(target).length > 0) warnings.push('the account is already activated: the tx will fail')
+    else createsAccount = true
+  }
 
   const bandwidth = bandwidthCost({
     bytes,
@@ -62,12 +70,7 @@ export async function estimateTx(action: TxAction, id: number, args: any[], opts
     fees.push({ label: 'activate new account', trx: p('getCreateNewAccountFeeInSystemContract', 1_000_000) / SUN })
   }
 
-  // W22: explicit activation burns the account creation fee; a name can be set once per account
-  if (action === 'activateAccount') {
-    const target: any = await t.trx.getAccount(args[0]).catch(() => undefined)
-    if (target && Object.keys(target).length > 0) warnings.push('the account is already activated: the tx will fail')
-    else fees.push({ label: 'activate new account', trx: p('getCreateNewAccountFeeInSystemContract', 1_000_000) / SUN })
-  }
+  // a name can be set once per account
   if (action === 'setAccountName') {
     const me: any = await t.trx.getAccount(owner).catch(() => undefined)
     if (me?.account_name) warnings.push('the account already has a name and TRON allows setting it once: the tx will fail')
