@@ -56,3 +56,57 @@ contacts. At least one item must be selected.
   password.
 - Password guessing through the UI: shared backoff with the vault (0.5 s doubling, cap 30 s).
 - Not covered: malware on the host while the vault is unlocked; weak backup passwords beyond the length rule.
+
+## W41: optional sections (2026-12-09)
+
+Context: 0001 phase 15. The v1 file only carried seeds, keys and contacts; losing the machine also lost recurring
+templates, invoices, NFT collections, the token list, custom nodes and spending policies.
+
+### Format
+Still `tron-wallet-backup` v1 and the same encryption. The plaintext gains **optional** keys; old readers ignore
+unknown keys, and a backup without them restores exactly as before.
+
+- `recurring`: recurring templates (as in `recurring.json`, with their `settled` marks)
+- `invoices`: invoices (as in `invoices.json`, with attached txids)
+- `nfts`: NFT collections (network, address, name, symbol, manual ids)
+- `tokens`: user-added TRC20 / TRC10 tokens (the built-in USDT is never exported)
+- `nodes`: **custom** nodes (name, network, host, key placement). The built-in TronGrid entries are exported only for
+  their API key (see below). The selected node per network is not restored.
+- `policies`: `{ "<network>:<address>": PolicyState }` (current policy; a scheduled loosening is dropped)
+
+### Export
+Every section has its own tick with its item count next to it. Nothing is ticked by default except what the
+v1 UI already ticked (seeds, keys, contacts). The result lists counts per section.
+
+**Node API keys** are a separate tick ("include API keys", labelled "contains secrets"). Unticked, `apiKey` is
+absent from the file, not empty-but-present. Ticked, custom nodes carry their key and built-in nodes that have a key
+are written as `{ id, builtin: true, apiKey, ... }`. A key typed straight into a host URL by the user travels with
+that URL and cannot be separated from it; the tick text says so.
+
+### Restore
+The preview decrypts and shows per section `total / existing`. Each section has a tick (default on for every section
+present, except node API keys: off). **Only ticked sections are applied.** Everything is validated before anything
+is written: one invalid item in any ticked section (bad address, unknown network or token type, bad policy limit)
+rejects the whole restore. The authenticated encryption protects the file as a whole; the per-item validation protects
+against a file made by someone who knows the backup password, or by a buggy export.
+
+Merge rules, never overwrite:
+- recurring, invoices: an item whose `id` exists is skipped
+- nfts: same network + address exists, skipped
+- tokens: same id (`network:type:address`) exists or is the built-in USDT, skipped
+- contacts: as in v1
+- nodes: a custom node with the same network + host exists, skipped; new ones get a fresh id and are **not** genesis
+  checked (restore is offline). A built-in node receives the backed-up API key only if its own key is empty, and only
+  when the API-key tick is on at restore. Without that tick custom nodes come back without a key.
+- policies: needs the unlocked vault (always true for a restore). For an account with no policy the imported policy is
+  applied as a *tightening* from the empty policy (`requestChange`): limits and flags apply at once, a looser
+  loosening-delay than the default 24 h waits through the delay. For an account that already has a policy the
+  stricter-or-equal parts apply at once and anything looser is scheduled through that account's own cool-down, exactly
+  like saving the policy in the policies tab. A policy equal to the current one is skipped. A restore therefore can
+  never loosen a policy faster than the user could by hand.
+
+Result: `{ seeds, keys, contacts, skipped, sections }` where `sections` holds the imported count per new section.
+
+### Threats
+- The API-key tick is the only way new secrets enter the file; the default is off at both ends.
+- Importing policies cannot be used to drop protection: loosening goes through the cool-down.
