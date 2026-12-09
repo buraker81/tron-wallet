@@ -38,7 +38,7 @@ history v2. Offline mode: cached data only.
 
 ## Implementation
 
-- `src/shared/portfolio.ts` (append): `buildPortfolioSeries` and helpers, pure, tested in `test/portfolioHistory.test.ts`.
+- `src/shared/portfolioHistory.ts` (new, next to portfolio.ts which holds the current-value math): `buildPortfolioSeries` and helpers, pure, tested in `test/portfolioHistory.test.ts`.
 - `src/main/portfolio.ts`: per account: `balances`, `balanceHistoryCached`, `historyAll` (cached, no network), TRC20
   reconstruction in slices (`chunked`), prices via `loadPrices` (queue + cache), accounts summed per asset. Result cached
   in memory for 10 min per (accounts, range, toggle). IPC `portfolioHistory(range, includeWatch)` with a schema.
