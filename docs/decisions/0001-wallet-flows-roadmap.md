@@ -321,3 +321,19 @@ Decisions:
   for txs not involving our addresses.
 - W31: reuses existing findings (`permission health`, approvals, intel); no new network sources. Backup age needs
   the backup module to record the last export time (vault metadata, no secret).
+
+## Phase 11 (decided 2026-12-09)
+
+| # | Workstream | Owner | Branch |
+|---|---|---|---|
+| W32 | Spending policies: local rules per account (daily / per-tx limit in TRX / USDT, allowlist-only mode, extra confirm above an amount, cool-down for new recipients) enforced in `runTx` review + main before signing | agent (sonnet) | `w32-policies` |
+| W33 | Recurring payments: templates (recipient, token, amount, memo, schedule), due list in reminders, "prepare" opens the review / batch with the template filled; never signs by itself | agent (sonnet) | `w33-recurring` |
+| W34 | Contacts import / export (CSV / JSON, conflict preview, address validation), labels from contacts shown in history / live / lookup consistently, contact notes + tags | agent (sonnet) | `w34-contacts` |
+
+Decisions:
+- W32: policies are a local safety net, not a security boundary against someone with the vault password; stored
+  in the encrypted vault (tamper needs the password); main re-checks before signing so a renderer bug can't skip
+  them; changing a policy needs the vault password and loosening one waits a cool-down (configurable, default 24 h).
+- W33: no background signing, ever; templates live in a local JSON next to contacts; due dates in local time.
+- W34: import never overwrites silently (preview with new / changed / identical); lookalike check against existing
+  contacts on import.
