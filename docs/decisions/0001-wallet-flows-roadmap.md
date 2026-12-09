@@ -242,3 +242,34 @@ module and the alerts integration (`alerts.ts` append-only); W20 only adds test 
 - Playwright (devDependency) runs the renderer with the mock (vite config in repo, port fixed), Chromium only.
 - Tests: every tab renders without console errors (light / dark), send-trx review flow (mock), palette, group
   shortcuts, payment-request paste, inbox sign. `npm run test:e2e`; not part of `npm test` (needs a browser download).
+
+## Phase 7 (decided 2026-12-09)
+
+| # | Workstream | Owner | Branch |
+|---|---|---|---|
+| W21 | Ledger hardware wallet (TRON app): addresses, sign txs, as a key source | agent (sonnet) | `w21-ledger` |
+| W22 | Message signing / verification (TIP-191 `signMessageV2`), account name, explicit activation | agent (sonnet) | `w22-messages` |
+| W23 | Encrypted wallet backup / restore file (vault contents, no PQ), with restore preview | agent (sonnet) | `w23-backup` |
+
+Ownership: W21 owns a new `ledger` main module + key source `'ledger'` (append-only in `key.ts` / `multisig.ts`
+signing step); W22 owns a new `messages` tab under tools; W23 owns backup in `vault.ts` (append-only) and the vault UI.
+
+### W21 decisions
+- `@ledgerhq/hw-transport-node-hid` + `@ledgerhq/hw-app-trx` in main (runtime deps, native module: check
+  electron-builder rebuild); derive addresses `44'/195'/0'/0/i`, add as key source `ledger` (canSign true, signing
+  happens on the device). Signing pipeline: a Ledger key signs by sending the raw tx hex to the device; multisig
+  (Permission_id) supported if the app supports it, else a clear error. Never store anything secret.
+- Tests: pure path / APDU helpers unit-tested; a fake transport for the signing path; no device = feature hidden
+  with a clear "connect device" state.
+
+### W22 decisions
+- Sign a message with a wallet key (`trx.signMessageV2`), verify (`trx.verifyMessageV2` → recovered address vs
+  expected), copy as JSON `{address, message, signature}`. Ledger keys later if W21 supports message signing.
+- Account name (`updateAccount`, once per account on TRON) and explicit `createAccount` activation as builders in
+  `BUILDERS` (review + estimate for free).
+
+### W23 decisions
+- Export: chosen mnemonics / keys / labels / contacts into a file encrypted with a separate backup password
+  (scrypt N=2^17 + AES-256-GCM, header as AAD, same primitives as vault v2), via a main-process save dialog, 0600.
+- Restore: main-process open dialog, password, preview (counts, labels, which already exist), then import; existing
+  entries skipped. Vault password re-entry for export.
