@@ -15,7 +15,7 @@ import * as live from './live'
 import * as alerts from './alerts'
 import * as prices from './prices'
 import * as tokens from './tokens'
-import { contractRead } from './contract'
+import { contractAbi, contractRead } from './contract'
 import { approvals } from './approvals'
 import * as contacts from './contacts'
 import { checkRecipient } from './safety'
@@ -192,6 +192,7 @@ app.whenReady().then(() => {
   handle('updatePermissions', tron.updatePermissions)
   handle('explorerUrl', tron.explorerUrl)
   handle('contractRead', contractRead)
+  handle('contractAbi', contractAbi)
   handle('contractCall', tron.contractCall)
   handle('approvals', approvals)
   handle('listContacts', contacts.listContacts)

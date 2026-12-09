@@ -5,7 +5,8 @@ import { setNetwork, tw } from '../src/main/client'
 import { BUILDERS, balances, delegationInfo, getPermissions, listSRs, rewardInfo } from '../src/main/tron'
 import { prepare } from '../src/main/multisig'
 import { estimateTx } from '../src/main/estimate'
-import { contractRead } from '../src/main/contract'
+import { callArgs, contractAbi, contractRead } from '../src/main/contract'
+import { entrySignature, groupMethods, paramType } from '../src/shared/abi'
 import { approvals } from '../src/main/approvals'
 import { checkNode } from '../src/main/nodes'
 import { srRewards } from '../src/main/srRewards'
@@ -168,5 +169,43 @@ describe('shasta approvals (read only)', () => {
     const txn: any = await BUILDERS.contractCall(tw(), GENESIS, [call], undefined)
     expect(txn.raw_data.contract[0].type).toBe('TriggerSmartContract')
     expect(txn.raw_data.contract[0].parameter.value.data.startsWith('095ea7b3')).toBe(true)
+  })
+})
+
+describe('shasta contract abi picker (W10, read-only)', () => {
+  it('loads the USDT ABI and reads balanceOf / decimals through the picker path', async () => {
+    const r = await contractAbi(SHASTA_USDT, true)
+    expect(r.address).toBe(SHASTA_USDT)
+    const g = groupMethods(r.entries)
+    const bal = g.read.find((e) => e.name === 'balanceOf')!
+    const dec = g.read.find((e) => e.name === 'decimals')!
+    expect(bal && dec).toBeTruthy()
+    expect(g.write.some((e) => e.name === 'transfer')).toBe(true)
+    // second load comes from the cache
+    expect((await contractAbi(SHASTA_USDT)).cached).toBe(true)
+
+    // what the contract tab does after picking a method: signature + ABI outputs, values from the inputs
+    const call = (e: typeof bal, values: string[]) => ({ contract: SHASTA_USDT, signature: entrySignature(e), values, callValue: '', feeLimit: '', inputs: e.inputs })
+    const b = await contractRead(call(bal, [GENESIS]), GENESIS, bal.outputs.map(paramType).join(','), bal.outputs)
+    expect(b.ok).toBe(true)
+    expect(b.decoded?.[0].type).toBe('uint256')
+    expect(b.decoded?.[0].value).toMatch(/^\d+$/)
+    const d = await contractRead(call(dec, []), GENESIS, dec.outputs.map(paramType).join(','), dec.outputs)
+    expect(d.ok).toBe(true)
+    expect(Number(d.decoded?.[0].value)).toBeGreaterThanOrEqual(0)
+  })
+
+  it('rejects an address that is no contract', async () => {
+    await expect(contractAbi(GENESIS, true)).rejects.toThrow()
+  })
+
+  it('encodes tuple parameters with hex addresses inside the tuple', () => {
+    const { args } = callArgs(
+      { contract: SHASTA_USDT, signature: 'f((address,uint256)[])', values: [`[["${GENESIS}","5"]]`], callValue: '', feeLimit: '' },
+      GENESIS
+    )
+    const value = (args[3][0] as any).value as string[][]
+    expect(value[0][0]).toMatch(/^0x[0-9a-f]{40}$/i)
+    expect(args[1]).toBe('f((address,uint256)[])')
   })
 })

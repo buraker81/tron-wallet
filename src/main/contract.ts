@@ -1,18 +1,26 @@
 /** Custom smart contract calls (contract tab): constant reads with decoding; the send builder lives in tron.ts. */
 import { TronWeb } from 'tronweb'
-import { toBase58, tw } from './client'
-import { parseTypeList, prepareCall, revertReason, type ContractCallInput } from '../shared/abi'
-import type { ContractReadResult } from '../shared/types'
+import { getNetwork, toBase58, tw } from './client'
+import {
+  collectAddresses, formatDecoded, mapAddresses, normalizeAbi, paramType, parseTypeList, prepareCall, proxyHint,
+  revertReason, typeToParam, type AbiEntry, type AbiParam, type ContractCallInput
+} from '../shared/abi'
+import type { ContractAbiResult, ContractReadResult } from '../shared/types'
 
 /** TronWeb arguments of a call (shared by the send builder, the energy estimate and reads) */
 export function callArgs(c: ContractCallInput, from: string) {
   const p = prepareCall(c)
   if (!TronWeb.isAddress(p.contract)) throw new Error(`Invalid contract address: ${p.contract}`)
   for (const { type, value } of p.params) {
-    const list = type.startsWith('address') ? (Array.isArray(value) ? value : [value]) : []
-    for (const a of list) if (!TronWeb.isAddress(a as string)) throw new Error(`Invalid address (checksum): ${a}`)
+    for (const a of collectAddresses(type, value)) if (!TronWeb.isAddress(a)) throw new Error(`Invalid address (checksum): ${a}`)
   }
-  return { prepared: p, args: [p.contract, p.signature, { callValue: p.callValueSun }, p.params, from] as const }
+  // TronWeb converts addresses only at the top level and in address[...]: inside tuples do it here (0x + 20 bytes)
+  const params = p.params.map(({ type, value }) =>
+    type.includes('(')
+      ? { type, value: mapAddresses(type, value, (a) => '0x' + (TronWeb.address.toHex(a) as string).replace(/^41/, '')) }
+      : { type, value }
+  )
+  return { prepared: p, args: [p.contract, p.signature, { callValue: p.callValueSun }, params, from] as const }
 }
 
 /** /wallet/triggerconstantcontract with the encoded call data, returning the node's answer as is */
@@ -32,18 +40,11 @@ export async function callRevertReason(t: TronWeb, args: readonly [string, strin
   return res ? revertReason(res?.constant_result?.[0], res?.result?.message) : ''
 }
 
-/** decoded value → display string (addresses as base58, integers as decimal strings) */
-function show(type: string, v: any): string {
-  if (type.endsWith(']')) {
-    const el = type.replace(/\[\d*\]$/, '')
-    return JSON.stringify((Array.from(v) as any[]).map((x) => show(el, x)))
-  }
-  if (type === 'address') return toBase58('41' + String(v).replace(/^(0x|41)/, '').padStart(40, '0').slice(-40))
-  if (typeof v === 'bigint') return v.toString()
-  return String(v)
-}
+/** ethers / TronWeb address value (0x… checksum or 41… hex) → base58 */
+const addrToBase58 = (v: string) => toBase58('41' + String(v).replace(/^(0x|41)/, '').padStart(40, '0').slice(-40))
 
-export async function contractRead(c: ContractCallInput, caller: string, outputs?: string): Promise<ContractReadResult> {
+/** `outputAbi` (from a loaded ABI: names, tuple components) takes precedence over the `outputs` type list */
+export async function contractRead(c: ContractCallInput, caller: string, outputs?: string, outputAbi?: AbiParam[]): Promise<ContractReadResult> {
   const t = tw()
   const { args } = callArgs(c, caller)
   let res: any
@@ -63,14 +64,58 @@ export async function contractRead(c: ContractCallInput, caller: string, outputs
     return { ok: false, energyUsed, raw, error: revertReason(raw, res?.result?.message) || 'reverted' }
   }
   const out: ContractReadResult = { ok: true, energyUsed, raw }
-  const types = outputs ? parseTypeList(outputs) : []
-  if (types.length && raw) {
+  const params = outputAbi?.length ? outputAbi : (outputs ? parseTypeList(outputs) : []).map((x) => typeToParam(x))
+  if (params.length && raw) {
     try {
-      const vals: any[] = t.utils.abi.decodeParams([], types, '0x' + raw, false) as any
-      out.decoded = types.map((type, i) => ({ type, value: show(type, vals[i]) }))
+      const vals: any[] = t.utils.abi.decodeParams([], params.map(paramType), '0x' + raw, false) as any
+      out.decoded = params.map((p, i) => ({ ...(p.name ? { name: p.name } : {}), type: paramType(p), value: formatDecoded(p, vals[i], addrToBase58) }))
     } catch (e: any) {
       out.decodeError = String(e?.message ?? e).split('\n')[0]
     }
   }
+  return out
+}
+
+// ---- ABI from chain (docs/decisions/0010-contract-abi.md) ----
+
+const abiCache = new Map<string, ContractAbiResult>()
+
+/** `implementation()` / `getImplementation()` of a possible proxy, base58, or undefined */
+async function proxyTarget(address: string): Promise<string | undefined> {
+  const t = tw()
+  for (const fn of ['implementation()', 'getImplementation()']) {
+    try {
+      const r: any = await t.transactionBuilder.triggerConstantContract(address, fn, {}, [], address)
+      const hex = String(r?.constant_result?.[0] ?? '')
+      if (hex.length === 64 && /[1-9a-f]/.test(hex.slice(24))) return addrToBase58(hex.slice(24))
+    } catch {
+      /* function not there: try the next one */
+    }
+  }
+  return undefined
+}
+
+/** ABI published on chain for a contract (cached per network + address), with a proxy hint */
+export async function contractAbi(address: string, fresh = false): Promise<ContractAbiResult> {
+  const addr = String(address ?? '').trim()
+  if (!TronWeb.isAddress(addr)) throw new Error('Contract address must be a TRON address (T…)')
+  const base = toBase58(addr.startsWith('T') ? addr : TronWeb.address.fromHex(addr))
+  const key = `${getNetwork()}:${base}`
+  const hit = abiCache.get(key)
+  if (hit && !fresh) return { ...hit, cached: true }
+  const res: any = await tw().fullNode.request('wallet/getcontract', { value: TronWeb.address.toHex(base) }, 'post')
+  if (!res || res.Error || !res.contract_address) throw new Error('Contract does not exist on this network')
+  const raw: any[] = res.abi?.entrys ?? []
+  if (!raw.length) throw new Error('No ABI published for this contract: paste the ABI JSON, or use the manual form')
+  let entries: AbiEntry[]
+  try {
+    entries = normalizeAbi(raw)
+  } catch (e: any) {
+    throw new Error(`Could not read the on-chain ABI: ${e.message}`)
+  }
+  const out: ContractAbiResult = { address: base, ...(res.name ? { name: String(res.name) } : {}), entries, cached: false }
+  const hint = proxyHint(entries)
+  if (hint.looksLikeProxy) out.proxy = { reason: hint.reason!, implementation: await proxyTarget(base) }
+  abiCache.set(key, out)
   return out
 }
