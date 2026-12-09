@@ -4,6 +4,7 @@
  * image hosts are third parties, used only as the settings allow.
  */
 import { existsSync, readFileSync } from 'node:fs'
+import { lookup } from 'node:dns/promises'
 import { dirname, join } from 'node:path'
 import { TronWeb } from 'tronweb'
 import { writePrivate } from './files'
@@ -13,6 +14,7 @@ import { getNetwork, toBase58, tw } from './client'
 import { decodeString } from './tokens'
 import { checkedFetch, throttled, type Policy } from './ratelimit'
 import {
+  isPublicHost,
   DEFAULT_IPFS_GATEWAY, ERC721_ENUMERABLE_ID, ERC721_ID, FETCH_TIMEOUT_MS, IMAGE_MAX_BYTES, IMAGE_TYPES, METADATA_MAX_BYTES,
   fillTokenId, isTokenId, normalizeGateway, parseIndexerPage, parseNftMetadata, readLimited, resolveNftUri
 } from '../shared/nft'
@@ -41,11 +43,11 @@ const INDEXER_POLICY: Policy = { concurrency: 1, minIntervalMs: 700 }
 
 // ---------- settings (mirrored from the renderer, enforced here) ----------
 
-let settings: NftSettings = { loadImages: false, indexer: true, ipfsGateway: DEFAULT_IPFS_GATEWAY }
+let settings: NftSettings = { loadImages: false, indexer: false, ipfsGateway: DEFAULT_IPFS_GATEWAY }
 
 export function configureNft(s: NftSettings): void {
   const gateway = normalizeGateway(s?.ipfsGateway) // throws on an unusable gateway, settings stay as they were
-  settings = { loadImages: s?.loadImages === true, indexer: s?.indexer !== false, ipfsGateway: gateway }
+  settings = { loadImages: s?.loadImages === true, indexer: s?.indexer === true, ipfsGateway: gateway }
 }
 export const nftSettings = (): NftSettings => settings
 
@@ -262,10 +264,22 @@ const fetchError = (e: any): string => {
   return why && !msg.includes(why) ? `${msg} (${why})` : msg
 }
 
+/**
+ * DNS rebinding guard: a public-looking name may resolve to a private / loopback address. Every resolved address
+ * must pass the same rules as a literal. (The fetch resolves again; a name flipping between the two lookups is not
+ * covered, but a host that always points inside the network is.)
+ */
+async function assertResolvesPublic(hostname: string): Promise<void> {
+  const h = hostname.replace(/^\[|\]$/g, '')
+  const addrs = await lookup(h, { all: true, verbatim: true })
+  if (!addrs.length || addrs.some((a) => !isPublicHost(a.address))) throw new Error('host resolves to a local / private address')
+}
+
 /** GET with the size / time limits; redirects are followed by hand so every hop passes the host rules. */
 async function safeFetch(url: string, max: number, accept: string): Promise<{ body: Uint8Array; type: string }> {
   let current = url
   for (let hop = 0; hop < 4; hop++) {
+    await assertResolvesPublic(new URL(current).hostname)
     const res = await checkedFetch(current, { headers: { accept }, redirect: 'manual', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
     if (res.status >= 300 && res.status < 400) {
       const loc = res.headers.get('location')

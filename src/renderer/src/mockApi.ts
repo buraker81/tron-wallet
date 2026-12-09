@@ -462,7 +462,7 @@ const MOCK_NFT_CONTRACTS = [
   { address: 'TKzZo7c3i8AE2FE9NJcPhHVFb5Jy6e6zkR', name: 'Bored Ape Club', symbol: 'BAC' }
 ]
 let mockNftList: { network: NetworkId; address: string; name: string; symbol: string; ids?: string[] }[] = []
-let mockNftSettings = { loadImages: false, indexer: true, ipfsGateway: 'https://ipfs.io/ipfs/' }
+let mockNftSettings = { loadImages: false, indexer: false, ipfsGateway: 'https://ipfs.io/ipfs/' }
 const MOCK_NFT_META: Record<string, any> = {
   '1': { name: 'AI NFT #1', description: 'A generated picture.', image: 'ipfs://bafyexample/1.svg', attributes: [{ trait_type: 'Background', value: 'Blue' }, { trait_type: 'Level', value: 3 }] },
   '7': { name: 'AI NFT #7', description: 'Seventh of the series.', image: 'https://nft.example.com/img/7.svg', attributes: [{ trait_type: 'Background', value: 'Red' }] }

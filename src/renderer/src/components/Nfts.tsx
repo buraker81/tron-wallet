@@ -102,7 +102,7 @@ export function Nfts({ from, keys, network, runTx, busy }: Props) {
             {h.ids.map((id) => (
               <button
                 key={id}
-                className={picked?.contract === h.collection.address && picked.tokenId === id ? 'primary' : ''}
+                className={`nft-item${picked?.contract === h.collection.address && picked.tokenId === id ? ' primary' : ''}`}
                 onClick={() => setPicked({ contract: h.collection.address, tokenId: id })}
               >
                 {h.collection.symbol} #{id.length > 12 ? short(id) : id}

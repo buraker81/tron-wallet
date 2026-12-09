@@ -297,6 +297,8 @@ button.pending-item.on { background: var(--ink); color: var(--bg); }
 button.pending-item.on .muted { color: var(--sel-muted); }
 dd.mono-wrap { word-break: break-all; }
 button.pending-item { text-transform: none; }
+/* token symbols are content: keep their case */
+button.nft-item { text-transform: none; }
 
 /* ---------- estimate / rewards / history ---------- */
 .estimate { display: flex; flex-direction: column; gap: 3px; padding: 8px 12px; border: 1px solid var(--line); background: var(--panel); font-size: 12px; }

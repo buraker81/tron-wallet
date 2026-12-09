@@ -9,14 +9,14 @@ import type { NftSettings } from '../../shared/types'
 const KEY = 'nftSettings'
 const EVENT = 'nft-settings-changed'
 
-export const DEFAULT_NFT_SETTINGS: NftSettings = { loadImages: false, indexer: true, ipfsGateway: DEFAULT_IPFS_GATEWAY }
+export const DEFAULT_NFT_SETTINGS: NftSettings = { loadImages: false, indexer: false, ipfsGateway: DEFAULT_IPFS_GATEWAY }
 
 export function getNftSettings(): NftSettings {
   try {
     const j = JSON.parse(localStorage.getItem(KEY) ?? '{}')
     return {
       loadImages: j.loadImages === true,
-      indexer: j.indexer !== false,
+      indexer: j.indexer === true,
       ipfsGateway: typeof j.ipfsGateway === 'string' && j.ipfsGateway ? j.ipfsGateway : DEFAULT_IPFS_GATEWAY
     }
   } catch {
