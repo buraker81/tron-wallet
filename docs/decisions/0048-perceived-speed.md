@@ -51,8 +51,8 @@ alone, no live region so screen readers are not interrupted):
   displayed value, shown as `Ns / N min / N h / N d`;
 - `updated 12 s ago` once everything shown was read in this session; it ticks every 30 s.
 
-The marker describes the selected account's value (the one forms use); the account list rows of accounts that are
-still cached carry a `title` ("saved 2 min ago"). A refresh error keeps the cached value and the existing per-account
+The marker (a row under the "addresses" title) describes the selected account's value (the one forms use); other accounts
+are still shown from the saved copy until their read lands. A refresh error keeps the cached value and the existing per-account
 error. Network switch: the new network's cache slice replaces the screen at once instead of an empty one.
 
 ### 4. Request priority in the per-host queue
@@ -81,8 +81,7 @@ The renderer refresh orders work as: selected account (`high`) first, then other
 requests, selected account is the 15th:
 - before (all `normal`, FIFO): time until the selected account's last request finished;
 - after (selected `high`, others `low`): same, and time until every account shows a value (with the cache: 0).
-`bench/perceived.mjs` runs the same simulation against the real `ratelimit.ts` outside vitest and prints the numbers
-(no network, no Electron); the numbers go into the commit message / hand-off. Target: selected fresh in about 2 s.
+Numbers are printed by the test (`npx vitest run test/priorityQueue.test.ts --reporter=verbose`).
 Real Electron checks stay in `npm run test:electron` (schema accepts the new channel and argument).
 
 ## Consequences

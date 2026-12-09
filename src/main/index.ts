@@ -21,6 +21,8 @@ import * as insights from './insights'
 import * as rental from './rental'
 import { srRewards } from './srRewards'
 import { fresh } from './requestCache'
+import { withPriority, type Priority } from './ratelimit'
+import { flushStateCache, stateCacheSlice } from './stateCache'
 import * as live from './live'
 import * as alerts from './alerts'
 import * as reminders from './reminders'
@@ -157,6 +159,21 @@ function setMenu(): void {
 
 // Wrap handlers so errors reach the renderer as readable messages. Every channel needs a schema in ipcSchema.ts:
 // the renderer is untrusted, so arguments are validated here before the handler runs (W35, ADR 0033).
+/**
+ * Queue class of provider requests made by a channel (ADR 0048). Everything not listed is `normal`. A caller can still
+ * pass an explicit class (`balances`).
+ */
+const CHANNEL_PRIORITY: Record<string, Priority> = {
+  // user actions: building, estimating, signing, broadcasting, checking a recipient
+  sendTrx: 'high', sendToken: 'high', stake: 'high', unstake: 'high', withdrawUnfrozen: 'high', vote: 'high',
+  cancelUnstakes: 'high', delegate: 'high', undelegate: 'high', claimRewards: 'high', updatePermissions: 'high',
+  estimateTx: 'high', buildUnsigned: 'high', signTx: 'high', broadcastTx: 'high', contractCall: 'high', sendNft: 'high',
+  rentEnergy: 'high', returnEnergy: 'high', activateAccount: 'high', setAccountName: 'high', checkRecipient: 'high',
+  // background work
+  prices: 'low', checkNode: 'low', remindersFor: 'low', historySync: 'low', checkup: 'low', recurringSettle: 'low',
+  portfolioHistory: 'low', nftHoldings: 'low'
+}
+
 function handle(channel: string, fn: (...args: any[]) => any): void {
   if (!IPC_SCHEMAS[channel]) {
     // a channel without a schema must not be reachable; in development fail loudly so it gets one
@@ -189,7 +206,8 @@ function handle(channel: string, fn: (...args: any[]) => any): void {
         }
         throw err
       }
-      return { ok: true, data: await fn(...clean) }
+      const prio = CHANNEL_PRIORITY[channel]
+      return { ok: true, data: await (prio ? withPriority(prio, async () => fn(...clean)) : fn(...clean)) }
     } catch (err: any) {
       let error = err?.message ?? String(err)
       try {
@@ -286,7 +304,12 @@ app.whenReady().then(() => {
   handle('checkNode', nodes.checkNode)
   handle('getNetwork', tron.getNetwork)
   handle('setNetwork', tron.setNetwork)
-  handle('balances', (address: string, force?: boolean) => (force ? fresh(() => tron.balances(address)) : tron.balances(address)))
+  handle('balances', (address: string, force?: boolean, priority?: Priority) => {
+    const read = () => (force ? fresh(() => tron.balances(address)) : tron.balances(address))
+    return priority ? withPriority(priority, read) : read()
+  })
+  // last-known public state for display (ADR 0048): a file read, no node access, works offline
+  handle('stateCache', () => stateCacheSlice(tron.getNetwork()))
   handle('listSRs', tron.listSRs)
   handle('srRewards', (force?: boolean) => srRewards(force))
   handle('getPermissions', tron.getPermissions)
@@ -395,6 +418,8 @@ app.whenReady().then(() => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
 })
+
+app.on('before-quit', flushStateCache)
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()

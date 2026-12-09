@@ -11,6 +11,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { recordSaved } from './requestStats'
+import { currentPriority, type Priority } from './ratelimit'
 
 /** One block is 3 s: account state read within that window cannot have changed unless we changed it ourselves. */
 export const BLOCK_MS = 3_000
@@ -48,7 +49,11 @@ interface Entry {
   ttl: number
   value?: unknown
   pending?: Promise<unknown>
+  /** queue class of the request in flight */
+  priority: Priority
 }
+
+const RANK: Record<Priority, number> = { high: 0, normal: 1, low: 2 }
 
 const bypass = new AsyncLocalStorage<boolean>()
 /** Run `fn` with reads bypassing the cache (their results still refresh it). */
@@ -70,16 +75,17 @@ export class RequestCache {
     const key = `${scope}|${method ?? ''}|${normPath(path)}|${JSON.stringify(payload ?? null)}`
     const hit = this.entries.get(key)
     if (hit && !bypass.getStore()) {
-      if (hit.pending) {
+      // a pending request queued in a lower class must not hold up a higher-class caller (ADR 0048): start its own
+      if (hit.pending && RANK[currentPriority()] >= RANK[hit.priority]) {
         recordSaved(path)
         return clone(await (hit.pending as Promise<T>))
       }
-      if (this.now() - hit.at < hit.ttl) {
+      if (!hit.pending && this.now() - hit.at < hit.ttl) {
         recordSaved(path)
         return clone(hit.value as T)
       }
     }
-    const entry: Entry = { at: this.now(), ttl }
+    const entry: Entry = { at: this.now(), ttl, priority: currentPriority() }
     const pending = fn().then(
       (value) => {
         entry.value = value

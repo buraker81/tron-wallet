@@ -111,3 +111,27 @@ describe('endpointName', () => {
     expect(endpointName('/' + 'ab'.repeat(32) + '/wallet/getnowblock')).toBe(':x/wallet/getnowblock')
   })
 })
+
+describe('RequestCache and queue priority (ADR 0048)', () => {
+  it('a high caller does not wait on a low request that is already in flight', async () => {
+    const { withPriority } = await import('../src/main/ratelimit')
+    const { cache } = setup()
+    const fn = vi.fn(async () => ({ balance: 1 }))
+    const low = withPriority('low', () => getAccount(cache, fn))
+    const high = withPriority('high', () => getAccount(cache, fn))
+    await Promise.all([low, high])
+    expect(fn).toHaveBeenCalledTimes(2)
+  })
+
+  it('same or lower class still shares', async () => {
+    const { withPriority } = await import('../src/main/ratelimit')
+    const { cache } = setup()
+    const fn = vi.fn(async () => ({ balance: 1 }))
+    await Promise.all([
+      withPriority('high', () => getAccount(cache, fn)),
+      withPriority('high', () => getAccount(cache, fn)),
+      withPriority('low', () => getAccount(cache, fn))
+    ])
+    expect(fn).toHaveBeenCalledTimes(1)
+  })
+})

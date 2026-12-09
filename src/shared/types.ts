@@ -882,7 +882,9 @@ export interface Api {
   getNetwork(): Promise<NetworkId>
   setNetwork(n: NetworkId): Promise<NetworkId>
   /** fresh: bypass the short read cache (manual refresh, ADR 0043) */
-  balances(address: string, fresh?: boolean): Promise<Balances>
+  balances(address: string, fresh?: boolean, priority?: 'high' | 'normal' | 'low'): Promise<Balances>
+  /** last-known public state of the current network (display only, ADR 0048) */
+  stateCache(): Promise<StateCacheSlice>
   listSRs(): Promise<SR[]>
   /** SRs with rank, brokerage (top ranks) and reward parameters for the vote optimizer; cached ~10 min */
   srRewards(): Promise<SrRewards>
@@ -1192,4 +1194,14 @@ export interface ApprovalsResult {
   /** the account's history cache has rows (false: sync history first) */
   historyKnown: boolean
   readAt: number
+}
+
+/** Last-known public state of one network (ADR 0048): display only, never an input of signing / estimates / policies. */
+export interface StateCacheSlice {
+  network: NetworkId
+  /** per address: epoch ms of the successful read + the Balances it returned */
+  balances: Record<string, { at: number; value: Balances }>
+  srs?: { at: number; value: SR[] }
+  /** mainnet only */
+  prices?: { at: number; value: Record<string, number> }
 }

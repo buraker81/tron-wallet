@@ -29,6 +29,8 @@ export function Vote({ from, balances, network, runTx, busy }: Props) {
   useEffect(() => {
     setSrs([])
     setError(undefined)
+    // saved list of the last session first (display only), then the real read replaces it
+    window.api.stateCache().then((c) => c.srs && setSrs((cur) => (cur.length ? cur : c.srs!.value))).catch(() => {})
     window.api.listSRs().then(setSrs).catch((e) => setError(e.message))
     setRewards(undefined)
     setRewardsError(undefined)

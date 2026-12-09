@@ -7,6 +7,7 @@
  */
 import { getNetwork } from './client'
 import { checkedFetch, throttled, type Policy } from './ratelimit'
+import { rememberPrices } from './stateCache'
 import { parsePriceList } from '../shared/portfolio'
 import type { NetworkId, PriceResult } from '../shared/types'
 
@@ -33,6 +34,7 @@ async function mainnetPrices(): Promise<PriceResult> {
   inflight ??= fetchPrices()
     .then((prices): PriceResult => {
       cache = { time: Date.now(), prices }
+      rememberPrices('mainnet', prices)
       return { network: 'mainnet', prices, time: cache.time }
     })
     .catch((e: any): PriceResult => {

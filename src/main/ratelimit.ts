@@ -8,6 +8,7 @@
  * queue (concurrency + minimum spacing); on 429/403/503 the whole host queue pauses for the suspension time
  * and the request is retried.
  */
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { assertOnline } from './offlineGuard'
 import { recordRequest } from './requestStats'
 
@@ -16,6 +17,30 @@ export interface Policy {
   minIntervalMs: number
 }
 
+/**
+ * Request classes in a host queue (ADR 0048): `high` = the selected account / a user action, `normal` = the visible
+ * tab (default), `low` = background work (other accounts, prices, backfill). Same host spacing and retry rules.
+ */
+export type Priority = 'high' | 'normal' | 'low'
+const CLASSES: Priority[] = ['high', 'normal', 'low']
+/** After this many consecutive grants that skipped a waiting lower class, serve the oldest lower one. */
+export const STARVE_EVERY = 6
+/** A request waiting longer than this is served next, whatever its class. */
+export const MAX_WAIT_MS = 8000
+
+const priorityStore = new AsyncLocalStorage<Priority>()
+/** Run `fn` so every provider request it makes (directly or later in its async chain) queues in class `p`. */
+export const withPriority = <T>(p: Priority, fn: () => Promise<T>): Promise<T> => priorityStore.run(p, fn)
+export const currentPriority = (): Priority => priorityStore.getStore() ?? 'normal'
+
+interface Waiter {
+  resolve: () => void
+  at: number
+  /** arrival order (ties of `at` within one millisecond) */
+  seq: number
+}
+let seq = 0
+
 const RETRY_STATUS = new Set([429, 403, 503])
 const MAX_RETRIES = 4
 
@@ -23,15 +48,40 @@ class HostQueue {
   active = 0
   last = 0
   pausedUntil = 0
-  waiting: (() => void)[] = []
+  waiting: Record<Priority, Waiter[]> = { high: [], normal: [], low: [] }
+  streak = 0
   timer?: NodeJS.Timeout
   constructor(public policy: Policy) {}
 
-  acquire(): Promise<void> {
+  acquire(priority: Priority = 'normal'): Promise<void> {
     return new Promise((resolve) => {
-      this.waiting.push(resolve)
+      this.waiting[priority].push({ resolve, at: Date.now(), seq: seq++ })
       this.pump()
     })
+  }
+
+  private hasWaiting(): boolean {
+    return CLASSES.some((c) => this.waiting[c].length > 0)
+  }
+
+  /** Next waiter: aged request first, then the starvation guard, then strict class order. */
+  private take(): Waiter {
+    const now = Date.now()
+    const heads = CLASSES.filter((c) => this.waiting[c].length > 0)
+    const aged = heads.filter((c) => now - this.waiting[c][0].at > MAX_WAIT_MS)
+    const oldest = (list: Priority[]): Priority => list.reduce((a, b) => (this.waiting[a][0].seq <= this.waiting[b][0].seq ? a : b))
+    let pick: Priority
+    if (aged.length) {
+      pick = oldest(aged)
+      this.streak = 0
+    } else if (this.streak >= STARVE_EVERY && heads.length > 1) {
+      pick = oldest(heads.slice(1))
+      this.streak = 0
+    } else {
+      pick = heads[0]
+      this.streak = heads.length > 1 ? this.streak + 1 : 0
+    }
+    return this.waiting[pick].shift()!
   }
 
   release(): void {
@@ -45,7 +95,7 @@ class HostQueue {
 
   private pump(): void {
     if (this.timer) return
-    while (this.waiting.length && this.active < this.policy.concurrency) {
+    while (this.hasWaiting() && this.active < this.policy.concurrency) {
       const wait = Math.max(this.pausedUntil, this.last + this.policy.minIntervalMs) - Date.now()
       if (wait > 0) {
         this.timer = setTimeout(() => {
@@ -56,7 +106,7 @@ class HostQueue {
       }
       this.active++
       this.last = Date.now()
-      this.waiting.shift()!()
+      this.take().resolve()
     }
   }
 }
@@ -91,8 +141,9 @@ export class RateLimitError extends Error {}
 export async function throttled<T>(key: string, policy: Policy, fn: () => Promise<T>): Promise<T> {
   assertOnline()
   const q = queueFor(key, policy)
+  const priority = currentPriority()
   for (let attempt = 0; ; attempt++) {
-    await q.acquire()
+    await q.acquire(priority)
     try {
       return await fn()
     } catch (err) {

@@ -25,3 +25,5 @@ policies-hint.json
 invoices.json
 groups.json
 ci-out/
+state-cache.json
+state-cache.json.tmp

@@ -60,6 +60,9 @@ const SEED_VAULT_KEYS: PublicKey[] = [
   { id: 4, address: 'TQpzvGQ9Xzn2UfVTn9uvBRV9riqSjvZ1U7', source: 'hd', canSign: true, label: 'multisig/1', hd: { mnemonicId: 'm1', index: 1, path: "m/44'/195'/0'/0/1" } },
   { id: 5, address: 'TGzz8gjYiYRqpfmDwnLxfgPuLVNmpCswVp', source: 'watch', canSign: false, label: 'co-signer' }
 ]
+/** `?mock=cached`: the saved last-known state is available at startup and the real balance reads are slow */
+const CACHED = typeof location !== 'undefined' && new URLSearchParams(location.search).get('mock') === 'cached'
+
 /** `?mock=many`: ~200 accounts (hd, random, watch-only, a few groups), vault unlocked, to exercise the account list at scale */
 const MANY = typeof location !== 'undefined' && new URLSearchParams(location.search).get('mock') === 'many'
 const manyKeys = (): PublicKey[] =>
@@ -831,10 +834,21 @@ export function installMockApi() {
     },
     getNetwork: () => wait(network),
     setNetwork: (n: NetworkId) => wait((network = n)),
-    balances: (a: string) =>
+    balances: (a: string, _fresh?: boolean, _priority?: string) =>
       network === 'mainnet' && a === fileKeys[1].address
         ? Promise.reject(new Error('Rate limited by api.trongrid.io (HTTP 429). Add an API key for this node (nodes) or wait a moment.'))
-        : wait(balances[a] ?? bal(a, 0, 0, false)),
+        : wait(balances[a] ?? bal(a, 0, 0, false), CACHED ? 1500 : 150),
+    // `?mock=cached`: a saved copy from 5 minutes ago (TRX 1 lower) while the real reads take 1.5 s (ADR 0048)
+    stateCache: () =>
+      wait(
+        {
+          network,
+          balances: CACHED
+            ? Object.fromEntries(Object.entries(balances).map(([a, b]) => [a, { at: Date.now() - 5 * 60_000, value: { ...b, trx: Math.max(0, b.trx - 1) } }]))
+            : {}
+        },
+        20
+      ),
     listSRs: () => wait(mockSrs().map(({ address, name, votes }) => ({ address, name, votes }))),
     srRewards: () => wait({ srs: mockSrs(), params: paramsFromChain(MOCK_REWARD_PARAMS), fetchedAt: Date.now() }, 600),
     getPermissions: (address: string) =>

@@ -5,6 +5,7 @@ import { execute } from './multisig'
 import { getToken, tokensFor } from './tokens'
 import { fromRawUnits, toRawUnits } from '../shared/units'
 import { callArgs } from './contract'
+import { rememberBalance, rememberSrs } from './stateCache'
 import { buildRental } from './rental'
 import { NFT_FEE_LIMIT_TRX, NFT_TRANSFER_SIGNATURE, assertOwner, nftTransferParams } from './nft'
 import type { ContractCallInput } from '../shared/abi'
@@ -58,6 +59,13 @@ async function trc20Balance(t: TronWeb, token: TokenConfig, address: string): Pr
 }
 
 export async function balances(address: string): Promise<Balances> {
+  const network = getNetwork()
+  const result = await balancesRead(address)
+  rememberBalance(network, result) // display cache only (ADR 0048); this function's result is always a real read
+  return result
+}
+
+async function balancesRead(address: string): Promise<Balances> {
   const t = tw()
   const list = tokensFor()
   // TRC10 balances come with the account; each TRC20 is one constant call (all paced by the node's queue)
@@ -111,14 +119,17 @@ export async function balances(address: string): Promise<Balances> {
 }
 
 export async function listSRs(): Promise<SR[]> {
+  const network = getNetwork()
   const list: any[] = await tw().trx.listSuperRepresentatives()
-  return list
+  const srs = list
     .map((w) => ({
       address: toBase58(w.address),
       name: w.url || toBase58(w.address),
       votes: w.voteCount ?? 0
     }))
     .sort((a, b) => b.votes - a.votes)
+  rememberSrs(network, srs)
+  return srs
 }
 
 function normPerm(p: any): Permission | null {

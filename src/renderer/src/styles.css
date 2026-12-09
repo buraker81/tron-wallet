@@ -103,6 +103,9 @@ label.inline { display: flex; align-items: center; gap: var(--s2); }
   border-bottom: 1px solid var(--line-soft);
 }
 
+/* last-known state marker (ADR 0048) */
+.freshness { padding: var(--s1) var(--s4); color: var(--muted); font-size: 11px; border-bottom: 1px solid var(--line-soft); }
+
 /* ---------- address list ---------- */
 .addr-list { list-style: none; margin: 0; padding: 0; }
 .addr-scroll { flex: 1 1 auto; min-height: 220px; overflow-y: auto; }

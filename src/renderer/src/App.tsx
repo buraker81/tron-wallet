@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import type { AccountPermissions, Balances, ContactState, LiveActivity, LiveStatus, NetworkCheck, NetworkId, NodeConfig, NodeState, PublicKey, TokenState, TxReceipt, TxResult, VaultStatus } from '../../shared/types'
-import type { LedgerPrompt, PriceResult } from '../../shared/types'
+import type { LedgerPrompt, PriceResult, StateCacheSlice } from '../../shared/types'
 import { DEFAULT_ALERT_SETTINGS, type LiveAlert, type LiveAlertSettings } from '../../shared/liveAlerts'
 import { fmtUsd, sumValues, valueBalances } from '../../shared/portfolio'
 import { EmptyState, TxContext, fmt, short } from './ui'
@@ -21,6 +21,7 @@ import { syncPublicLabels, useShowPrices } from './intelSettings'
 import { syncNftSettings } from './nftSettings'
 import { focusDue } from './dueFocus'
 import { visibleInterval, whenIdle } from './idle'
+import { Freshness } from './components/Freshness'
 import { batchText, type RecurringTemplate } from '../../shared/recurring'
 import type { Reminder } from '../../shared/reminders'
 import type { LookupRequest } from './components/Lookup'
@@ -100,6 +101,11 @@ export default function App() {
   const keysRef = useRef<PublicKey[]>([])
   const [selectedId, setSelectedId] = useState<number>()
   const [balances, setBalances] = useState<Record<string, Balances>>({})
+  // where each shown balance comes from (ADR 0048): `cached` = saved copy of the last session, not read yet in this one
+  const [balanceMeta, setBalanceMeta] = useState<Record<string, { at: number; cached: boolean }>>({})
+  const balanceMetaRef = useRef(balanceMeta)
+  balanceMetaRef.current = balanceMeta
+  const selectedRef = useRef<number | undefined>(undefined)
   const [loading, setLoading] = useState(false)
   const [tab, setTab] = useState<Tab>('send-trx')
   // batch keeps its form state while hidden (as before), but is only loaded and mounted once it has been opened
@@ -197,7 +203,9 @@ export default function App() {
     setKeys(res.keys)
     keysRef.current = res.keys
     setKeysError(res.error)
-    setSelectedId((cur) => (res.keys.some((k) => k.id === cur) ? cur : res.keys[0]?.id))
+    const sel = res.keys.some((k) => k.id === selectedRef.current) ? selectedRef.current : res.keys[0]?.id
+    selectedRef.current = sel
+    setSelectedId(sel)
     return res.keys
   }, [])
 
@@ -222,11 +230,13 @@ export default function App() {
   /** Reload the key list and fetch balances only for addresses we have not loaded yet. */
   const syncKeys = useCallback(async () => {
     const ks = await loadKeys()
-    const missing = ks.filter((k) => !balancesRef.current[k.address])
+    const missing = ks.filter((k) => !balancesRef.current[k.address] || balanceMetaRef.current[k.address]?.cached)
     const entries = await Promise.all(
-      missing.map((k) => window.api.balances(k.address).then((b) => [k.address, b] as const).catch(() => null))
+      missing.map((k) => window.api.balances(k.address, false, k.id === selectedRef.current ? 'high' : 'low').then((b) => [k.address, b] as const).catch(() => null))
     )
-    setBalances((cur) => ({ ...cur, ...Object.fromEntries(entries.filter(Boolean) as [string, Balances][]) }))
+    const got = entries.filter(Boolean) as [string, Balances][]
+    setBalances((cur) => ({ ...cur, ...Object.fromEntries(got) }))
+    setBalanceMeta((cur) => ({ ...cur, ...Object.fromEntries(got.map(([a]) => [a, { at: Date.now(), cached: false }])) }))
   }, [loadKeys])
 
   useEffect(() => {
@@ -248,11 +258,16 @@ export default function App() {
     if (offlineRef.current) return
     setLoading(true)
     setBalanceErrors({})
+    // selected account first and in the high class, the others low: the queue serves what the user looks at first
+    const ordered = [...ks].sort((a, b) => Number(b.id === selectedRef.current) - Number(a.id === selectedRef.current))
     await Promise.all(
-      ks.map((k) =>
+      ordered.map((k) =>
         window.api
-          .balances(k.address, force)
-          .then((b) => setBalances((cur) => ({ ...cur, [k.address]: b })))
+          .balances(k.address, force, k.id === selectedRef.current ? 'high' : 'low')
+          .then((b) => {
+            setBalances((cur) => ({ ...cur, [k.address]: b }))
+            setBalanceMeta((cur) => ({ ...cur, [k.address]: { at: Date.now(), cached: false } }))
+          })
           .catch((e) => setBalanceErrors((cur) => ({ ...cur, [k.address]: e.message })))
       )
     )
@@ -261,12 +276,43 @@ export default function App() {
   }, [loadKeys])
 
   /** Refresh one address's balance (live hits) without touching the others. */
-  const refreshOne = useCallback((address: string) => {
+  const refreshOne = useCallback((address: string, priority?: 'high' | 'normal' | 'low') => {
     window.api
-      .balances(address)
-      .then((b) => setBalances((cur) => ({ ...cur, [address]: b })))
+      .balances(address, false, priority)
+      .then((b) => {
+        setBalances((cur) => ({ ...cur, [address]: b }))
+        setBalanceMeta((cur) => ({ ...cur, [address]: { at: Date.now(), cached: false } }))
+      })
       .catch(() => {})
   }, [])
+
+  /** Saved state of the current network: fills what has no value yet (never replaces a value read in this session). */
+  const applySaved = useCallback((slice: StateCacheSlice) => {
+    if (slice.network !== networkRef.current) return
+    setBalances((cur) => {
+      const add = Object.entries(slice.balances).filter(([a]) => !cur[a])
+      return add.length ? { ...cur, ...Object.fromEntries(add.map(([a, e]) => [a, e.value])) } : cur
+    })
+    setBalanceMeta((cur) => {
+      const add = Object.entries(slice.balances).filter(([a]) => !cur[a])
+      return add.length ? { ...cur, ...Object.fromEntries(add.map(([a, e]) => [a, { at: e.at, cached: true }])) } : cur
+    })
+    const p = slice.prices
+    if (p && Object.keys(p.value).length) {
+      setPriceResult((cur) => cur ?? { network: slice.network, prices: p.value, time: p.at, stale: true, error: 'saved copy from the last session' })
+    }
+  }, [])
+  const loadSaved = useCallback(() => {
+    window.api.stateCache().then(applySaved).catch(() => {})
+  }, [applySaved])
+
+  // account switch: a value that is only the saved copy, or older than 30 s, is refreshed at once (high class)
+  useEffect(() => {
+    selectedRef.current = selectedId
+    const k = keysRef.current.find((x) => x.id === selectedId)
+    const m = k && balanceMetaRef.current[k.address]
+    if (k && m && !offlineRef.current && (m.cached || Date.now() - m.at > 30_000)) refreshOne(k.address, 'high')
+  }, [selectedId, refreshOne])
 
   useEffect(() => whenIdle(syncPublicLabels), [])
   useEffect(() => whenIdle(syncNftSettings), [])
@@ -357,7 +403,11 @@ export default function App() {
   }, [liveOn, refresh])
 
   useEffect(() => {
-    window.api.getNetwork().then(setNetwork)
+    window.api.getNetwork().then((n) => {
+      networkRef.current = n
+      setNetwork(n)
+      loadSaved() // last-known balances, resources, prices at once; the real reads follow
+    })
     window.api.listNodes().then(setNodes).catch((e) => setNodesError(e.message))
     window.api.listTokens().then(setTokenState).catch(() => {})
     window.api.listContacts().then(setContactState).catch(() => {})
@@ -370,7 +420,7 @@ export default function App() {
         if (o.offline) setTab('sign-tx')
         return loadKeys().then(refresh)
       })
-  }, [loadKeys, refresh])
+  }, [loadKeys, refresh, loadSaved])
 
   /** header toggle: persisted in main, which then refuses (or allows) node, price and history requests */
   const toggleOffline = async () => {
@@ -409,8 +459,12 @@ export default function App() {
 
   const switchNetwork = async (n: NetworkId) => {
     await window.api.setNetwork(n)
+    networkRef.current = n
     setNetwork(n)
     setBalances({})
+    setBalanceMeta({})
+    setPriceResult(undefined)
+    loadSaved()
     refresh(keys)
   }
 
@@ -766,6 +820,7 @@ export default function App() {
               </span>
             )}
           </div>
+          <Freshness meta={selected ? balanceMeta[selected.address] : undefined} loading={loading} />
           {keysError && <div className="error pad">{keysError}</div>}
           <AccountList
             keys={keys}
