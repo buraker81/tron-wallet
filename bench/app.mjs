@@ -24,13 +24,21 @@ writeFileSync(join(dir, 'keys.json'), JSON.stringify([{ id: 1, address: 'TXyZjVc
 if (!existsSync(join(DATA, 'cache.sqlite'))) throw new Error('run `npm run bench` once first (builds bench/.data)')
 const env = { ...process.env, KEYS_FILE: join(dir, 'keys.json'), NODES_FILE: join(dir, 'nodes.json'), VAULT_FILE: join(dir, 'vault.json'),
   TOKENS_FILE: join(dir, 'tokens.json'), CONTACTS_FILE: join(dir, 'contacts.json'), CACHE_FILE: join(DATA, 'cache.sqlite') }
-const app = await electron.launch({ args: [ROOT, `--user-data-dir=${join(dir, 'ud')}`], cwd: ROOT, env })
+// first launch on a cold CI runner (Windows: Defender scans the fresh electron.exe) can take well over 30 s
+const t0 = Date.now()
+const app = await electron.launch({ args: [ROOT, `--user-data-dir=${join(dir, 'ud')}`], cwd: ROOT, env, timeout: 180_000 })
+const appLog = []
+app.process().stdout?.on('data', (d) => appLog.push(String(d)))
+app.process().stderr?.on('data', (d) => appLog.push(String(d)))
+process.on('exit', (code) => { if (code) console.error('app output:\n' + appLog.join('').slice(-4000)) })
+if (!JSON_OUT) console.log(`launch ${Date.now() - t0} ms`)
 await app.evaluate(() => {
   let last = performance.now(); globalThis.__lag = []
   setInterval(() => { const n = performance.now(); globalThis.__lag.push(n - last - 10); last = n }, 10)
 })
 const page = await app.firstWindow()
-await page.waitForSelector('nav[aria-label="tab groups"]', { timeout: 30000 })
+await page.waitForSelector('nav[aria-label="tab groups"]', { timeout: 120_000 })
+const launchMs = Date.now() - t0
 await page.evaluate(() => {
   globalThis.__lt = []
   new PerformanceObserver((l) => { for (const e of l.getEntries()) globalThis.__lt.push(Math.round(e.duration)) }).observe({ entryTypes: ['longtask'] })
@@ -66,11 +74,11 @@ const info = { platform: process.platform, arch: process.arch, node: process.ver
 const gated = steps.filter((x) => /^(history|insights)/.test(x.step))
 const over = gated.filter((x) => x.main.max > MAX_LAG || (x.engine.lagMax ?? 0) > MAX_LAG)
 const failed = MAX_LAG > 0 && over.length > 0
-if (JSON_OUT) console.log(JSON.stringify({ info, maxLagMs: MAX_LAG || null, failed, steps }, null, 2))
+if (JSON_OUT) console.log(JSON.stringify({ info, launchMs, maxLagMs: MAX_LAG || null, failed, steps }, null, 2))
 if (process.env.GITHUB_STEP_SUMMARY) {
   const rows = steps.map((x) => `| ${x.step} | ${x.main.max} | ${x.main.over50} | ${x.main.heap} | ${x.engine.lagMax ?? '-'} | ${x.engine.heap ?? '-'} | ${x.renderer.long} | ${x.renderer.max} |`)
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
-    `### bench:app on ${info.platform}/${info.arch} (Electron ${info.electron}, Node ${info.node})`, '',
+    `### bench:app on ${info.platform}/${info.arch} (Electron ${info.electron}, Node ${info.node})`, '', `launch to first window: ${launchMs} ms`, '',
     '| step | main lag max ms | main lag >50ms | main heap MB | engine lag max ms | engine heap MB | renderer longtasks | renderer longest ms |',
     '|---|---:|---:|---:|---:|---:|---:|---:|', ...rows, '',
     MAX_LAG ? (failed ? `Over the ${MAX_LAG} ms limit: ${over.map((x) => x.step).join(', ')}` : `All history / insights steps within ${MAX_LAG} ms`) : 'Report only (no --max-lag).', ''
