@@ -333,6 +333,14 @@ link and QR (this app's format, modelled on BIP-21; no TRON standard exists; *pl
 Pasting such a link into a send form's address field (or *paste request* / *scan request*) fills the form; an
 unlisted token is only added after *add token*. Nothing is sent until you press send.
 
+## Getting started and keyboard
+
+With no keys yet a "get started" checklist shows (vault, key, network, optional TronGrid key for mainnet); dismiss
+it and re-open it from settings → onboarding. Every tab says what to do next when it has nothing to show. Keyboard:
+arrow keys move through tab groups and tabs, Up/Down through addresses, Escape closes (cancels) the top dialog,
+dialogs keep focus inside. Errors of a failed action show at the top of the tab, not only in the log. In offline mode
+only sign-tx and messages are available.
+
 ## Governance
 
 Tools → **governance** (read-only): chain parameters with readable values (trx, durations, on/off), `*` on the ones

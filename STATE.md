@@ -42,6 +42,7 @@ merge. Agents working in parallel do **not** edit this file (they report back; t
 | W22 message signing / verify, account name, explicit activation | 3bece03 |
 | W21 Ledger (vault key source, device signing, hash fallback) | merged |
 | W24 Ledger offline signing + message signing | e03455b |
+| W26 UX pass: onboarding, empty states, in-place errors, a11y (dialogs, labels, focus, live log) | merged |
 | W27 governance tab (proposals, chain parameters) | merged |
 | W25 performance pass: sliced history work, caches, lookalike index, `npm run bench` | fcf7215 |
 | Activation estimate: flat 0.1 trx bandwidth (verified on Shasta receipts) | 32db160 |
