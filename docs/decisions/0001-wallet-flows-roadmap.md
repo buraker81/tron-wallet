@@ -149,3 +149,23 @@ incoming txs, key migration, post-quantum (PQC) readiness, UI/UX polish. Fast an
   Show the model and its assumptions; never present it as a guarantee.
 - Optimizer suggests a split for the user's tron power (top-N by estimated APR, diversification option, keep
   current votes option); "apply" fills the vote form (vote replaces all votes: shown clearly).
+
+### W13 decisions: security hardening (from the read-only audit, 2026-12-09)
+
+| # | Workstream | Owner | Branch |
+|---|---|---|---|
+| W13 | Security hardening | agent (sonnet) | `w13-hardening` |
+
+- Electron: `sandbox: true`; deny navigation away from the app origin (`will-navigate`, `will-redirect`) and all
+  permission requests except camera when W11 asks (later); `openExternal` only `https:` to known explorer hosts.
+  CSP adds `object-src 'none'; base-uri 'none'; form-action 'none'`.
+- Main-process confirmation (native dialog, built from the tx as built in main) for mainnet sends, permission
+  updates and approvals — a compromised renderer can no longer sign silently.
+- PQ restore: only a path chosen by the main-process dialog, password required, explicit confirm when the backup
+  signer is not this vault. Deleting / renewing a commitment needs the password.
+- CSV export: prefix `'` for text cells starting with `= + - @ \t \r` (no numeric exception for text columns).
+- Local JSON files with secrets / trust data (`nodes.json`, `contacts.json`, `tokens.json`, exported commitments):
+  mode 0600, tmp + rename. API keys redacted from any error text; warn on `http:` nodes that aren't localhost.
+- Vault: bind the KDF header as AES-GCM AAD (format v2, v1 still readable and upgraded on next save); delay after
+  failed password checks. `multisig`: reject txs with `contract.length !== 1`.
+- Dependencies: `overrides` for patched `axios` / `ws` if compatible with TronWeb (tests + Shasta suite must pass).
