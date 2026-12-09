@@ -378,3 +378,15 @@ Decisions:
   live / history already read.
 - W40: historical prices requested by token + date only (no addresses); missing prices are left empty, never
   guessed; the CSV says which source and close time were used. Not tax advice (label it).
+
+## Phase 15 (decided 2026-12-09)
+
+| # | Workstream | Owner | Branch |
+|---|---|---|---|
+| W41 | Backup completeness: optional sections for recurring templates, invoices, NFT collections, token list, custom nodes (API keys included only with an explicit tick), spending policies (restore = tightening only applies at once, loosening goes through the cool-down) | agent (sonnet) | `w41-backup2` |
+| W42 | Startup speed: measure time to first paint / interactive in the real Electron app (Playwright `_electron`), lazy-load tabs (`React.lazy` per component), defer non-critical startup IPC, bundle size report; target: first paint < 1 s, interactive < 2 s on this Mac | agent (sonnet) | `w42-startup` |
+
+Decisions:
+- W41: backup format stays `tron-wallet-backup` v1 with new optional keys (old readers ignore unknown sections; the
+  restore preview lists them); every section has its own tick on export and restore; nothing silently overwritten.
+- W42: no behaviour changes; numbers before / after in the final report and `bench/README.md`.
