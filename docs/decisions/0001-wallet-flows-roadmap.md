@@ -415,3 +415,15 @@ Decisions:
 - W46: no behaviour changes visible to the user except speed; a request counter in dev builds (`TRON_WALLET_DEBUG_REQUESTS=1`) and a test that fails when a tab walk exceeds the recorded budget.
 - W47: no new network calls (Tronscan tags only when the existing intel option is on); watch-only accounts follow the
   existing trust rules.
+
+## Phase 18 (decided 2026-12-09)
+
+| # | Workstream | Owner | Branch |
+|---|---|---|---|
+| W48 | Performance panel (settings → diagnostics): live main-process event-loop lag (max / p95 over the last minute), heap / rss, slowest IPC calls (channel name + duration only), provider request counts per endpoint (W46 counter, always on, in memory), history index size per loaded account; "copy report" as plain text so the user can paste it from a Windows machine | agent (sonnet) | `w48-diagnostics` |
+| W49 | Account list at scale: search (address / label), sort (balance, label, recent activity), groups (user-defined, stored in the vault for signable keys and in a local file for watch-only), hide zero balances, keyboard navigation; stays fast with 200 accounts (virtualised list if needed) | agent (sonnet) | `w49-accounts` |
+
+Decisions:
+- W48: no addresses, txids, amounts or keys in the report (channel and endpoint names only); nothing leaves the
+  machine unless the user copies it; sampling costs < 1 % CPU.
+- W49: groups are labels only (no change to trust); watch-only stays visually distinct.
