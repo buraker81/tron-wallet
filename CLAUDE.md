@@ -140,13 +140,13 @@ send-token, live / history labels, per-token balance chart + history token filte
 check (genesis block per network), contract tab (custom contract read / send), insights tab (anomaly detection with
 tunable thresholds, fees burned by senders of incoming txs via background receipts, optimization advisor), migrate tab
 (sweep to a new address / rotate keys), contacts + recipient safety guards + receive QR + command palette (Cmd/Ctrl+K),
-batch payouts (CSV) + pre-sign review modal (in `runTx`, always on for mainnet), live alerts (desktop notifications
+batch payouts (CSV) + pre-sign review modal (in `runTx`, always on for mainnet), live alerts (in-app; desktop notifications removed on request
 from live hits, `liveAlerts.ts`), portfolio USD values (Tronscan price list, mainnet only), history CSV export,
 Shasta integration suite, insights cost planner, permission wizard (templates, lock-out checks) + permission
 health findings (also advisor suggestions), approvals center (revoke), vote optimizer, contract ABI
 (picker, tuples, proxy), cold signing (offline mode, file / animated QR), security hardening (sandbox, mainnet
 native confirm, vault v2), tab groups + Cmd/Ctrl+1..5, multisig inbox (sign-tx), payment requests (`tron:` URI), recipient intelligence (token blacklist, optional
-Tronscan tags), settings modal, reminders (due list + notifications), Playwright e2e smoke tests.
+Tronscan tags), settings modal, reminders (due list, in-app only), Playwright e2e smoke tests.
 
 ## Goals / open items
 

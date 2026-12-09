@@ -1,9 +1,9 @@
 /**
  * Live alerts (W6): run the incremental check (shared/liveAlerts.ts) on each live hit, tell the renderer
- * (`live-alert`) and raise desktop notifications. Settings come from the renderer (localStorage) and live in memory.
+ * (`live-alert`; shown in the log and alert list, no desktop notifications). Settings come from the renderer (localStorage) and live in memory.
  * See docs/decisions/0006-alerts-and-portfolio.md.
  */
-import { BrowserWindow, Notification } from 'electron'
+import { BrowserWindow } from 'electron'
 import { contactsFor } from './contacts'
 import { contractRead } from './contract'
 import { getNetwork } from './client'
@@ -15,8 +15,6 @@ import {
   DEFAULT_ALERT_SETTINGS,
   checkLiveActivity,
   freshAlerts,
-  notifiable,
-  notificationText,
   noteArrival,
   type LiveAlert,
   type LiveAlertContext,
@@ -24,7 +22,6 @@ import {
 } from '../shared/liveAlerts'
 import { SEVERITY_ORDER } from '../shared/anomaly'
 import type { LiveActivity } from '../shared/types'
-import { reminderNotificationText, type Reminder } from '../shared/reminders'
 
 const CONTEXT_TTL_MS = 60_000
 const MAX_SEPARATE = 3
@@ -33,8 +30,6 @@ let settings: LiveAlertSettings = DEFAULT_ALERT_SETTINGS
 const seen = new Set<string>()
 const arrivals = new Map<string, LiveAlertContext['recentIn']>()
 const accountCtx = new Map<string, { at: number; data: Awaited<ReturnType<typeof liveContext>> }>()
-// keep notifications referenced until they are closed, otherwise they can be garbage collected before a click
-const shown = new Set<Notification>()
 
 export function configureAlerts(s: LiveAlertSettings): void {
   settings = { rules: { ...(s?.rules ?? {}) }, quiet: !!s?.quiet }
@@ -59,29 +54,6 @@ function ownAddresses(): string[] {
     return signableKeys().map((k) => k.address)
   } catch {
     return []
-  }
-}
-
-const focusedWindow = (): BrowserWindow | undefined => BrowserWindow.getAllWindows().find((w) => w.isFocused())
-
-function openAlert(a: LiveAlert): void {
-  const win = BrowserWindow.getAllWindows()[0]
-  if (!win) return
-  if (win.isMinimized()) win.restore()
-  win.show()
-  win.focus()
-  win.webContents.send('live-alert-open', { address: a.address, txid: a.txid })
-}
-
-function notify(alerts: LiveAlert[]): void {
-  if (!alerts.length || !Notification.isSupported()) return
-  const groups = alerts.length > MAX_SEPARATE ? [alerts] : alerts.map((a) => [a])
-  for (const g of groups) {
-    const n = new Notification({ ...notificationText(g), silent: false })
-    shown.add(n)
-    n.on('click', () => openAlert(g[0]))
-    n.on('close', () => shown.delete(n))
-    n.show()
   }
 }
 
@@ -144,28 +116,8 @@ export async function evaluateHits(hits: LiveActivity[]): Promise<LiveAlert[]> {
   }
   const fresh = freshAlerts(found, settings, seen).sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity])
   if (!fresh.length) return fresh
+  // in-app only (log + alert list): desktop notifications were removed on request
   for (const w of BrowserWindow.getAllWindows()) w.webContents.send('live-alert', fresh)
-  notify(notifiable(fresh, settings, !!focusedWindow()))
   return fresh
 }
 
-/**
- * W19 reminders: desktop notification for due items (ADR 0019). Quiet mode shows nothing; with the window focused the
- * list is already in view, so nothing is shown either. Returns true when a notification was raised (the caller then
- * marks the ids as notified).
- */
-export function notifyReminders(items: Reminder[]): boolean {
-  if (!items.length || settings.quiet || focusedWindow() || !Notification.isSupported()) return false
-  const n = new Notification({ ...reminderNotificationText(items), silent: false })
-  shown.add(n)
-  n.on('click', () => {
-    const win = BrowserWindow.getAllWindows()[0]
-    if (!win) return
-    if (win.isMinimized()) win.restore()
-    win.show()
-    win.focus()
-  })
-  n.on('close', () => shown.delete(n))
-  n.show()
-  return true
-}

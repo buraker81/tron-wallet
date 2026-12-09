@@ -20,13 +20,8 @@ export function AlertRules({
     <>
       <p className="muted small">
         Checked on every new tx that touches one of your addresses while live mode is on
-        {liveOn ? '' : ' (live mode is off now)'}. Alerts go to the log and, unless quiet, to desktop notifications
-        (while this window is focused only high severity notifies).
+        {liveOn ? '' : ' (live mode is off now)'}. Alerts go to the log and the alert list (no desktop notifications).
       </p>
-      <label className="check">
-        <input type="checkbox" checked={settings.quiet} onChange={(e) => onChange({ ...settings, quiet: e.target.checked })} />
-        <span>quiet mode: log only, no desktop notification</span>
-      </label>
       <div className="alert-rules">
         {LIVE_ALERT_RULES.map((r) => (
           <label key={r.rule} className="alert-rule">

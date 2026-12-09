@@ -621,7 +621,7 @@ export default function App() {
         </button>
         <button
           className="ghost"
-          title={`Settings: review, alerts${alertSettings.quiet ? ' (quiet)' : ''}, privacy, thresholds, theme, offline`}
+          title="Settings: review, alerts, privacy, thresholds, theme, offline"
           onClick={() => setShowSettings(true)}
         >
           settings

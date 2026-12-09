@@ -169,7 +169,7 @@ The `migrate` tab moves an account to new keys in one of two ways:
 
 - With live mode on, each new tx touching a watched address is checked: poisoning, zero-value transfers, dust, large
   outflows, sweeper pattern and txs sent from your address that this app did not broadcast. Alerts go to the log and
-  to desktop notifications (per-rule toggles and quiet mode under "alerts").
+  the alert list, no desktop notifications (per-rule toggles under settings → alerts).
 - Mainnet balances show USD values from Tronscan's public price list (cached 5 min); missing prices are never guessed.
   Testnets show no market value.
 
@@ -343,7 +343,7 @@ privacy (Tronscan public labels, USD prices), anomaly thresholds, theme, offline
 
 The header shows *due N* when something needs you: an unstake ready to withdraw, rewards claimable (24 h since the
 last claim), a delegation lock ending within 24 h, an inbox tx expiring within 1 h. Insights lists them; *open*
-jumps to the form (highlighted). Desktop notification once per item (quiet mode respected). Nothing is signed.
+jumps to the form (highlighted). No desktop notifications. Nothing is signed.
 
 ## Navigation
 
