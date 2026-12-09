@@ -64,6 +64,10 @@ export default function App() {
   const [balances, setBalances] = useState<Record<string, Balances>>({})
   const [loading, setLoading] = useState(false)
   const [tab, setTab] = useState<Tab>('send-trx')
+  // keep the active tab visible when the tab bar scrolls (narrow windows)
+  useEffect(() => {
+    document.querySelector('.tabs button.on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+  }, [tab])
   const [log, setLog] = useState<LogEntry[]>([])
   const [pending, setPending] = useState<PendingEntry[]>([])
   const [signJson, setSignJson] = useState('')
@@ -598,7 +602,7 @@ export default function App() {
                 runTx={runTx}
                 busy={busy}
               />
-              <nav className="tabs">
+              <nav className="tabs" onWheel={(e) => { if (!e.deltaX && e.currentTarget.scrollWidth > e.currentTarget.clientWidth) e.currentTarget.scrollLeft += e.deltaY }}>
                 {TABS.map((t) => (
                   <button key={t} className={t === tab ? 'on' : ''} onClick={() => setTab(t)}>
                     {t}

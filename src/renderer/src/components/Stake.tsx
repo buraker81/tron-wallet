@@ -49,7 +49,7 @@ export function Stake({ from, balances, runTx, busy }: Props) {
             runTx(`Stake ${amount} TRX for ${resource} #${from.id}`, () =>
               window.api.stake(from.id, n, resource, o),
               rev({
-                action: 'stake', amount: amount.trim(), asset: 'TRX', balance: balances?.trx ?? null, args: [n, resource],
+                action: 'stake', amount: amount.trim(), asset: 'TRX', args: [n, resource],
                 rows: [{ label: 'resource', value: resource.toLowerCase() }, { label: 'gives', value: `${fmt(n, 0)} tron power (votes) and ${resource.toLowerCase()}` }],
                 findings: assessStake(n, balances?.trx ?? null)
               })

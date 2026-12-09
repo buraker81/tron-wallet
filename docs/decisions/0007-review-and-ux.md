@@ -62,4 +62,25 @@ Findings fixed and findings left open are listed in "Result" below once the pass
 
 ## Result
 
-(filled in after the pass)
+Checked every tab (13 here; more once other branches add theirs) in light and dark at 1280x800 and
+1024x768 against the mock API.
+
+Fixed:
+- Header overflowed the window below ~1300 px (page-wide horizontal scrollbar, "review on" and the brand wrapped onto
+  two lines). Header is now `nowrap` with tighter gaps, hidden "node" caption and compact buttons under 1320 px;
+  it also scrolls (no scrollbar) as a last resort.
+- Tab bar wrapped labels ("send-trx" on two lines) and pushed the page wider. It is now one line that scrolls
+  horizontally (thin scrollbar, wheel scrolls it, active tab scrolled into view); at 1280 px all tabs fit.
+- Main column no longer grows past its box (`min-width: 0`, no horizontal page scroll); tables already scroll inside
+  `.table-scroll`.
+- No visible focus on buttons: global `:focus-visible` hairline outline (inputs keep the border highlight).
+- Long addresses in the review modal wrap (`.mono-wrap` breaks anywhere).
+- Review: unlimited approve, lock-out, "identical permissions", unclaimable rewards etc. are warned before signing.
+
+Left open:
+- Vote tab: the rewards fee estimate appears after load and moves the list down (small layout jump).
+- Loading / empty wording is still mixed case ("Loading SRs...", "loading...", "Nothing to delegate") across older
+  tabs; a wording sweep touches many files and is deferred.
+- Tabs are not grouped (send / stake / tools / read); with more tabs than fit, the bar scrolls.
+- Fee-estimate boxes reserve no height while loading in several forms.
+- No automated UI tests; the review modal was checked by hand in the browser mock only.

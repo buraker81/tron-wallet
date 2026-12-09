@@ -472,3 +472,28 @@ table.batch-table td.note { max-width: 160px; }
 .alert-tag { font-size: 10px; padding: 0 5px; border: 1px solid var(--warn); color: var(--warn); }
 .alert-tag.high { border-color: var(--err); color: var(--err); }
 .alert-tag.low { border-color: var(--muted); color: var(--muted); }
+
+/* ---------- W7: ux pass ---------- */
+:focus-visible { outline: 1px solid var(--ink); outline-offset: 1px; }
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; }
+.tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.tabs button { flex: none; white-space: nowrap; }
+.tabs button:focus-visible { outline-offset: -2px; }
+header { white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
+header::-webkit-scrollbar { display: none; }
+header > * { flex-shrink: 0; }
+main { min-width: 0; overflow-x: hidden; }
+.mono-wrap { word-break: break-all; overflow-wrap: anywhere; }
+@media (max-width: 1320px) {
+  header { gap: 6px; padding: 0 10px; }
+  .brand::before { content: none; }
+  label.inline > .muted { display: none; }
+  label.inline select { max-width: 170px; }
+  .seg button { padding: 3px 8px; }
+  aside { width: 250px; }
+  main { padding: 18px 20px 32px; }
+}
+@media (max-width: 1320px) {
+  button.ghost { padding: 3px 5px; }
+  label.inline select { max-width: 150px; }
+}

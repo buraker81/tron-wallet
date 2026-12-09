@@ -89,7 +89,12 @@ export function Permissions({ from, keys, network, runTx, busy }: Props) {
             .filter((c) => !actives.some((x) => x.id === c.id))
             .map((c) => ({ label: c.permission_name, value: <span className="warn">removed</span> })))
         ],
-        findings: assessPermissionUpdate(o, a, keys.filter((k) => k.canSign).map((k) => k.address))
+        findings: [
+          ...assessPermissionUpdate(o, a, keys.filter((k) => k.canSign).map((k) => k.address)),
+          ...(current && !permissionChanged(o, current.owner) && a.length === current.actives.length && a.every((p, i) => !permissionChanged(p, current.actives[i]))
+            ? [{ rule: 'permission' as const, severity: 'low' as const, message: 'identical to the permissions on chain: this only burns the 100 trx fee', needsConfirm: false }]
+            : [])
+        ]
       } satisfies TxReview
     )
   }
