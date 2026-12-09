@@ -287,3 +287,21 @@ signing step); W22 owns a new `messages` tab under tools; W23 owns backup in `va
   `monitorEventLoopDelay` max per call); targets: every IPC handler touching history / insights / export stays
   under 100 ms per synchronous slice. Fix by chunking + yielding (pattern of f1afb35) or caching, not workers.
 - Renderer: history / insights render ≤ one page of rows; large lists virtualized only if measured slow.
+
+## Phase 9 (decided 2026-12-09)
+
+| # | Workstream | Owner | Branch |
+|---|---|---|---|
+| W26 | UI/UX: first-run onboarding, empty / error states, keyboard + screen-reader pass (design review skills) | agent (sonnet) | `w26-ux` |
+| W27 | Governance: proposals (list, status, own votes; approve / disapprove as SR is out of scope), chain parameters view with change history | agent (sonnet) | `w27-governance` |
+| W28 | History cold load: persist processed items (versioned table, rebuilt on schema change), cap anomalies sent to the renderer (newest N per severity + counts) | agent (sonnet) | `w28-history-store` |
+
+Decisions:
+- W26: no new UI library; flat terminal style stays. Onboarding = a short checklist panel (create vault / add key /
+  pick network / optional TronGrid key), dismissible, re-openable from settings. Every tab gets an empty state that
+  says what to do next. Focus order, visible focus ring, labels for icon buttons, `aria-live` for the log.
+- W27: read-only (no proposal creation / approval; that is an SR action). Proposal data from the node
+  (`listproposals`), parameter names mapped in a shared table; shows which current fee constants the app uses.
+- W28: processed items stored as JSON per row with a `schema` version; mismatch → rebuild in slices in the
+  background. Results must equal the current pipeline (test against it). Anomalies API returns
+  `{ items, counts, total }`.
