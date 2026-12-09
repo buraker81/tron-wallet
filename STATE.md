@@ -35,12 +35,14 @@ merge. Agents working in parallel do **not** edit this file (they report back; t
 | W15 recipient intelligence (USDT blacklist, optional Tronscan tags / contract facts) | merged |
 | PQC removed on request | 4a3301b |
 | W18 settings modal, history labels, blacklisted-sender anomaly | merged |
+| W19 reminders (due list, notifications, open-to-form) | merged |
+| W20 Playwright e2e smoke tests (14, light + dark) | merged |
 | W7 review modal on every form + UX pass (tab bar, header, focus) | 9ee0b6f |
 | G6 contract tab: read (decoded) / send via `contractCall` builder, estimate with revert reason | cfb1bf7 |
 
 ## In progress
 
-W19 reminders (`w19-reminders`), W20 e2e tests (`w20-e2e`).
+Nothing (phase 6 merged).
 
 ## Open (not started)
 

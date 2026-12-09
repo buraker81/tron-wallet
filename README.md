@@ -339,6 +339,12 @@ The header *settings* button (or the palette) opens one place for: review screen
 privacy (Tronscan public labels, USD prices), anomaly thresholds, theme, offline mode. With public labels on
 (mainnet), history shows Tronscan tags of counterparties; incoming USDT from blacklisted senders is flagged.
 
+## Reminders
+
+The header shows *due N* when something needs you: an unstake ready to withdraw, rewards claimable (24 h since the
+last claim), a delegation lock ending within 24 h, an inbox tx expiring within 1 h. Insights lists them; *open*
+jumps to the form (highlighted). Desktop notification once per item (quiet mode respected). Nothing is signed.
+
 ## Navigation
 
 Tabs are grouped: send · stake · tools · records · security; Cmd/Ctrl+1..5 switch groups (last tab per group),

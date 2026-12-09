@@ -72,6 +72,8 @@ Local, git-ignored files next to `keys.json`: `nodes.json`, `tokens.json`, `cont
 - **UI**: `npm run dev` then open `http://localhost:5173` in a browser — without the preload, `mockApi.ts` provides
   fake data (vault, multisig pending flow, history, rate-limit error on mainnet #2, moved-owner scenario on #1).
   Screenshots can't be taken of the Electron window (no screen-recording permission); use the browser preview.
+- E2E: `npm run test:e2e` (Playwright, Chromium, mock renderer on port 5470; `E2E_CHANNEL=chrome` uses system
+  Chrome). Run it after UI changes.
 - Backend: `npm run test:shasta` (vitest, `test-int/`, network, read-only: builds and estimates txs, never broadcasts;
   scratch data files via env in `test-int/setup.ts`). Ad-hoc: small `npx tsx` scripts importing `src/main/*.ts` against Shasta (genesis account
   `TXyZjVcYurrbE43b2MfMtN34uA3tJL85zy` has resources and history; build txs without broadcasting). No funded key is
@@ -138,7 +140,7 @@ Shasta integration suite, insights cost planner, permission wizard (templates, l
 health findings (also advisor suggestions), approvals center (revoke), vote optimizer, contract ABI
 (picker, tuples, proxy), cold signing (offline mode, file / animated QR), security hardening (sandbox, mainnet
 native confirm, vault v2), tab groups + Cmd/Ctrl+1..5, multisig inbox (sign-tx), payment requests (`tron:` URI), recipient intelligence (token blacklist, optional
-Tronscan tags).
+Tronscan tags), settings modal, reminders (due list + notifications), Playwright e2e smoke tests.
 
 ## Goals / open items
 
