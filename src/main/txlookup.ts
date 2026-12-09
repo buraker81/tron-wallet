@@ -16,6 +16,7 @@ import { findTrc10, findTrc20, tokensFor } from './tokens'
 import { entrySignature, formatDecoded, paramType, revertReason, type AbiEntry } from '../shared/abi'
 import { DEFAULT_ANOMALY_PARAMS } from '../shared/anomaly'
 import { classifyTags } from '../shared/recipientIntel'
+import { addLabel, keyText } from '../shared/labels'
 import {
   callMovement, decodeEventSpec, decodeKnownCall, decodeKnownEvent, eventMovement, formatUnits, lookupFindings, mergeMovements,
   parseTxRef, type DecodedCall, type DecodedEvent, type DecodedParam, type EventSpec, type Movement, type PartyLabel, type TxLookup
@@ -178,11 +179,10 @@ export async function lookupTx(input: string): Promise<TxLookup> {
   const watch = watchOnlyKeys()
   const contacts = contactsFor()
   const labels: Record<string, PartyLabel> = {}
-  const label = (a: string | undefined, l: PartyLabel) => {
-    if (a && !labels[a]) labels[a] = l
-  }
-  for (const k of own) label(k.address, { kind: 'own', text: `#${k.id}${k.label ? ' ' + k.label : ''}` })
-  for (const k of watch) label(k.address, { kind: 'watch-only', text: `watch-only #${k.id}${k.label ? ' ' + k.label : ''}` })
+  // the order does not matter: addLabel keeps the higher rank (own > contact > watch-only > token / contract > tag)
+  const label = (a: string | undefined, l: PartyLabel) => addLabel(labels, a, l)
+  for (const k of own) label(k.address, { kind: 'own', text: keyText(k) })
+  for (const k of watch) label(k.address, { kind: 'watch-only', text: `watch-only ${keyText(k)}` })
   for (const x of contacts) label(x.address, { kind: 'contact', text: clean(x.label, 60) })
   for (const tk of tokensFor(net)) if (tk.type === 'trc20') label(tk.address, { kind: 'token', text: `${tk.symbol} token` })
 

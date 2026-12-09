@@ -26,6 +26,7 @@ import { governance } from './governance'
 import * as messages from './messages'
 import { lookupTx } from './txlookup'
 import * as contacts from './contacts'
+import * as contactsIo from './contactsIo'
 import * as nft from './nft'
 import { checkRecipient } from './safety'
 import { configureIntel, historyLabels } from './intel'
@@ -243,6 +244,9 @@ app.whenReady().then(() => {
   handle('listContacts', contacts.listContacts)
   handle('saveContact', contacts.saveContact)
   handle('deleteContact', contacts.deleteContact)
+  handle('contactsExport', contactsIo.contactsExport)
+  handle('contactsImportPick', contactsIo.contactsImportPick)
+  handle('contactsImportApply', contactsIo.contactsImportApply)
   handle('checkRecipient', checkRecipient)
   handle('intelConfigure', configureIntel)
   handle('nftCollections', nft.listCollections)

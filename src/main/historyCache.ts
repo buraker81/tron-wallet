@@ -20,6 +20,8 @@ import { clearItems, createItemTables, loadFeedItems, storeItems } from './histo
 import { listKeys, signableKeys } from './key'
 import { NETWORKS } from './networks'
 import { tokensFor } from './tokens'
+import { contactsFor } from './contacts'
+import { buildLabels } from '../shared/labels'
 import {
   applyFilters,
   cutSeries,
@@ -582,12 +584,21 @@ export async function historyAnomalies(address: string, days: number, params?: P
   return capAnomalies(list, ANOMALY_CAP)
 }
 
-function keyLabels(): Map<string, string> {
+/** Address -> label text for filters and the CSV: own key > contact > watch-only (shared/labels.ts, ADR 0032). */
+function keyLabels(network: NetworkId = getNetwork()): Map<string, string> {
+  let keys: ReturnType<typeof listKeys> = []
+  let contacts: { address: string; label: string }[] = []
   try {
-    return new Map(listKeys().map((k) => [k.address, `#${k.id}${k.label ? ` ${k.label}` : ''}`]))
+    keys = listKeys()
   } catch {
-    return new Map()
+    // keys unreadable: contacts alone
   }
+  try {
+    contacts = contactsFor(network)
+  } catch {
+    // contacts.json unreadable
+  }
+  return new Map(Object.entries(buildLabels({ keys, contacts })).map(([a, l]) => [a, l.text]))
 }
 
 /** One page of the account's history plus everything the history tab shows for the range and filters. */
@@ -598,7 +609,7 @@ export async function historyQuery(address: string, q: HistoryQuery): Promise<Hi
   const merged = await mergedOf(acc)
   const ranged = inRangeSorted(merged, q.days)
   const listed = new Set(tokensFor(network).map((t) => t.address))
-  const filtered = await filterSliced(ranged, q.filters, keyLabels(), listed)
+  const filtered = await filterSliced(ranged, q.filters, keyLabels(network), listed)
   const days = dayList(q.days)
   const pageSize = Math.max(10, Math.min(500, Math.floor(q.pageSize) || 100))
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize))
@@ -754,7 +765,7 @@ export async function historyExport(address: string, q: { days: number; filters:
   const acc = await account(network, address)
   const merged = await mergedOf(acc)
   const listed = new Set(tokensFor(network).map((t) => t.address))
-  const labels = keyLabels()
+  const labels = keyLabels(network)
   const rows = await filterSliced(inRangeSorted(merged, q.days), q.filters, labels, listed)
   const flags = new Map<string, string[]>()
   for (const a of await accountAnomalies(network, address, acc, { ...DEFAULT_ANOMALY_PARAMS, ...q.anomaly })) {

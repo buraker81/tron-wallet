@@ -1,6 +1,7 @@
 /**
  * Address book: contacts.json next to keys.json (override with CONTACTS_FILE), git-ignored.
- * { "contacts": [ { id, label, address, network: 'shasta' | 'nile' | 'mainnet' | 'any', note } ] }
+ * { "contacts": [ { id, label, address, network: 'shasta' | 'nile' | 'mainnet' | 'any', note, tags } ] }
+ * `tags` is optional on disk (files from before ADR 0032 load as no tags).
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { writePrivate } from './files'
@@ -9,6 +10,7 @@ import { TronWeb } from 'tronweb'
 import { keysPath } from './key'
 import { getNetwork } from './client'
 import type { Contact, ContactInput, ContactState, NetworkId } from '../shared/types'
+import { normalizeTags, tagProblem, MAX_NOTE } from '../shared/contactsIo'
 
 export const contactsPath = (): string => process.env.CONTACTS_FILE || join(dirname(keysPath()), 'contacts.json')
 
@@ -33,7 +35,8 @@ function load(): Contact[] {
       label: String(c.label),
       address: String(c.address),
       network: NETWORK_VALUES.includes(c.network) ? c.network : 'any',
-      note: String(c.note ?? '')
+      note: String(c.note ?? ''),
+      tags: normalizeTags(c.tags).slice(0, 8)
     }))
   return saved
 }
@@ -69,7 +72,12 @@ export function saveContact(input: ContactInput): ContactState {
     (c) => c.id !== input.id && c.address === address && (c.network === network || c.network === 'any' || network === 'any')
   )
   if (clash) throw new Error(`${address} is already saved as "${clash.label}"`)
-  const contact: Contact = { id: input.id ?? newId(), label, address, network, note: String(input.note ?? '').trim() }
+  const note = String(input.note ?? '').trim()
+  if (note.length > MAX_NOTE) throw new Error(`Note is too long (max ${MAX_NOTE} characters)`)
+  const tags = normalizeTags(input.tags)
+  const tagErr = tagProblem(tags)
+  if (tagErr) throw new Error(tagErr)
+  const contact: Contact = { id: input.id ?? newId(), label, address, network, note, tags }
   const at = list.findIndex((c) => c.id === contact.id)
   if (at >= 0) list[at] = contact
   else list.push(contact)
@@ -99,11 +107,68 @@ export function importContacts(incoming: Contact[], apply: boolean): { total: nu
     const network = NETWORK_VALUES.includes(c.network) ? c.network : 'any'
     const clash = [...list, ...add].some((x) => x.address === address && (x.network === network || x.network === 'any' || network === 'any'))
     if (clash) existing++
-    else add.push({ id: newId(), label, address, network, note: String(c.note ?? '').trim() })
+    else add.push({ id: newId(), label, address, network, note: String(c.note ?? '').trim(), tags: normalizeTags(c.tags).slice(0, 8) })
   }
   if (apply && add.length) {
     list.push(...add)
     persist()
   }
   return { total: incoming.length, existing }
+}
+
+/** Normalized T... form of a valid address (base58 or 41-hex), else undefined. */
+export function normalizeAddress(raw: string): string | undefined {
+  const a = String(raw ?? '').trim()
+  if (!TronWeb.isAddress(a)) return undefined
+  return a.startsWith('T') ? a : TronWeb.address.fromHex(a)
+}
+
+export interface ImportItem {
+  /** set = update this saved contact (name / note / tags only; its network is kept) */
+  id?: string
+  label: string
+  address: string
+  network: Contact['network']
+  note: string
+  tags: string[]
+}
+
+/**
+ * ADR 0032: apply rows the user ticked. Re-validates everything (the renderer is not trusted) and writes once.
+ * Updates keep the saved contact's network; new rows must not clash with a saved address on an overlapping network.
+ */
+export function applyContactItems(items: ImportItem[]): { added: number; updated: number; skipped: number } {
+  const list = load()
+  let added = 0
+  let updated = 0
+  let skipped = 0
+  for (const it of items) {
+    const address = normalizeAddress(it.address)
+    const label = String(it.label ?? '').trim()
+    const tags = normalizeTags(it.tags)
+    const note = String(it.note ?? '').trim()
+    if (!address || !label || label.length > 40 || note.length > MAX_NOTE || tagProblem(tags)) {
+      skipped++
+      continue
+    }
+    const network = NETWORK_VALUES.includes(it.network) ? it.network : 'any'
+    if (it.id) {
+      const at = list.findIndex((c) => c.id === it.id && c.address === address)
+      if (at < 0) {
+        skipped++
+        continue
+      }
+      list[at] = { ...list[at], label, note, tags }
+      updated++
+      continue
+    }
+    if (list.some((c) => c.address === address && (c.network === network || c.network === 'any' || network === 'any'))) {
+      skipped++
+      continue
+    }
+    list.push({ id: newId(), label, address, network, note, tags })
+    added++
+  }
+  if (added || updated) persist()
+  return { added, updated, skipped }
 }

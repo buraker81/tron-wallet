@@ -15,6 +15,7 @@ import type {
 import { Status, TxContext, fmt, short } from '../ui'
 import { Bars, LineChart } from './history/charts'
 import { FEE_PARTS, typeLabel, typeOrder, type FeeSplit } from '../../../shared/txtypes'
+import { buildLabels } from '../../../shared/labels'
 import {
   EMPTY_FILTERS,
   OTHER_TOKENS,
@@ -210,11 +211,7 @@ export function History({ from, keys, network, balances, onLookup }: {
 
   const { contacts = [], addContact } = useContext(TxContext)
   const labels = useMemo(
-    () =>
-      new Map([
-        ...contacts.map((c) => [c.address, c.label] as const),
-        ...keys.map((k) => [k.address, `#${k.id}${k.label ? ` ${k.label}` : ''}`] as const)
-      ]),
+    () => new Map(Object.entries(buildLabels({ keys, contacts })).map(([a, l]) => [a, l.text])),
     [keys, contacts]
   )
 

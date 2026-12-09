@@ -12,6 +12,7 @@ import { historyCsv } from '../../shared/historyCsv'
 import { assessRecipient, looksLikeAddress } from '../../shared/sendSafety'
 import type { RecipientIntel } from '../../shared/recipientIntel'
 import type { Contact, ContactInput, ContactState } from '../../shared/types'
+import { diffContacts, normalizeTags, parseContactsFile, selectable, type ImportRow } from '../../shared/contactsIo'
 import { formatUnits, parseTxRef, type TxLookup } from '../../shared/txlookup'
 import { applyFilters, cutSeries, dayList, feeBuckets, inRange, kindCounts, mergeFeeds, tokenSeries, totals } from '../../shared/historyData'
 
@@ -381,7 +382,7 @@ const MOCK_PRICES: Record<string, number> = { _: 0.2691, [USDT_BY_NET.mainnet]: 
 // ---- W4: contacts + recipient check (mirrors main/safety.ts with fake chain facts) ----
 let contactState: ContactState = {
   path: '/Users/you/projects/tron_wallet/contacts.json',
-  contacts: [{ id: 'c_demo', label: 'exchange', address: 'TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL', network: 'any', note: 'deposit address' }]
+  contacts: [{ id: 'c_demo', label: 'exchange', address: 'TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL', network: 'any', note: 'deposit address', tags: ['exchange'] }]
 }
 // governance tab (W27): a small chain parameter list and proposals in every state
 const MOCK_CHAIN_PARAMS: { key: string; value?: number }[] = [
@@ -505,13 +506,25 @@ const mockRecipientCheck = (from: string, toIn: string, kind: 'trx' | 'token' | 
   })
   return { to, facts, findings, historyKnown: true, ...(intel ? { intel } : {}) }
 }
+// ADR 0032: a fixed sample file (new, changed, identical, invalid, lookalike of 'exchange') run through the real diff
+const MOCK_LOOKALIKE = 'TNPe' + 'x'.repeat(26) + 'YqeL' // same start and end as the saved 'exchange' address
+const MOCK_IMPORT_CSV = [
+  'address,name,note,tags',
+  'TXyZjVcYurrbE43b2MfMtN34uA3tJL85zy,genesis,"shasta test account",test;shasta',
+  'TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL,exchange,deposit address,exchange;cex',
+  'TUjAyePMcSGPyeCcsNRjTLxZkYMTF9UyAA,landlord,rent,family',
+  `${MOCK_LOOKALIKE},exchange 2,,`,
+  'not-an-address,broken,,'
+].join('\r\n')
+const mockAddr = (a: string) => (/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(a) ? a : undefined)
+const mockImportRows = (): ImportRow[] => diffContacts(parseContactsFile(MOCK_IMPORT_CSV), contactState.contacts, { normalizeAddress: mockAddr })
 const saveMockContact = (c: ContactInput): ContactState => {
   const label = c.label.trim()
   if (!label) throw new Error('A contact needs a label')
   if (!looksLikeAddress(c.address)) throw new Error(`Not a valid TRON address: ${c.address || '(empty)'}`)
   const clash = contactState.contacts.find((x) => x.id !== c.id && x.address === c.address && (x.network === c.network || x.network === 'any' || c.network === 'any'))
   if (clash) throw new Error(`${c.address} is already saved as "${clash.label}"`)
-  const next: Contact = { id: c.id ?? `c_${Math.random().toString(36).slice(2, 8)}`, label, address: c.address, network: c.network, note: c.note.trim() }
+  const next: Contact = { id: c.id ?? `c_${Math.random().toString(36).slice(2, 8)}`, label, address: c.address, network: c.network, note: c.note.trim(), tags: normalizeTags(c.tags) }
   const list = contactState.contacts.some((x) => x.id === next.id) ? contactState.contacts.map((x) => (x.id === next.id ? next : x)) : [...contactState.contacts, next]
   return (contactState = { ...contactState, contacts: list })
 }
@@ -1007,6 +1020,25 @@ export function installMockApi() {
     listContacts: () => wait(contactState),
     saveContact: (c: ContactInput) => { try { return wait(saveMockContact(c)) } catch (e) { return Promise.reject(e) } },
     deleteContact: (id: string) => wait((contactState = { ...contactState, contacts: contactState.contacts.filter((c) => c.id !== id) })),
+    contactsExport: (format: 'csv' | 'json') => wait({ path: `/Users/you/Documents/tron-wallet-contacts-2026-12-09.${format}`, count: contactState.contacts.length }),
+    contactsImportPick: () => wait({ name: 'contacts.csv', rows: mockImportRows() }, 300),
+    contactsImportApply: (indexes: number[]) => {
+      const rows = mockImportRows().filter((r) => indexes.includes(r.index) && selectable(r))
+      let added = 0
+      let updated = 0
+      let list = contactState.contacts
+      for (const r of rows) {
+        if (r.status === 'changed' && r.existing) {
+          list = list.map((c) => (c.id === r.existing!.id ? { ...c, label: r.name, note: r.note, tags: r.tags } : c))
+          updated++
+        } else {
+          list = [...list, { id: `c_${Math.random().toString(36).slice(2, 8)}`, label: r.name, address: r.address, network: r.network, note: r.note, tags: r.tags }]
+          added++
+        }
+      }
+      contactState = { ...contactState, contacts: list }
+      return wait({ state: contactState, result: { added, updated, skipped: indexes.length - added - updated } })
+    },
     checkRecipient: (from: string, to: string, kind: 'trx' | 'token' | 'call' | 'delegate' | 'nft', token?: string) => wait(mockRecipientCheck(from, to, kind, token), 350),
     historyLabels: (addresses: string[]) =>
       wait(

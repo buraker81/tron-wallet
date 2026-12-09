@@ -8,6 +8,7 @@ import type { Reminder } from './reminders'
 import type { LiveAlert, LiveAlertSettings } from './liveAlerts'
 import type { LedgerConfig } from './ledger'
 import type { TxLookup } from './txlookup'
+import type { ImportPreview, ImportResult } from './contactsIo'
 import type { CheckupResult } from './checkup'
 
 export interface AdviceResult {
@@ -803,6 +804,12 @@ export interface Api {
   listContacts(): Promise<ContactState>
   saveContact(c: ContactInput): Promise<ContactState>
   deleteContact(id: string): Promise<ContactState>
+  /** save dialog in main; undefined when cancelled */
+  contactsExport(format: 'csv' | 'json'): Promise<{ path: string; count: number } | undefined>
+  /** open dialog in main; the path stays in main. Returns the conflict preview, undefined when cancelled */
+  contactsImportPick(): Promise<ImportPreview | undefined>
+  /** applies the ticked row indexes of the picked file (re-read and re-checked in main) */
+  contactsImportApply(indexes: number[]): Promise<{ state: ContactState; result: ImportResult }>
   /** on-chain + local checks of a typed recipient (never blocks, the UI decides) */
   checkRecipient(from: string, to: string, kind: 'trx' | 'token' | 'call' | 'delegate' | 'nft', token?: string): Promise<RecipientCheck>
   /** W15: allow third-party label lookups (tronscan, mainnet only; sends the recipient address there). Default off. */
@@ -833,6 +840,8 @@ export interface Contact {
   /** a contact is shown on its network only; 'any' = every network */
   network: NetworkId | 'any'
   note: string
+  /** lower-case tags, at most 8 (ADR 0032); missing in files saved before */
+  tags?: string[]
 }
 export type ContactInput = Omit<Contact, 'id'> & { id?: string }
 export interface ContactState {

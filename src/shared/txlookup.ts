@@ -23,12 +23,9 @@ export function parseTxRef(input: string): string | undefined {
 
 // ---- types ----
 
-export type LabelKind = 'own' | 'watch-only' | 'contact' | 'token' | 'contract' | 'tag' | 'scam'
-
-export interface PartyLabel {
-  kind: LabelKind
-  text: string
-}
+// label kinds and precedence live in labels.ts (ADR 0032)
+import type { PartyLabel } from './labels'
+export type { LabelKind, PartyLabel } from './labels'
 
 export interface DecodedParam {
   name?: string

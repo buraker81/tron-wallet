@@ -3,6 +3,7 @@ import type { FeeEstimate, NetworkId, RecipientCheck, SafetyFinding, TxAction, T
 import { needsConfirm, SEVERITY_RANK, type SendKind } from '../../../shared/sendSafety'
 import { assessAmount } from '../../../shared/review'
 import { pickSigners } from '../../../shared/signers'
+import { buildLabels } from '../../../shared/labels'
 import { TxContext, fmt, permissionFor, short } from '../ui'
 
 /** What a form tells the review screen about the tx it is about to send. */
@@ -108,14 +109,16 @@ export function ReviewModal({
   const addressConfirm = findings.some((f) => f.needsConfirm && ADDRESS_RULES.has(f.rule))
   const ok = !loading && (!needs || ticked)
 
+  // one precedence for every label (shared/labels.ts): own key > contact > watch-only
   const toKey = review.to ? keys.find((k) => k.address === review.to) : undefined
+  const toParty = review.to ? buildLabels({ keys, contacts })[review.to] : undefined
   const toLabel =
     review.to &&
-    (toKey
-      ? toKey.canSign
-        ? `own key #${toKey.id}`
-        : `watch-only #${toKey.id} (no key in this wallet)`
-      : contacts.find((c) => c.address === review.to)?.label)
+    (toParty?.kind === 'own'
+      ? `own key #${toKey?.id}`
+      : toParty?.kind === 'watch-only'
+        ? `watch-only #${toKey?.id} (no key in this wallet)`
+        : toParty?.text)
 
   // who signs: explicit signers, or the automatic pick from the permission (same rule as the backend)
   const perm = from && !review.broadcast ? permissionFor(perms, from, review.opts?.permissionId !== undefined ? String(review.opts.permissionId) : '') : undefined
@@ -159,7 +162,7 @@ export function ReviewModal({
           <div className="review-rows">
             {row('action', ACTION_LABEL[review.action] ?? review.action)}
             {from && !review.broadcast && row('from', <>#{from.id} <span className="mono-wrap">{from.address}</span></>)}
-            {review.to && row('to', <><span className="mono-wrap">{review.to}</span>{toLabel && <span className={toKey && !toKey.canSign ? 'warn' : 'ok'}> · {toLabel}</span>}</>)}
+            {review.to && row('to', <><span className="mono-wrap">{review.to}</span>{toLabel && <span className={toParty?.kind === 'watch-only' ? 'warn' : 'ok'}> · {toLabel}</span>}</>)}
             {review.amount && row('amount', <b>{review.amount} {review.asset}</b>)}
             {!review.broadcast && row('permission', review.opts?.permissionId !== undefined ? `id ${review.opts.permissionId}${perm ? ` (${perm.permission_name})` : ''}` : 'owner')}
             {!review.broadcast && row('signers', signing.warn ? <span className="warn">{signing.text}</span> : signing.text)}
