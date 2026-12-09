@@ -311,6 +311,8 @@ test('recurring: due templates show in the due list; mark paid clears the item',
   await page.getByTestId('rec-r_rent').getByRole('button', { name: 'mark paid' }).click()
   await expect(page.getByTestId('rec-r_rent').getByTestId('rec-status')).toHaveText('ok')
   await expect(page.getByTestId('rec-r_rent')).toContainText('marked by hand')
+})
+
 test('spending policy: a send over the daily limit is blocked, a large one needs the typed phrase', async ({ page }) => {
   const errors = await open(page)
   const to = page.locator('.form input[placeholder="T..."]')

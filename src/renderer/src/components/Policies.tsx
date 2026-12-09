@@ -38,6 +38,8 @@ export function Policies({ from, network, vaultKey }: { from: PublicKey; network
   const [note, setNote] = useState('')
   const [now, setNow] = useState(Date.now())
   const address = from.address
+  const editingRef = useRef(false)
+  editingRef.current = editing
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000)
@@ -68,7 +70,7 @@ export function Policies({ from, network, vaultKey }: { from: PublicKey; network
     }
     if (!from.canSign) return
     window.api.policyStatus(address).then(
-      (s) => (editing ? setStatus(s) : apply(s)),
+      (s) => (editingRef.current ? setStatus(s) : apply(s)),
       (e) => setError(e.message)
     )
   }, [vaultKey])
