@@ -25,13 +25,16 @@ merge. Agents working in parallel do **not** edit this file (they report back; t
 | Insights cost planner | 854834d |
 | W9 permission wizard (templates) + permission health (advisor) | 089cf06 |
 | W8 approvals center (allowances, revoke, bulk revoke) | 4738322 |
+| W13 security hardening (sandbox, mainnet confirm, vault v2, CSV guard, file modes, redaction, dep overrides) | 8ffdf2e |
+| W12 vote optimizer (APR estimate, split optimizer, advisor) | merge after 8ffdf2e |
+| W10 contract ABI (load from chain, method picker, tuples / nested arrays, proxy) | 41076f1 |
+| W11 cold signing (offline mode, unsigned export, file / animated QR) | b0b0fcf |
 | W7 review modal on every form + UX pass (tab bar, header, focus) | 9ee0b6f |
 | G6 contract tab: read (decoded) / send via `contractCall` builder, estimate with revert reason | cfb1bf7 |
 
 ## In progress
 
-W10 contract ABI (`w10-contract-abi`), W11 cold signing (`w11-cold-signing`), W12 vote optimizer
-(`w12-vote-optimizer`), W13 security hardening from the audit (`w13-hardening`).
+Nothing (phase 4 + W13 merged).
 
 ## Open (not started)
 

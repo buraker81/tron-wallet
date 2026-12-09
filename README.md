@@ -295,6 +295,42 @@ The **contract** tab calls any smart contract function, for experiments:
   estimate runs `estimateEnergy` on the exact call; a call that would revert is shown as a warning with its reason.
 - sign-tx / live describe other contract calls by selector (common token functions are named) plus the raw
   32-byte argument words.
+- **abi**: *load abi* reads the contract's ABI from chain (cached; *reload* refreshes) or *paste abi json*. A method
+  picker groups read (view / pure) and write functions (payable marked); each parameter shows its name and type.
+  Tuples and nested / fixed arrays are typed as JSON (tuples also as `{name: value}` objects); read results show
+  named fields. When the ABI looks like a proxy, *load abi of implementation* uses the implementation's ABI while
+  calls still go to the proxy.
+
+## Approvals
+
+The **approvals** tab lists TRC20 allowances this address has granted (found from its approve history, then read
+on chain with `allowance(owner, spender)`), with risk labels: unlimited, spender is not a contract, unknown
+spender, stale (> 90 days), unlisted token. *revoke* sends `approve(spender, 0)` through the review; *revoke all
+risky* goes through high-risk rows one at a time (medium optional). Pairs not in the history can be checked by hand.
+
+## Vote optimizer
+
+The **vote** tab shows an estimated APR per SR (block reward share when in the top 27, vote reward share in the
+top 127, minus the SR's brokerage; read from chain parameters, not a guarantee). The optimizer suggests a split of
+your tron power (max SRs, max share per SR, keep current votes) and compares TRX/day with the current split;
+*apply to form* fills the vote form (a vote replaces all votes). Insights suggests it when the gain is notable.
+
+## Cold signing (offline)
+
+*offline mode* (header) blocks every network call in the main process; use it on an air-gapped machine.
+1. Online: sign-tx → *build unsigned tx* (send TRX / token, expiry up to 24 h, from any key incl. watch-only) →
+   save as a file or show an animated QR (`tw1:<i>/<n>:<crc32>:<data>` frames).
+2. Offline: open the file or scan the QR with the camera → local review (type, owner, params, memo, expiry,
+   existing signers) → sign with chosen keys → export the signed tx the same ways.
+3. Online: import the signed tx → the usual sign-tx inspect / broadcast (signer weight checked there).
+
+## Security
+
+Sandboxed renderer, navigation and permission requests denied (camera only for QR scanning), external links only
+to known explorers. On **mainnet** every send, approve, contract call and permission update shows a native
+confirmation built from the tx in the main process before signing. Vault v2 binds its header to the cipher (v1
+files upgrade on save), failed password checks back off; local JSON files are written 0600; API keys are redacted
+from errors; CSV cells are guarded against formulas.
 
 ## Permissions: operations bitmask
 
@@ -312,6 +348,7 @@ and the checkboxes update. Bit `N % 8` of byte `N / 8` enables contract type id 
 | `NODES_FILE` | Path to a nodes file other than `nodes.json` next to the keys file |
 | `TOKENS_FILE` | Path to a token list other than `tokens.json` next to the keys file |
 | `CONTACTS_FILE` | Path to an address book other than `contacts.json` next to the keys file |
+| `OFFLINE_FILE` | Path to the offline-mode flag other than `offline.json` next to the keys file |
 | `TRONGRID_API_KEY` | Fallback API key for the built-in TronGrid nodes (when none is saved in the app) |
 | `SHASTA_USDT` | Shasta USDT contract (default `TG3XXyExBkPp9nzdajDZsozEu4BkaSJozs`) |
 | `NILE_USDT` | Nile USDT contract (default `TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf`) |

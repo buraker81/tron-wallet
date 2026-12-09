@@ -50,9 +50,9 @@ plain CSS (`src/renderer/src/styles.css`, CSS variables, light/dark themes). No 
   `TxOptionsInput` = note + signing options under every form), `components/*` one per tab, `mockApi.ts`
 - `scripts/rescue/` standalone script (not part of the app) for moving permissions of a key leaked to a sweeper bot
 
-Local, git-ignored files next to `keys.json`: `nodes.json`, `tokens.json`, `contacts.json`, `vault.json`, `cache.sqlite*`.
+Local, git-ignored files next to `keys.json`: `nodes.json`, `tokens.json`, `contacts.json`, `vault.json`, `offline.json`, `cache.sqlite*`.
 `docs/decisions/` holds the ADRs (decide first, then build); `docs/log/` is git-ignored (conversation notes, never commit). Env overrides:
-`KEYS_FILE`, `NODES_FILE`, `TOKENS_FILE`, `VAULT_FILE`, `TRONGRID_API_KEY`, `SHASTA_USDT`, `NILE_USDT`.
+`KEYS_FILE`, `NODES_FILE`, `TOKENS_FILE`, `VAULT_FILE`, `OFFLINE_FILE`, `TRONGRID_API_KEY`, `SHASTA_USDT`, `NILE_USDT`.
 
 ## Conventions
 
@@ -139,7 +139,9 @@ quantum tab (PQ exposure audit, hybrid X25519+ML-KEM-768 vault backup signed wit
 batch payouts (CSV) + pre-sign review modal (in `runTx`, always on for mainnet), live alerts (desktop notifications
 from live hits, `liveAlerts.ts`), portfolio USD values (Tronscan price list, mainnet only), history CSV export,
 Shasta integration suite, insights cost planner, permission wizard (templates, lock-out checks) + permission
-health findings (also advisor suggestions).
+health findings (also advisor suggestions), approvals center (revoke), vote optimizer, contract ABI
+(picker, tuples, proxy), cold signing (offline mode, file / animated QR), security hardening (sandbox, mainnet
+native confirm, vault v2).
 
 ## Goals / open items
 
@@ -148,5 +150,5 @@ Done items and commits are tracked in `STATE.md`. Open:
 1. **End-to-end check on Shasta with funded keys** (user): moved owner send, 2-of-N multisig via sign-tx,
    delegate/reclaim, claim, non-USDT TRC20 + TRC10 sends, contract-tab send. Fix whatever the logs show.
 2. Mainnet: user should add a TronGrid API key (nodes → TronGrid Mainnet → edit); keyless works but is slow.
-3. Contract tab extras: tuples / nested arrays, ABI fetch from chain, raw tx JSON builder.
+3. Contract tab extras left: EIP-1967 slot reads, custom error decoding, raw tx JSON builder.
 4. Shasta integration suite (`npm run test:shasta`) covers reads, building, estimates and history; extend it per feature.
