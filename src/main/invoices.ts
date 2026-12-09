@@ -85,6 +85,31 @@ function persist(): void {
   writePrivate(invoicesPath(), JSON.stringify({ invoices: saved }, null, 2))
 }
 
+/** Backup (ADR 0023 W41): every invoice, as stored. */
+export const exportInvoices = (): Invoice[] => load().map((i) => ({ ...i, attached: [...i.attached] }))
+
+/** Backup: validated import. An invalid item rejects the whole section; existing ids are skipped, never overwritten. */
+export function importInvoices(incoming: unknown[], apply: boolean): { total: number; existing: number } {
+  const list = load()
+  const ids = new Set(list.map((i) => i.id))
+  const add: Invoice[] = []
+  let existing = 0
+  for (const raw of incoming) {
+    const t = clean(raw)
+    if (!t) throw new Error('Backup contains an invalid invoice')
+    if (ids.has(t.id)) existing++
+    else {
+      ids.add(t.id)
+      add.push(t)
+    }
+  }
+  if (apply && add.length) {
+    list.push(...add)
+    persist()
+  }
+  return { total: incoming.length, existing }
+}
+
 const newId = () => `inv_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 
 /** incoming payments of one account from the history cache, normalised */

@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { keysPath } from './key'
 import { NETWORKS, genesisCheck } from './networks'
-import type { NetworkCheck, NetworkId, NodeConfig, NodeState, NodeTestResult } from '../shared/types'
+import type { BackupNode, NetworkCheck, NetworkId, NodeConfig, NodeState, NodeTestResult } from '../shared/types'
 import { checkedFetch, throttled, type Policy } from './ratelimit'
 import { insecureHttp, redactSecrets } from '../shared/redact'
 
@@ -165,6 +165,77 @@ export async function saveNode(input: NodeConfig): Promise<NodeState> {
     s.nodes.push({ ...node, id: randomUUID(), builtin: false })
   }
   return { ...persist(), warning }
+}
+
+/**
+ * Backup (ADR 0023 W41): custom nodes, plus built-in nodes that have a saved key (only their key matters). The
+ * `apiKey` field is absent unless `withKeys`; a custom node that needs its key in the URL is still listed.
+ */
+export function exportNodes(withKeys: boolean): BackupNode[] {
+  const out: BackupNode[] = []
+  for (const n of load().nodes) {
+    if (n.builtin && !(withKeys && n.apiKey)) continue
+    const b: BackupNode = { id: n.id, name: n.name, network: n.network, fullHost: n.fullHost }
+    if (n.apiKeyIn) b.apiKeyIn = n.apiKeyIn
+    if (n.apiKeyHeader) b.apiKeyHeader = n.apiKeyHeader
+    if (n.builtin) b.builtin = true
+    if (withKeys && n.apiKey) b.apiKey = n.apiKey
+    out.push(b)
+  }
+  return out
+}
+
+/**
+ * Backup: validated import. A custom node whose network + host exists is skipped; new ones get a fresh id and are
+ * not genesis checked (restore is offline). A built-in node only receives a key when it has none and `withKeys`.
+ * Without `withKeys` no key is read from the file. An invalid item rejects the whole section.
+ */
+export function importNodes(incoming: unknown[], apply: boolean, withKeys: boolean): { total: number; existing: number; secrets: number } {
+  const s = load()
+  const hosts = new Set(s.nodes.filter((n) => !n.builtin).map((n) => `${n.network}|${n.fullHost.replace(/\/+$/, '')}`))
+  const add: NodeConfig[] = []
+  const setKey: { id: string; apiKey: string }[] = []
+  let existing = 0
+  let secretCount = 0
+  for (const raw of incoming as any[]) {
+    const network = raw?.network as NetworkId
+    if (!raw || typeof raw.name !== 'string' || !raw.name.trim() || !NETWORKS[network] || typeof raw.fullHost !== 'string')
+      throw new Error('Backup contains an invalid node')
+    let ok = false
+    try {
+      ok = /^https?:$/.test(new URL(raw.fullHost.replace('{key}', 'k')).protocol)
+    } catch {
+      /* invalid below */
+    }
+    const header = raw.apiKeyHeader
+    if (!ok || (raw.apiKeyIn !== undefined && raw.apiKeyIn !== 'header' && raw.apiKeyIn !== 'url') || (header !== undefined && !(typeof header === 'string' && /^[A-Za-z0-9-]{1,100}$/.test(header))) || (raw.apiKey !== undefined && typeof raw.apiKey !== 'string'))
+      throw new Error('Backup contains an invalid node')
+    const key = withKeys && typeof raw.apiKey === 'string' ? raw.apiKey.trim() : ''
+    if (typeof raw.apiKey === 'string' && raw.apiKey.trim()) secretCount++
+    if (raw.builtin) {
+      if (raw.id !== `trongrid-${network}`) throw new Error('Backup contains an invalid node')
+      const mine = s.nodes.find((n) => n.id === raw.id)
+      const offered = typeof raw.apiKey === 'string' ? raw.apiKey.trim() : ''
+      if (!offered || mine?.apiKey) existing++ // nothing to add: keyless, or the built-in already has a key
+      else if (key) setKey.push({ id: raw.id, apiKey: key }) // only read when the restore ticked node keys
+      continue
+    }
+    const host = raw.fullHost.trim().replace(/\/+$/, '')
+    if (hosts.has(`${network}|${host}`)) existing++
+    else {
+      hosts.add(`${network}|${host}`)
+      add.push({
+        id: randomUUID(), name: raw.name.trim().slice(0, 80), network, fullHost: host, apiKey: key, builtin: false,
+        apiKeyIn: raw.apiKeyIn === 'url' ? 'url' : 'header', apiKeyHeader: header || undefined
+      })
+    }
+  }
+  if (apply && (add.length || setKey.length)) {
+    s.nodes.push(...add)
+    for (const k of setKey) s.nodes.find((n) => n.id === k.id)!.apiKey = k.apiKey
+    persist()
+  }
+  return { total: incoming.length, existing, secrets: secretCount }
 }
 
 export function deleteNode(id: string): NodeState {

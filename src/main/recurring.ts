@@ -76,6 +76,31 @@ function persist(): RecurringState {
   return state()
 }
 
+/** Backup (ADR 0023 W41): every template, as stored. */
+export const exportRecurring = (): RecurringTemplate[] => load().map((t) => ({ ...t, settled: { ...t.settled } }))
+
+/** Backup: validated import. An invalid item rejects the whole section; existing ids are skipped, never overwritten. */
+export function importRecurring(incoming: unknown[], apply: boolean): { total: number; existing: number } {
+  const list = load()
+  const ids = new Set(list.map((t) => t.id))
+  const add: RecurringTemplate[] = []
+  let existing = 0
+  for (const raw of incoming) {
+    const t = clean(raw)
+    if (!t) throw new Error('Backup contains an invalid recurring template')
+    if (ids.has(t.id)) existing++
+    else {
+      ids.add(t.id)
+      add.push(t)
+    }
+  }
+  if (apply && add.length) {
+    list.push(...add)
+    persist()
+  }
+  return { total: incoming.length, existing }
+}
+
 const newId = () => `r_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 
 const normAddress = (raw: string): string => {

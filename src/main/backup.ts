@@ -5,8 +5,8 @@ import { basename } from 'node:path'
 import { writePrivate } from './files'
 import { recordBackupExport } from './backupMeta'
 import { status as vaultStatus } from './vault'
-import { buildBackup, previewBackup, restoreBackup } from './backupCore'
-import type { BackupPreview, BackupResult, BackupSelection } from '../shared/types'
+import { backupCounts, buildBackup, previewBackup, restoreBackup } from './backupCore'
+import type { BackupPreview, BackupResult, BackupSelection, RestoreSelection } from '../shared/types'
 
 const MAX_BYTES = 50 * 1024 * 1024
 let picked: string | undefined // chosen by the open dialog, valid for this session only
@@ -26,7 +26,7 @@ export async function backupExport(sel: BackupSelection, vaultPassword: string, 
   } catch {
     /* metadata only */
   }
-  return { path: r.filePath, seeds: b.seeds, keys: b.keys, contacts: b.contacts }
+  return { path: r.filePath, seeds: b.seeds, keys: b.keys, contacts: b.contacts, sections: b.sections }
 }
 
 export async function backupPick(): Promise<{ name: string } | undefined> {
@@ -46,8 +46,10 @@ function pickedText(): string {
 
 export const backupPreview = (backupPassword: string): Promise<BackupPreview> => previewBackup(pickedText(), backupPassword)
 
-export async function backupRestore(backupPassword: string, vaultPassword: string): Promise<BackupResult> {
-  const r = await restoreBackup(pickedText(), backupPassword, vaultPassword)
+export async function backupRestore(backupPassword: string, vaultPassword: string, sel?: RestoreSelection): Promise<BackupResult> {
+  const r = await restoreBackup(pickedText(), backupPassword, vaultPassword, sel)
   picked = undefined
   return r
 }
+
+export { backupCounts }

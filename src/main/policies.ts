@@ -12,7 +12,8 @@ import { findTrc10, findTrc20, tokensFor } from './tokens'
 import { recordSpend, spentSince } from './sentTxs'
 import { confirmPolicy } from './confirm'
 import { writePrivate } from './files'
-import { DAY_MS, emptyPolicy, evaluate, isActive, requestChange, sanitizePolicy, settle, type Policy, type PolicyReason, type PolicyState, type Trust } from '../shared/policies'
+import { TronWeb } from 'tronweb'
+import { DAY_MS, emptyPolicy, evaluate, isActive, requestChange, samePolicy, sanitizePolicy, settle, type Policy, type PolicyReason, type PolicyState, type Trust } from '../shared/policies'
 import { intentFromTx, type IntentEnv } from '../shared/policyIntent'
 import type { PolicyCheck, PolicyStatus, PolicyUnit } from '../shared/types'
 
@@ -204,4 +205,52 @@ export function policyCancelPending(address: string): PolicyStatus {
     vault.writePolicies(all)
   }
   return policyStatus(address)
+}
+
+// ---------- backup (ADR 0023 W41) ----------
+
+/** Policies for a backup: each account's current policy (due changes applied). A scheduled loosening is not exported. */
+export function exportPolicies(): Record<string, PolicyState> {
+  const all = vault.readPolicies()
+  if (!all) throw new Error('Unlock the vault first')
+  const now = Date.now()
+  const out: Record<string, PolicyState> = {}
+  for (const [k, st] of Object.entries(all)) out[k] = { current: settle(st, now).current }
+  return out
+}
+
+/**
+ * Backup: import as a request, never as an overwrite. An account without a policy gets the imported one as a
+ * tightening from the empty policy; an account with one gets the stricter parts at once and any loosening is
+ * scheduled through its own cool-down (`requestChange`, like the policies tab). Equal policies are skipped.
+ * The vault must be unlocked. An invalid entry rejects the whole section.
+ */
+export function importPolicies(incoming: Record<string, PolicyState>, apply: boolean): { total: number; existing: number; scheduled: number } {
+  const all = vault.readPolicies()
+  if (!all) throw new Error('Unlock the vault first')
+  const now = Date.now()
+  const entries = Object.entries(incoming ?? {})
+  const next: Record<string, PolicyState> = {}
+  let existing = 0
+  let scheduled = 0
+  for (const [k, st] of entries) {
+    const m = /^(shasta|nile|mainnet):(T[1-9A-HJ-NP-Za-km-z]{33})$/.exec(k)
+    if (!m || !TronWeb.isAddress(m[2])) throw new Error('Backup contains an invalid policy account')
+    const desired = sanitizePolicy(st?.current)
+    const have = all[k]
+    const base = have ? settle(have, now) : { current: emptyPolicy() }
+    if (have && samePolicy(base.current, desired)) {
+      existing++
+      continue
+    }
+    const r = requestChange(base, desired, now)
+    if (r.pending) scheduled++
+    next[k] = r
+  }
+  if (apply && Object.keys(next).length) {
+    const merged = { ...all, ...next }
+    vault.writePolicies(merged)
+    writeHint(merged)
+  }
+  return { total: entries.length, existing, scheduled }
 }

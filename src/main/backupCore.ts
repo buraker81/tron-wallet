@@ -7,7 +7,14 @@ import { createCipheriv, createDecipheriv, randomBytes, scrypt as scryptCb } fro
 import { promisify } from 'node:util'
 import * as vault from './vault'
 import { exportContacts, importContacts } from './contacts'
-import type { BackupData, BackupPreview, BackupResult, BackupSelection } from '../shared/types'
+import { exportRecurring, importRecurring } from './recurring'
+import { exportInvoices, importInvoices } from './invoices'
+import { exportCollections, importCollections } from './nft'
+import { exportTokens, importTokens } from './tokens'
+import { exportNodes, importNodes } from './nodes'
+import { exportPolicies, importPolicies } from './policies'
+import { BACKUP_SECTIONS } from '../shared/types'
+import type { BackupData, BackupPreview, BackupResult, BackupSectionId, BackupSelection, RestoreSelection } from '../shared/types'
 
 const scrypt = promisify(scryptCb) as (pw: string, salt: Buffer, len: number, opts: object) => Promise<Buffer>
 const FORMAT = 'tron-wallet-backup' as const
@@ -76,6 +83,12 @@ export async function open(text: string, password: string): Promise<BackupData> 
   vault.succeeded()
   const data = JSON.parse(plain.toString('utf8')) as BackupData
   if (!data || !Array.isArray(data.mnemonics) || !Array.isArray(data.keys)) throw new Error('Backup content is malformed')
+  // W41 sections are optional; when present they must have the right container type
+  for (const id of BACKUP_SECTIONS) {
+    const v = (data as any)[id]
+    if (v !== undefined && !(id === 'policies' ? v && typeof v === 'object' && !Array.isArray(v) : Array.isArray(v))) throw new Error('Backup content is malformed')
+  }
+  if (data.contacts !== undefined && !Array.isArray(data.contacts)) throw new Error('Backup content is malformed')
   return data
 }
 
@@ -84,43 +97,115 @@ export async function buildBackup(
   sel: BackupSelection,
   vaultPassword: string,
   backupPassword: string
-): Promise<{ text: string; seeds: number; keys: number; contacts: number }> {
+): Promise<{ text: string; seeds: number; keys: number; contacts: number; sections: Partial<Record<BackupSectionId, number>> }> {
   await vault.verifyPassword(vaultPassword)
   if (backupPassword.length < MIN_BACKUP_PASSWORD) throw new Error(`Backup password must be at least ${MIN_BACKUP_PASSWORD} characters`)
   if (backupPassword === vaultPassword) throw new Error('Use a backup password that differs from the vault password')
   const { mnemonics, keys } = vault.exportForBackup(sel)
   const contacts = sel.contacts ? exportContacts() : undefined
-  if (!mnemonics.length && !keys.length && !contacts?.length) throw new Error('Nothing selected to back up')
   const data: BackupData = { createdAt: Date.now(), mnemonics, keys, contacts }
+  const sections: Partial<Record<BackupSectionId, number>> = {}
+  const put = <K extends BackupSectionId>(id: K, on: boolean | undefined, get: () => NonNullable<BackupData[K]>) => {
+    if (!on) return
+    const v = get()
+    const n = Array.isArray(v) ? v.length : Object.keys(v).length
+    if (n === 0) return // an empty section is not written
+    data[id] = v
+    sections[id] = n
+  }
+  put('recurring', sel.recurring, exportRecurring)
+  put('invoices', sel.invoices, exportInvoices)
+  put('nfts', sel.nfts, exportCollections)
+  put('tokens', sel.tokens, exportTokens)
+  put('nodes', sel.nodes, () => exportNodes(sel.nodeKeys === true))
+  put('policies', sel.policies, exportPolicies)
+  if (!mnemonics.length && !keys.length && !contacts?.length && !Object.keys(sections).length) throw new Error('Nothing selected to back up')
   return {
     text: await seal(data, backupPassword),
     seeds: mnemonics.length,
     keys: keys.filter((k) => k.source !== 'hd').length,
-    contacts: contacts?.length ?? 0
+    contacts: contacts?.length ?? 0,
+    sections
   }
+}
+
+/** Dry-run or apply one optional section; `sel` decides which of them run and whether node keys are read. */
+function runSections(data: BackupData, sel: RestoreSelection | undefined, apply: boolean) {
+  const on = (id: BackupSectionId) => data[id] !== undefined && (sel?.[id] ?? true)
+  const out: NonNullable<BackupPreview['sections']> = {}
+  if (on('recurring')) out.recurring = importRecurring(data.recurring!, apply)
+  if (on('invoices')) out.invoices = importInvoices(data.invoices!, apply)
+  if (on('nfts')) out.nfts = importCollections(data.nfts!, apply)
+  if (on('tokens')) out.tokens = importTokens(data.tokens!, apply)
+  if (on('nodes')) {
+    const r = importNodes(data.nodes!, apply, sel?.nodeKeys === true)
+    out.nodes = { total: r.total, existing: r.existing, secrets: r.secrets }
+  }
+  if (on('policies')) {
+    const r = importPolicies(data.policies!, apply)
+    out.policies = { total: r.total, existing: r.existing, scheduled: r.scheduled }
+  }
+  return out
 }
 
 /** Decrypt and compare with the open vault. Writes nothing, returns no secrets. */
 export async function previewBackup(text: string, backupPassword: string): Promise<BackupPreview> {
   const data = await open(text, backupPassword)
   const r = vault.importBackupData(data, false)
-  return { createdAt: data.createdAt, ...r, contacts: data.contacts ? importContacts(data.contacts, false) : undefined }
+  const sections = runSections(data, undefined, false)
+  return {
+    createdAt: data.createdAt,
+    ...r,
+    contacts: data.contacts ? importContacts(data.contacts, false) : undefined,
+    ...(Object.keys(sections).length ? { sections } : {})
+  }
 }
 
-export async function restoreBackup(text: string, backupPassword: string, vaultPassword: string): Promise<BackupResult> {
+export async function restoreBackup(text: string, backupPassword: string, vaultPassword: string, sel?: RestoreSelection): Promise<BackupResult> {
   await vault.verifyPassword(vaultPassword)
   const data = await open(text, backupPassword)
-  // validate both parts before anything is written
-  const plan = vault.importBackupData(data, false)
-  const cplan = data.contacts ? importContacts(data.contacts, false) : undefined
-  vault.importBackupData(data, true)
-  if (data.contacts) importContacts(data.contacts, true)
+  const wallet = sel?.wallet ?? true
+  const withContacts = !!data.contacts && (sel?.contacts ?? true)
+  // validate every ticked part before anything is written
+  const plan = wallet ? vault.importBackupData(data, false) : { seeds: [], keys: [] }
+  const cplan = withContacts ? importContacts(data.contacts!, false) : undefined
+  const splan = runSections(data, sel, false)
+  if (!wallet && !withContacts && !Object.keys(splan).length) throw new Error('Nothing selected to restore')
+  if (wallet) vault.importBackupData(data, true)
+  if (withContacts) importContacts(data.contacts!, true)
+  runSections(data, sel, true)
   const keysNew = plan.keys.filter((k) => !k.exists).length
   const seedsNew = plan.seeds.filter((s) => !s.exists).length
+  const sections: Partial<Record<BackupSectionId, number>> = {}
+  let skipped = plan.keys.length - keysNew + plan.seeds.length - seedsNew + (cplan?.existing ?? 0)
+  for (const [id, r] of Object.entries(splan) as [BackupSectionId, { total: number; existing: number }][]) {
+    sections[id] = r.total - r.existing
+    skipped += r.existing
+  }
   return {
     seeds: seedsNew,
     keys: keysNew,
     contacts: cplan ? cplan.total - cplan.existing : 0,
-    skipped: plan.keys.length - keysNew + plan.seeds.length - seedsNew + (cplan?.existing ?? 0)
+    skipped,
+    ...(Object.keys(sections).length ? { sections } : {})
+  }
+}
+
+/** Item counts per optional section for the export dialog; `nodeKeys` = nodes (custom or built-in) that hold an API key. */
+export function backupCounts(): Record<BackupSectionId, number> & { nodeKeys: number } {
+  let policies = 0
+  try {
+    policies = Object.keys(exportPolicies()).length
+  } catch {
+    /* vault locked */
+  }
+  return {
+    recurring: exportRecurring().length,
+    invoices: exportInvoices().length,
+    nfts: exportCollections().length,
+    tokens: exportTokens().length,
+    nodes: exportNodes(false).length,
+    nodeKeys: exportNodes(true).filter((n) => n.apiKey).length,
+    policies
   }
 }

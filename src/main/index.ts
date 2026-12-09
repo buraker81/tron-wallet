@@ -226,6 +226,7 @@ app.whenReady().then(() => {
   handle('revealPrivateKey', vault.revealPrivateKey)
   handle('revealMnemonic', vault.revealMnemonic)
   handle('backupExport', backup.backupExport)
+  handle('backupCounts', backup.backupCounts)
   handle('backupPick', backup.backupPick)
   handle('backupPreview', backup.backupPreview)
   handle('backupRestore', backup.backupRestore)

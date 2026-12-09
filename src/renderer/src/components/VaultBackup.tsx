@@ -1,8 +1,18 @@
 import { useEffect, useState } from 'react'
-import type { BackupPreview, MnemonicInfo, PublicKey } from '../../../shared/types'
+import { BACKUP_SECTIONS, type BackupPreview, type BackupSectionId, type MnemonicInfo, type PublicKey, type RestoreSelection } from '../../../shared/types'
 import { Addr, Field, fmtTime, short } from '../ui'
 
 const MIN_PW = 12
+
+const SECTION_LABEL: Record<BackupSectionId, string> = {
+  recurring: 'recurring templates',
+  invoices: 'invoices',
+  nfts: 'nft collections',
+  tokens: 'token list',
+  nodes: 'custom nodes',
+  policies: 'spending policies'
+}
+type Counts = Record<BackupSectionId, number> & { nodeKeys: number }
 
 function Msg({ ok, err }: { ok?: string; err?: string }) {
   if (err) return <div className="error">{err}</div>
@@ -18,6 +28,9 @@ export function BackupSection() {
   const [pickSeeds, setPickSeeds] = useState<Set<string>>(new Set())
   const [pickKeys, setPickKeys] = useState<Set<number>>(new Set())
   const [withContacts, setWithContacts] = useState(true)
+  const [counts, setCounts] = useState<Counts>()
+  const [pickSec, setPickSec] = useState<Set<BackupSectionId>>(new Set())
+  const [withNodeKeys, setWithNodeKeys] = useState(false)
   const [vaultPw, setVaultPw] = useState('')
   const [bpw, setBpw] = useState('')
   const [bpw2, setBpw2] = useState('')
@@ -33,6 +46,7 @@ export function BackupSection() {
         setPickKeys(new Set(k.keys.filter((x) => x.source !== 'file' && x.source !== 'hd' && x.source !== 'ledger').map((x) => x.id)))
       })
       .catch((e) => setLoadErr(e.message))
+    window.api.backupCounts().then(setCounts).catch((e) => setLoadErr(e.message))
   }, [])
 
   const toggle = <T,>(set: Set<T>, v: T, put: (s: Set<T>) => void) => {
@@ -44,7 +58,7 @@ export function BackupSection() {
 
   const pwTooShort = bpw.length > 0 && bpw.length < MIN_PW
   const mismatch = bpw2 !== '' && bpw !== bpw2
-  const nothing = pickSeeds.size === 0 && pickKeys.size === 0 && !withContacts
+  const nothing = pickSeeds.size === 0 && pickKeys.size === 0 && !withContacts && pickSec.size === 0
   const canExport = !busy && !nothing && !!vaultPw && bpw.length >= MIN_PW && bpw === bpw2
 
   const doExport = async () => {
@@ -52,13 +66,20 @@ export function BackupSection() {
     setOut({})
     try {
       const r = await window.api.backupExport(
-        { mnemonicIds: [...pickSeeds], keyIds: [...pickKeys], contacts: withContacts },
+        {
+          mnemonicIds: [...pickSeeds],
+          keyIds: [...pickKeys],
+          contacts: withContacts,
+          ...Object.fromEntries(BACKUP_SECTIONS.map((id) => [id, pickSec.has(id)])),
+          nodeKeys: pickSec.has('nodes') && withNodeKeys
+        },
         vaultPw,
         bpw
       )
       if (!r) setOut({ err: 'cancelled, nothing was written' })
       else {
-        setOut({ ok: `saved ${r.seeds} seeds, ${r.keys} single keys, ${r.contacts} contacts to ${r.path}` })
+        const extra = Object.entries(r.sections ?? {}).map(([id, n]) => `${n} ${SECTION_LABEL[id as BackupSectionId]}`)
+        setOut({ ok: `saved ${[`${r.seeds} seeds`, `${r.keys} single keys`, `${r.contacts} contacts`, ...extra].join(', ')} to ${r.path}` })
         setVaultPw('')
         setBpw('')
         setBpw2('')
@@ -77,6 +98,8 @@ export function BackupSection() {
   const [preview, setPreview] = useState<BackupPreview>()
   const [rout, setRout] = useState<{ ok?: string; err?: string }>({})
   const [rbusy, setRbusy] = useState(false)
+  const [rsel, setRsel] = useState<Required<RestoreSelection>>({ wallet: true, contacts: true, recurring: true, invoices: true, nfts: true, tokens: true, nodes: true, nodeKeys: false, policies: true })
+  const flip = (k: keyof RestoreSelection) => setRsel((x) => ({ ...x, [k]: !x[k] }))
 
   const guard = async (fn: () => Promise<void>) => {
     setRbusy(true)
@@ -91,6 +114,13 @@ export function BackupSection() {
   }
 
   const newCount = preview ? preview.seeds.filter((s) => !s.exists).length + preview.keys.filter((k) => !k.exists).length : 0
+  const hasWallet = !!preview && (preview.seeds.length > 0 || preview.keys.length > 0)
+  const secs = preview?.sections ?? {}
+  const anyTicked =
+    (hasWallet && rsel.wallet) || (!!preview?.contacts && rsel.contacts) || BACKUP_SECTIONS.some((id) => secs[id] && rsel[id])
+  const newAnywhere =
+    newCount > 0 || (!!preview?.contacts && rsel.contacts && preview.contacts.total > preview.contacts.existing) ||
+    BACKUP_SECTIONS.some((id) => secs[id] && rsel[id] && secs[id]!.total > secs[id]!.existing)
 
   return (
     <div className="form wide-form">
@@ -139,6 +169,28 @@ export function BackupSection() {
         <label className="check">
           <input type="checkbox" checked={withContacts} onChange={(e) => setWithContacts(e.target.checked)} /> include contacts (address book)
         </label>
+        {counts && (
+          <>
+            {BACKUP_SECTIONS.map((id) => (
+              <label className="check" key={id}>
+                <input
+                  type="checkbox"
+                  checked={pickSec.has(id)}
+                  disabled={counts[id] === 0}
+                  onChange={() => toggle(pickSec, id, setPickSec)}
+                  aria-label={`include ${SECTION_LABEL[id]}`}
+                />{' '}
+                include {SECTION_LABEL[id]} <span className="muted">({counts[id]})</span>
+              </label>
+            ))}
+            {pickSec.has('nodes') && (
+              <label className="check">
+                <input type="checkbox" checked={withNodeKeys} disabled={counts.nodeKeys === 0} onChange={(e) => setWithNodeKeys(e.target.checked)} aria-label="include node api keys" />{' '}
+                also include node api keys <span className="muted">({counts.nodeKeys})</span> <span className="error">contains secrets</span>
+              </label>
+            )}
+          </>
+        )}
         <div className="row">
           <Field label="vault password">
             <input type="password" value={vaultPw} onChange={(e) => setVaultPw(e.target.value)} />
@@ -225,19 +277,56 @@ export function BackupSection() {
                     <td>{preview.contacts.existing > 0 ? <span className="muted">{preview.contacts.existing} exist, skipped</span> : 'new'}</td>
                   </tr>
                 )}
+                {BACKUP_SECTIONS.filter((id) => secs[id]).map((id) => {
+                  const x = secs[id]!
+                  return (
+                    <tr key={id}>
+                      <td>{SECTION_LABEL[id]}</td>
+                      <td>{x.total}</td>
+                      <td>
+                        {id === 'nodes' && x.secrets ? <span className="error">{x.secrets} with api key (secrets)</span> : null}
+                        {id === 'policies' && x.scheduled ? <span className="muted">{x.scheduled} loosening(s) wait for the cool-down</span> : null}
+                      </td>
+                      <td>{x.existing > 0 ? <span className="muted">{x.existing} exist, skipped</span> : 'new'}</td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
+            <p className="muted">choose what to restore</p>
+            {hasWallet && (
+              <label className="check">
+                <input type="checkbox" checked={rsel.wallet} onChange={() => flip('wallet')} aria-label="restore seeds and keys" /> seeds and keys
+              </label>
+            )}
+            {preview.contacts && (
+              <label className="check">
+                <input type="checkbox" checked={rsel.contacts} onChange={() => flip('contacts')} aria-label="restore contacts" /> contacts ({preview.contacts.total})
+              </label>
+            )}
+            {BACKUP_SECTIONS.filter((id) => secs[id]).map((id) => (
+              <label className="check" key={id}>
+                <input type="checkbox" checked={rsel[id]} onChange={() => flip(id)} aria-label={`restore ${SECTION_LABEL[id]}`} /> {SECTION_LABEL[id]} ({secs[id]!.total})
+              </label>
+            ))}
+            {!!secs.nodes?.secrets && rsel.nodes && (
+              <label className="check">
+                <input type="checkbox" checked={rsel.nodeKeys} onChange={() => flip('nodeKeys')} aria-label="restore node api keys" /> also restore node api keys{' '}
+                <span className="error">contains secrets</span>
+              </label>
+            )}
             <div className="row">
               <Field label="vault password">
                 <input type="password" value={rvault} onChange={(e) => setRvault(e.target.value)} />
               </Field>
               <button
                 className="primary"
-                disabled={!rvault || rbusy}
+                disabled={!rvault || rbusy || !anyTicked}
                 onClick={() =>
                   guard(async () => {
-                    const r = await window.api.backupRestore(rpw, rvault)
-                    setRout({ ok: `imported ${r.seeds} seeds, ${r.keys} keys, ${r.contacts} contacts; skipped ${r.skipped}` })
+                    const r = await window.api.backupRestore(rpw, rvault, { ...rsel, nodeKeys: rsel.nodes && rsel.nodeKeys })
+                    const extra = Object.entries(r.sections ?? {}).map(([id, n]) => `${n} ${SECTION_LABEL[id as BackupSectionId]}`)
+                    setRout({ ok: `imported ${[`${r.seeds} seeds`, `${r.keys} keys`, `${r.contacts} contacts`, ...extra].join(', ')}; skipped ${r.skipped}` })
                     setPreview(undefined)
                     setFile(undefined)
                     setRpw('')
@@ -245,7 +334,7 @@ export function BackupSection() {
                   })
                 }
               >
-                {rbusy ? 'importing…' : newCount === 0 && !preview.contacts ? 'import (nothing new)' : 'import'}
+                {rbusy ? 'importing…' : !newAnywhere ? 'import (nothing new)' : 'import'}
               </button>
             </div>
           </>

@@ -152,6 +152,38 @@ export async function addToken(network: NetworkId, ref: string): Promise<TokenSt
   return persist()
 }
 
+/** Backup (ADR 0023 W41): the user-added tokens (never the built-in USDT). */
+export const exportTokens = (): TokenConfig[] => load().map((t) => ({ ...t }))
+
+/** Backup: validated import. An invalid item rejects the whole section; an existing id (or a built-in) is skipped. */
+export function importTokens(incoming: unknown[], apply: boolean): { total: number; existing: number } {
+  const have = new Set(listTokens().tokens.map((t) => t.id))
+  const add: TokenConfig[] = []
+  let existing = 0
+  for (const raw of incoming as any[]) {
+    const type = raw?.type
+    const address = String(raw?.address ?? '')
+    const decimals = Number(raw?.decimals)
+    const okAddr = type === 'trc20' ? TronWeb.isAddress(address) && address.startsWith('T') : type === 'trc10' ? /^\d{1,20}$/.test(address) : false
+    if (!raw || !NETWORKS[raw.network as NetworkId] || !okAddr || !Number.isInteger(decimals) || decimals < 0 || decimals > 30)
+      throw new Error('Backup contains an invalid token')
+    const t: TokenConfig = {
+      id: tokenId(raw.network, type, address), network: raw.network, type, address,
+      symbol: String(raw.symbol ?? '').slice(0, 30) || address, name: String(raw.name ?? '').slice(0, 80), decimals
+    }
+    if (have.has(t.id)) existing++
+    else {
+      have.add(t.id)
+      add.push(t)
+    }
+  }
+  if (apply && add.length) {
+    load().push(...add)
+    persist()
+  }
+  return { total: incoming.length, existing }
+}
+
 export function removeToken(id: string): TokenState {
   const list = load()
   if (!list.some((t) => t.id === id)) throw new Error('Built-in tokens cannot be removed')

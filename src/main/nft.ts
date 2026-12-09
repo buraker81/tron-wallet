@@ -153,6 +153,38 @@ export async function addCollection(addressInput: string): Promise<NftCollection
   return persist()
 }
 
+/** Backup (ADR 0023 W41): every collection, as stored. */
+export const exportCollections = (): NftCollection[] => load().map((c) => ({ ...c, ...(c.ids ? { ids: [...c.ids] } : {}) }))
+
+/** Backup: validated import. An invalid item rejects the whole section; an existing network + address is skipped. */
+export function importCollections(incoming: unknown[], apply: boolean): { total: number; existing: number } {
+  const list = load()
+  const seen = new Set(list.map((c) => `${c.network}:${c.address}`))
+  const add: NftCollection[] = []
+  let existing = 0
+  for (const raw of incoming as any[]) {
+    const address = String(raw?.address ?? '')
+    const ids = raw?.ids === undefined ? [] : raw.ids
+    if (!raw || !NETWORKS[raw.network as NetworkId] || !TronWeb.isAddress(address) || !address.startsWith('T') || !Array.isArray(ids) || ids.length > 200 || !ids.every((i: unknown) => typeof i === 'string' && isTokenId(i)))
+      throw new Error('Backup contains an invalid NFT collection')
+    const key = `${raw.network}:${address}`
+    if (seen.has(key)) existing++
+    else {
+      seen.add(key)
+      add.push({
+        network: raw.network, address, name: String(raw.name ?? '').slice(0, 60), symbol: String(raw.symbol ?? '').slice(0, 30),
+        ...(ids.length ? { ids: [...new Set<string>(ids)] } : {})
+      })
+    }
+  }
+  if (apply && add.length) {
+    list.push(...add)
+    holdingsCache.clear()
+    persist()
+  }
+  return { total: incoming.length, existing }
+}
+
 export function removeCollection(network: NetworkId, address: string): NftCollectionState {
   const list = load()
   if (!list.some((c) => c.network === network && c.address === address)) throw new Error('Unknown collection')

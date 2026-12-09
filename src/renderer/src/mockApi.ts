@@ -1,6 +1,7 @@
 // Dev-only fake API for previewing the UI in a browser. Never used inside Electron.
 import { permissionHealth } from '../../shared/permissionHealth'
 import { normalizeAbi } from '../../shared/abi'
+import { BACKUP_SECTIONS, type BackupSectionId, type RestoreSelection } from '../../shared/types'
 import type { Balances, BackupPreview, BackupSelection, MnemonicInfo, NetworkCheck, NetworkId, NodeConfig, NodeState, PublicKey, TokenConfig, TokenState, VaultStatus } from '../../shared/types'
 import { DEFAULT_OPS } from '../../shared/operations'
 import { DEFAULT_ANOMALY_PARAMS, capAnomalies, detectAnomalies, severityCounts } from '../../shared/anomaly'
@@ -57,6 +58,7 @@ const SEED_VAULT_KEYS: PublicKey[] = [
   { id: 5, address: 'TGzz8gjYiYRqpfmDwnLxfgPuLVNmpCswVp', source: 'watch', canSign: false, label: 'co-signer' }
 ]
 let vaultKeys: PublicKey[] = EMPTY ? [] : SEED_VAULT_KEYS
+const MOCK_BACKUP_COUNTS: Record<BackupSectionId, number> = { recurring: 2, invoices: 3, nfts: 1, tokens: 2, nodes: 2, policies: 2 }
 /** time of the last backup export in this mock session (null = never), read by the checkup */
 let mockLastBackup: number | null = null
 let vault: VaultStatus = { exists: !EMPTY, unlocked: false, path: '/Users/you/projects/tron_wallet/vault.json', autoLockMinutes: 90 }
@@ -735,10 +737,13 @@ export function installMockApi() {
       if (vpw === 'wrong') return Promise.reject(new Error('Wrong password'))
       if (bpw.length < 12) return Promise.reject(new Error('Backup password must be at least 12 characters'))
       if (bpw === vpw) return Promise.reject(new Error('Use a backup password that differs from the vault password'))
-      if (!sel.mnemonicIds.length && !sel.keyIds.length && !sel.contacts) return Promise.reject(new Error('Nothing selected to back up'))
+      const sections: Partial<Record<BackupSectionId, number>> = {}
+      for (const id of BACKUP_SECTIONS) if (sel[id]) sections[id] = MOCK_BACKUP_COUNTS[id]
+      if (!sel.mnemonicIds.length && !sel.keyIds.length && !sel.contacts && !Object.keys(sections).length) return Promise.reject(new Error('Nothing selected to back up'))
       mockLastBackup = Date.now()
-      return wait({ path: '/Users/you/Documents/tron-wallet-backup-2026-12-09.json', seeds: sel.mnemonicIds.length, keys: sel.keyIds.length, contacts: sel.contacts ? 2 : 0 }, 500)
+      return wait({ path: '/Users/you/Documents/tron-wallet-backup-2026-12-09.json', seeds: sel.mnemonicIds.length, keys: sel.keyIds.length, contacts: sel.contacts ? 2 : 0, sections }, 500)
     },
+    backupCounts: () => wait({ ...MOCK_BACKUP_COUNTS, nodeKeys: 1 }),
     backupPick: () => wait({ name: 'tron-wallet-backup-2026-12-09.json' }),
     backupPreview: (bpw: string) =>
       bpw === 'wrong backup pw'
@@ -755,9 +760,22 @@ export function installMockApi() {
               { label: 'old savings', address: 'TJRabPrwbZy45sbavfcjinPJC18kjpRTv8', source: 'imported', exists: false },
               { label: 'co-signer', address: 'TGzz8gjYiYRqpfmDwnLxfgPuLVNmpCswVp', source: 'watch', exists: true }
             ],
-            contacts: { total: 3, existing: 1 }
+            contacts: { total: 3, existing: 1 },
+            sections: {
+              recurring: { total: 2, existing: 1 },
+              invoices: { total: 3, existing: 0 },
+              nfts: { total: 1, existing: 0 },
+              tokens: { total: 2, existing: 2 },
+              nodes: { total: 2, existing: 0, secrets: 1 },
+              policies: { total: 2, existing: 0, scheduled: 1 }
+            }
           }, 400),
-    backupRestore: () => wait({ seeds: 1, keys: 2, contacts: 2, skipped: 3 }, 600),
+    backupRestore: (_b: string, _v: string, sel?: RestoreSelection) => {
+      const sections: Partial<Record<BackupSectionId, number>> = {}
+      const left: Record<BackupSectionId, number> = { recurring: 1, invoices: 3, nfts: 1, tokens: 0, nodes: 2, policies: 2 }
+      for (const id of BACKUP_SECTIONS) if (sel?.[id] ?? true) sections[id] = left[id]
+      return wait({ seeds: sel?.wallet === false ? 0 : 1, keys: sel?.wallet === false ? 0 : 2, contacts: sel?.contacts === false ? 0 : 2, skipped: 3, sections }, 600)
+    },
     listNodes: () => wait(nodes),
     saveNode: (n: NodeConfig) => {
       const c = mockCheck(n)

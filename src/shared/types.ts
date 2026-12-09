@@ -6,7 +6,7 @@ import type { ResourcePrices, Suggestion } from './advisor'
 import type { SrRewards } from './voteModel'
 import type { Reminder } from './reminders'
 import type { RecurringInput, RecurringTemplate } from './recurring'
-import type { InvoiceInput, InvoiceView } from './invoices'
+import type { Invoice, InvoiceInput, InvoiceView } from './invoices'
 import type { LiveAlert, LiveAlertSettings } from './liveAlerts'
 import type { LedgerConfig } from './ledger'
 import type { TxLookup } from './txlookup'
@@ -687,12 +687,36 @@ export interface NodeTestResult {
   network?: NetworkCheck
 }
 
-/** Wallet backup file (ADR 0023). */
+/** Wallet backup file (ADR 0023, W41 sections). */
+export const BACKUP_SECTIONS = ['recurring', 'invoices', 'nfts', 'tokens', 'nodes', 'policies'] as const
+export type BackupSectionId = (typeof BACKUP_SECTIONS)[number]
 export interface BackupSelection {
   mnemonicIds: string[]
   /** single keys (random / imported / watch-only) by vault id */
   keyIds: number[]
   contacts: boolean
+  recurring?: boolean
+  invoices?: boolean
+  nfts?: boolean
+  tokens?: boolean
+  /** custom nodes (without API keys unless nodeKeys) */
+  nodes?: boolean
+  /** put node API keys into the file (secrets) */
+  nodeKeys?: boolean
+  policies?: boolean
+}
+/** Which parts of a backup to apply on restore. Unset = everything the file has, except node API keys. */
+export interface RestoreSelection {
+  /** seeds and single keys */
+  wallet?: boolean
+  contacts?: boolean
+  recurring?: boolean
+  invoices?: boolean
+  nfts?: boolean
+  tokens?: boolean
+  nodes?: boolean
+  nodeKeys?: boolean
+  policies?: boolean
 }
 export interface BackupKeyEntry {
   label: string
@@ -701,23 +725,50 @@ export interface BackupKeyEntry {
   privateKey?: string
   hd?: { mnemonicId: string; index: number }
 }
+/** a node as stored in a backup; apiKey is only present when the export ticked it */
+export interface BackupNode {
+  id: string
+  name: string
+  network: NetworkId
+  fullHost: string
+  apiKey?: string
+  apiKeyIn?: 'header' | 'url'
+  apiKeyHeader?: string
+  builtin?: boolean
+}
 export interface BackupData {
   createdAt: number
   mnemonics: { id: string; name: string; phrase: string; passphrase?: string; nextIndex: number }[]
   keys: BackupKeyEntry[]
   contacts?: Contact[]
+  recurring?: RecurringTemplate[]
+  invoices?: Invoice[]
+  nfts?: NftCollection[]
+  tokens?: TokenConfig[]
+  nodes?: BackupNode[]
+  policies?: Record<string, PolicyState>
+}
+export interface BackupSectionPreview {
+  total: number
+  existing: number
+  /** nodes: some entries carry an API key; policies: how many loosenings would be scheduled */
+  secrets?: number
+  scheduled?: number
 }
 export interface BackupPreview {
   createdAt: number
   seeds: { name: string; words: number; hasPassphrase: boolean; hdKeys: number; exists: boolean }[]
   keys: { label: string; address: string; source: BackupKeyEntry['source']; exists: boolean }[]
   contacts?: { total: number; existing: number }
+  sections?: Partial<Record<BackupSectionId, BackupSectionPreview>>
 }
 export interface BackupResult {
   seeds: number
   keys: number
   contacts: number
   skipped: number
+  /** imported count per new section */
+  sections?: Partial<Record<BackupSectionId, number>>
 }
 
 export interface Api {
@@ -747,11 +798,13 @@ export interface Api {
   revealPrivateKey(id: number, password: string): Promise<string>
   revealMnemonic(id: string, password: string): Promise<{ phrase: string; passphrase?: string }>
   /** save dialog in main; undefined when cancelled */
-  backupExport(sel: BackupSelection, vaultPassword: string, backupPassword: string): Promise<{ path: string; seeds: number; keys: number; contacts: number } | undefined>
+  backupExport(sel: BackupSelection, vaultPassword: string, backupPassword: string): Promise<{ path: string; seeds: number; keys: number; contacts: number; sections?: Partial<Record<BackupSectionId, number>> } | undefined>
+  /** item counts of the optional backup sections; nodeKeys = nodes holding an API key */
+  backupCounts(): Promise<Record<BackupSectionId, number> & { nodeKeys: number }>
   /** open dialog in main; the chosen path stays in main for this session. undefined when cancelled */
   backupPick(): Promise<{ name: string } | undefined>
   backupPreview(backupPassword: string): Promise<BackupPreview>
-  backupRestore(backupPassword: string, vaultPassword: string): Promise<BackupResult>
+  backupRestore(backupPassword: string, vaultPassword: string, sel?: RestoreSelection): Promise<BackupResult>
   onVaultChanged(cb: () => void): () => void
   listNodes(): Promise<NodeState>
   saveNode(node: NodeConfig): Promise<NodeState>

@@ -302,8 +302,29 @@ const invoiceInput = obj({
 const backupSelection = obj({
   mnemonicIds: arr(id, { max: 200 }),
   keyIds: arr(keyId, { max: 5000 }),
-  contacts: bool
+  contacts: bool,
+  recurring: optional(bool),
+  invoices: optional(bool),
+  nfts: optional(bool),
+  tokens: optional(bool),
+  nodes: optional(bool),
+  nodeKeys: optional(bool),
+  policies: optional(bool)
 })
+
+const restoreSelection = optional(
+  obj({
+    wallet: optional(bool),
+    contacts: optional(bool),
+    recurring: optional(bool),
+    invoices: optional(bool),
+    nfts: optional(bool),
+    tokens: optional(bool),
+    nodes: optional(bool),
+    nodeKeys: optional(bool),
+    policies: optional(bool)
+  })
+)
 
 const nftSettings = obj({ loadImages: bool, indexer: bool, ipfsGateway: str({ max: 2048 }) })
 
@@ -375,9 +396,10 @@ export const IPC_SCHEMAS: Record<string, ArgsSchema> = {
   revealMnemonic: [id, password],
   // backup / restore (file dialogs live in main; no path is accepted from the renderer)
   backupExport: [backupSelection, password, password],
+  backupCounts: none,
   backupPick: none,
   backupPreview: [password],
-  backupRestore: [password, password],
+  backupRestore: [password, password, restoreSelection],
   // nodes and network
   listNodes: none,
   saveNode: [nodeConfig],
