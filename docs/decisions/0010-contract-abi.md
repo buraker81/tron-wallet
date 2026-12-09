@@ -60,7 +60,8 @@ one encoding. `funcABIV2` / `encodeParamsV2ByABI` is not used: it mutates its ar
 
 Reads decode with the ABI outputs (types + names + tuple components) via the same coder, and `formatDecoded`
 (pure, shared) renders: integers as decimal strings, addresses as base58 (callback from main), bytes as hex, arrays as
-JSON, tuples as JSON objects keyed by component name (positional when unnamed). `ContractReadResult.decoded` gets an
+JSON, tuples as JSON objects keyed by component name (`_<index>` when unnamed). `ContractCallInput.inputs` (optional, the picked
+method's ABI inputs) travels with the call so the main process validates object-form tuples with the same names. `ContractReadResult.decoded` gets an
 optional `name`. Without an ABI the manual `outputs` string still works (tuples allowed there too).
 
 ## Method picker

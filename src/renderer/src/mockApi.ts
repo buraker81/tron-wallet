@@ -567,7 +567,7 @@ export function installMockApi() {
         abiLoaded.add(address)
         return wait({ address, name: address === USDT ? 'TetherToken' : 'KKUSDT', entries: normalizeAbi(entries), cached }, 400)
       }
-      if (address === 'TProxy111111111111111111111111111aaa') {
+      if (address === 'TProxy1111111111111111111111111aaa') {
         return wait({ address, entries: normalizeAbi([fn('implementation', 'view', [], [{ type: 'address' }]), fn('upgradeTo', 'nonpayable', [{ type: 'address' }]), { type: 'fallback', stateMutability: 'payable' }]), proxy: { reason: 'the ABI only has proxy functions (implementation, upgradeTo)', implementation: USDT }, cached: false }, 400)
       }
       return Promise.reject(new Error('No ABI published for this contract: paste the ABI JSON, or use the manual form'))
