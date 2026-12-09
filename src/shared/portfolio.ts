@@ -26,11 +26,22 @@ export interface PortfolioValue {
   total: number
   /** assets with a balance but no price (not in the total) */
   unpriced: number
+  /** TRX locked in stake 2.0 (staked, delegated out, unstaking) and its USD value (not in `total`) */
+  stakedTrx: number
+  staked?: number
+}
+
+/** TRX that belongs to the account but isn't liquid: staked (incl. delegated to others) and unstaking. */
+export function lockedTrx(b: Balances): number {
+  const frozen = (b.frozen ?? []).reduce((s, f) => s + f.amount, 0)
+  const delegated = (b.delegatedOut?.energy ?? 0) + (b.delegatedOut?.bandwidth ?? 0)
+  const unstaking = (b.unfreezing ?? []).reduce((s, u) => s + u.amount, 0)
+  return frozen + delegated + unstaking
 }
 
 /** Liquid balances only (TRX + listed tokens); staked / unstaking TRX is not included. */
 export function valueBalances(b: Balances, prices: PriceMap): PortfolioValue {
-  const out: PortfolioValue = { tokens: {}, total: 0, unpriced: 0 }
+  const out: PortfolioValue = { tokens: {}, total: 0, unpriced: 0, stakedTrx: lockedTrx(b) }
   const add = (amount: number | null, price: number | undefined): number | undefined => {
     if (amount === null || !(amount > 0)) return undefined
     if (price === undefined) {
@@ -43,12 +54,16 @@ export function valueBalances(b: Balances, prices: PriceMap): PortfolioValue {
   }
   out.trx = add(b.trx, prices['_'])
   for (const t of b.tokens ?? []) out.tokens[t.id] = add(t.balance, prices[t.address])
+  if (out.stakedTrx > 0 && prices['_'] !== undefined) out.staked = out.stakedTrx * prices['_']
   return out
 }
 
 /** Total over several addresses; `unpriced` is the sum of the unpriced assets. */
-export function sumValues(list: PortfolioValue[]): { total: number; unpriced: number } {
-  return list.reduce((s, v) => ({ total: s.total + v.total, unpriced: s.unpriced + v.unpriced }), { total: 0, unpriced: 0 })
+export function sumValues(list: PortfolioValue[]): { total: number; unpriced: number; staked: number } {
+  return list.reduce(
+    (s, v) => ({ total: s.total + v.total, unpriced: s.unpriced + v.unpriced, staked: s.staked + (v.staked ?? 0) }),
+    { total: 0, unpriced: 0, staked: 0 }
+  )
 }
 
 /** "$1,234.56"; tiny values keep significant digits instead of rounding to $0.00. */

@@ -73,3 +73,17 @@ describe('fmtUsd', () => {
     expect(fmtUsd(0.00123)).toBe('$0.0012')
   })
 })
+
+describe('staked value', () => {
+  it('values staked + delegated + unstaking TRX separately from the liquid total', async () => {
+    const { valueBalances, lockedTrx } = await import('../src/shared/portfolio')
+    const b: any = {
+      trx: 100, tokens: [], frozen: [{ type: 'ENERGY', amount: 50 }], unfreezing: [{ amount: 10, expireAt: 0 }],
+      delegatedOut: { energy: 20, bandwidth: 0 }
+    }
+    expect(lockedTrx(b)).toBe(80)
+    const v = valueBalances(b, { _: 0.5 })
+    expect(v.total).toBe(50)
+    expect(v.staked).toBe(40)
+  })
+})

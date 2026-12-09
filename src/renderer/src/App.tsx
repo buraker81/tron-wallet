@@ -523,7 +523,7 @@ export default function App() {
             {wallet && keys.length > 0 && Object.keys(prices?.prices ?? {}).length > 0 && (
               <span
                 className="wallet-total"
-                title={`Liquid TRX + listed tokens at market price (${prices?.stale ? 'stale: ' + prices.error : 'Tronscan'}). Staked TRX is not counted.${wallet.unpriced ? ` ${wallet.unpriced} asset(s) without a price are left out.` : ''}`}
+                title={`Liquid TRX + listed tokens at market price (${prices?.stale ? 'stale: ' + prices.error : 'Tronscan'}). Staked TRX is not counted${wallet.staked ? ` (with staked: ${fmtUsd(wallet.total + wallet.staked)})` : ''}.${wallet.unpriced ? ` ${wallet.unpriced} asset(s) without a price are left out.` : ''}`}
               >
                 {fmtUsd(wallet.total)}
                 {wallet.unpriced > 0 && ' +'}

@@ -50,6 +50,13 @@ export function BalancesPanel({ id, address, balances: b, prices, error, onRetry
               strong
             />
           )}
+          {value?.staked !== undefined && (
+            <Row
+              k="value incl. staked"
+              v={fmtUsd(value.total + value.staked)}
+              title={`plus ${fmt(value.stakedTrx)} trx staked / delegated / unstaking (${fmtUsd(value.staked)})`}
+            />
+          )}
           {prices && !prices.unsupported && !priced && prices.error && <Row k="value" v={`no price: ${prices.error}`} />}
           <Row k="energy" v={`${fmt(Math.max(0, b.energy.limit - b.energy.used), 0)} / ${fmt(b.energy.limit, 0)}`} />
           <Row
