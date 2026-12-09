@@ -11,7 +11,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { TronWeb, utils } from 'tronweb'
-import type { KeySource, MnemonicInfo, VaultStatus } from '../shared/types'
+import type { BackupData, BackupKeyEntry, BackupPreview, KeySource, MnemonicInfo, VaultStatus } from '../shared/types'
 import { parseHdIndex } from '../shared/hd'
 
 const scrypt = promisify(scryptCb) as (pw: string, salt: Buffer, len: number, opts: object) => Promise<Buffer>
@@ -107,16 +107,16 @@ let blockedUntil = 0
 /** Delay after the n-th consecutive failed check: 0.5 s, doubling, capped at 30 s. */
 export const failDelayMs = (n: number): number => (n <= 0 ? 0 : Math.min(500 * 2 ** (n - 1), 30_000))
 
-function checkNotBlocked(): void {
+export function checkNotBlocked(): void {
   const wait = blockedUntil - Date.now()
   if (wait > 0) throw new Error(`Too many failed attempts. Try again in ${Math.ceil(wait / 1000)} s`)
 }
-function failed(): never {
+export function failed(): never {
   failures++
   blockedUntil = Date.now() + failDelayMs(failures)
   throw new Error('Wrong password')
 }
-function succeeded(): void {
+export function succeeded(): void {
   failures = 0
   blockedUntil = 0
 }
@@ -171,7 +171,7 @@ function checkPassword(password: string): void {
 }
 
 /** Re-derive from a typed password and compare to the session key (for reveal / change password). */
-async function verifyPassword(password: string): Promise<void> {
+export async function verifyPassword(password: string): Promise<void> {
   checkNotBlocked()
   const s = requireUnlocked()
   const k = await deriveKey(password, Buffer.from(s.file.kdf.salt, 'hex'), s.file.kdf)
@@ -460,4 +460,103 @@ export async function revealMnemonic(id: string, password: string): Promise<{ ph
   const m = requireUnlocked().data.mnemonics.find((x) => x.id === id)
   if (!m) throw new Error('Mnemonic not found')
   return { phrase: m.phrase, passphrase: m.passphrase }
+}
+
+// ---------- backup (see docs/decisions/0023-backup.md) ----------
+
+/** Secrets of the selected seeds (with their HD keys, address + index only) and single keys. Needs an unlocked vault. */
+export function exportForBackup(sel: { mnemonicIds: string[]; keyIds: number[] }): Pick<BackupData, 'mnemonics' | 'keys'> {
+  const s = requireUnlocked()
+  const mnemonics = s.data.mnemonics
+    .filter((m) => sel.mnemonicIds.includes(m.id))
+    .map((m) => ({ id: m.id, name: m.name, phrase: m.phrase, passphrase: m.passphrase, nextIndex: m.nextIndex }))
+  const keys: BackupKeyEntry[] = []
+  for (const k of s.data.keys) {
+    if (k.hd) {
+      if (sel.mnemonicIds.includes(k.hd.mnemonicId))
+        keys.push({ label: k.label, address: k.address, source: 'hd', hd: { mnemonicId: k.hd.mnemonicId, index: k.hd.index } })
+    } else if (sel.keyIds.includes(k.id)) {
+      keys.push({ label: k.label, address: k.address, source: k.source as BackupKeyEntry['source'], privateKey: k.privateKey })
+    }
+  }
+  return { mnemonics, keys }
+}
+
+const normPhrase = (p: unknown): string => String(p ?? '').trim().toLowerCase().split(/\s+/).join(' ')
+
+/**
+ * Validate a decrypted backup against the open vault and import what is missing (apply = true), or just report
+ * (apply = false). Everything is validated before anything is written: a stored key whose private key does not give
+ * its address, or an HD key that does not re-derive, rejects the whole backup. Existing entries are skipped.
+ */
+export function importBackupData(d: BackupData, apply: boolean): Pick<BackupPreview, 'seeds' | 'keys'> {
+  const s = requireUnlocked()
+  const idMap = new Map<string, string>() // backup mnemonic id -> vault mnemonic id
+  const fresh: StoredMnemonic[] = []
+  const seeds: BackupPreview['seeds'] = []
+  const seenIds = new Set<string>()
+  for (const m of d.mnemonics) {
+    if (typeof m.id !== 'string' || seenIds.has(m.id)) throw new Error('Backup is malformed (seed ids)')
+    seenIds.add(m.id)
+    const phrase = normPhrase(m.phrase)
+    if (!ethers.isValidMnemonic(phrase)) throw new Error(`Backup seed "${m.name}" is not a valid BIP39 mnemonic`)
+    const nextIndex = Number.isInteger(m.nextIndex) && m.nextIndex >= 0 ? m.nextIndex : 0
+    const have = s.data.mnemonics.find((x) => x.phrase === phrase && (x.passphrase || '') === (m.passphrase || ''))
+    if (have) idMap.set(m.id, have.id)
+    else {
+      const id = randomBytes(6).toString('hex')
+      idMap.set(m.id, id)
+      fresh.push({ id, name: String(m.name || 'seed'), phrase, passphrase: m.passphrase || undefined, nextIndex, createdAt: Date.now() })
+    }
+    seeds.push({ name: String(m.name || 'seed'), words: phrase.split(' ').length, hasPassphrase: !!m.passphrase, hdKeys: 0, exists: !!have })
+  }
+
+  const toAdd: Omit<VaultKey, 'id' | 'createdAt'>[] = []
+  const keys: BackupPreview['keys'] = []
+  const addrs = new Set(s.data.keys.map((k) => k.address))
+  for (const k of d.keys) {
+    let key: Omit<VaultKey, 'id' | 'createdAt'>
+    if (k.source === 'hd') {
+      const src = d.mnemonics.find((m) => m.id === k.hd?.mnemonicId)
+      if (!src || !k.hd || !Number.isInteger(k.hd.index) || k.hd.index < 0) throw new Error(`Backup key ${k.address} has no valid seed`)
+      const acc: any = TronWeb.fromMnemonic(normPhrase(src.phrase), TRON_PATH(k.hd.index), src.passphrase ?? null)
+      if (acc.address !== k.address) throw new Error(`Backup key ${k.address} does not match its seed at index ${k.hd.index}`)
+      key = {
+        label: String(k.label ?? ''), address: k.address, privateKey: acc.privateKey.replace(/^0x/, ''), source: 'hd',
+        hd: { mnemonicId: idMap.get(src.id)!, index: k.hd.index, path: TRON_PATH(k.hd.index) }
+      }
+      seeds[d.mnemonics.indexOf(src)].hdKeys++
+    } else if (k.source === 'random' || k.source === 'imported') {
+      const pk = String(k.privateKey ?? '').replace(/^0x/, '')
+      if (!/^[0-9a-fA-F]{64}$/.test(pk) || TronWeb.address.fromPrivateKey(pk) !== k.address)
+        throw new Error(`Backup key ${k.address}: private key does not match the address`)
+      key = { label: String(k.label ?? ''), address: k.address, privateKey: pk.toLowerCase(), source: k.source }
+    } else if (k.source === 'watch') {
+      if (!TronWeb.isAddress(k.address) || !String(k.address).startsWith('T')) throw new Error(`Backup watch-only address is invalid: ${k.address}`)
+      key = { label: String(k.label ?? ''), address: k.address, source: 'watch' }
+    } else throw new Error('Backup contains an unknown key type')
+    const exists = addrs.has(key.address)
+    keys.push({ label: key.label, address: key.address, source: k.source, exists })
+    if (!exists) {
+      addrs.add(key.address)
+      toAdd.push(key)
+    }
+  }
+
+  if (apply) {
+    s.data.mnemonics.push(...fresh)
+    for (const k of toAdd) {
+      addKey({ ...k, label: k.label || k.source })
+      if (k.hd) {
+        const m = s.data.mnemonics.find((x) => x.id === k.hd!.mnemonicId)!
+        m.nextIndex = Math.max(m.nextIndex, k.hd.index + 1)
+      }
+    }
+    for (const m of d.mnemonics) {
+      const mine = s.data.mnemonics.find((x) => x.id === idMap.get(m.id))!
+      if (Number.isInteger(m.nextIndex)) mine.nextIndex = Math.max(mine.nextIndex, m.nextIndex)
+    }
+    save()
+  }
+  return { seeds, keys }
 }

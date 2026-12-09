@@ -83,3 +83,27 @@ export function deleteContact(id: string): ContactState {
   list.splice(at, 1)
   return persist()
 }
+
+export const exportContacts = (): Contact[] => load().map((c) => ({ ...c }))
+
+/** Backup (ADR 0023): validated import. Skips contacts whose address is already saved on an overlapping network. */
+export function importContacts(incoming: Contact[], apply: boolean): { total: number; existing: number } {
+  const list = load()
+  let existing = 0
+  const add: Contact[] = []
+  for (const c of incoming) {
+    const label = String(c?.label ?? '').trim().slice(0, 40)
+    const raw = String(c?.address ?? '').trim()
+    if (!label || !TronWeb.isAddress(raw)) throw new Error('Backup contains an invalid contact')
+    const address = raw.startsWith('T') ? raw : TronWeb.address.fromHex(raw)
+    const network = NETWORK_VALUES.includes(c.network) ? c.network : 'any'
+    const clash = [...list, ...add].some((x) => x.address === address && (x.network === network || x.network === 'any' || network === 'any'))
+    if (clash) existing++
+    else add.push({ id: newId(), label, address, network, note: String(c.note ?? '').trim() })
+  }
+  if (apply && add.length) {
+    list.push(...add)
+    persist()
+  }
+  return { total: incoming.length, existing }
+}

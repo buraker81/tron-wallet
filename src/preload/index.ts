@@ -4,7 +4,7 @@ const channels = [
   'listKeys', 'vaultStatus', 'vaultCreate', 'vaultUnlock', 'vaultLock', 'vaultChangePassword',
   'listMnemonics', 'createMnemonic', 'importMnemonic', 'deriveNext', 'deriveAt', 'createRandomKey',
   'importPrivateKey', 'addWatchOnly', 'importKeysFile', 'renameKey', 'deleteKey',
-  'revealPrivateKey', 'revealMnemonic',
+  'revealPrivateKey', 'revealMnemonic', 'backupExport', 'backupPick', 'backupPreview', 'backupRestore',
   'listNodes', 'saveNode', 'deleteNode', 'selectNode', 'testNode', 'checkNode',
   'getNetwork', 'setNetwork', 'balances', 'listSRs', 'srRewards', 'getPermissions',
   'sendTrx', 'sendToken', 'listTokens', 'addToken', 'removeToken', 'stake', 'unstake', 'withdrawUnfrozen', 'vote', 'cancelUnstakes', 'delegationInfo', 'getMemoFee', 'estimateTx', 'rewardInfo', 'claimRewards', 'liveSet', 'alertsConfigure', 'remindersFor', 'prices', 'historyQuery', 'historyAnomalies', 'historyExport', 'advice', 'historySync', 'historyStop', 'historyClear', 'balanceHistory', 'txReceipt', 'inspectTx', 'getOffline', 'setOffline', 'buildUnsigned', 'saveTxFile', 'openTxFile', 'signTx', 'broadcastTx', 'inboxList', 'inboxAdd', 'inboxRemove', 'delegate', 'undelegate',

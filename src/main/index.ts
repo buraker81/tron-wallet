@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path'
 import { existsSync, mkdirSync } from 'node:fs'
 import { listKeys, keysPath, loadFileKeys } from './key'
 import * as vault from './vault'
+import * as backup from './backup'
 import * as tron from './tron'
 import * as nodes from './nodes'
 import * as multisig from './multisig'
@@ -157,6 +158,10 @@ app.whenReady().then(() => {
   handle('deleteKey', vault.deleteKey)
   handle('revealPrivateKey', vault.revealPrivateKey)
   handle('revealMnemonic', vault.revealMnemonic)
+  handle('backupExport', backup.backupExport)
+  handle('backupPick', backup.backupPick)
+  handle('backupPreview', backup.backupPreview)
+  handle('backupRestore', backup.backupRestore)
   handle('listNodes', nodes.listNodes)
   handle('saveNode', nodes.saveNode)
   handle('deleteNode', nodes.deleteNode)

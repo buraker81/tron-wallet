@@ -1,7 +1,7 @@
 // Dev-only fake API for previewing the UI in a browser. Never used inside Electron.
 import { permissionHealth } from '../../shared/permissionHealth'
 import { normalizeAbi } from '../../shared/abi'
-import type { Balances, MnemonicInfo, NetworkCheck, NetworkId, NodeConfig, NodeState, PublicKey, TokenConfig, TokenState, VaultStatus } from '../../shared/types'
+import type { Balances, BackupPreview, BackupSelection, MnemonicInfo, NetworkCheck, NetworkId, NodeConfig, NodeState, PublicKey, TokenConfig, TokenState, VaultStatus } from '../../shared/types'
 import { DEFAULT_OPS } from '../../shared/operations'
 import { DEFAULT_ANOMALY_PARAMS, detectAnomalies, severityCounts } from '../../shared/anomaly'
 import { advise } from '../../shared/advisor'
@@ -442,6 +442,32 @@ export function installMockApi() {
     deleteKey: (id: number) => wait((vaultKeys = vaultKeys.filter((k) => k.id !== id), changed())),
     revealPrivateKey: (_id: number, pw: string) => (pw === 'wrong' ? Promise.reject(new Error('Wrong password')) : wait('9f1c'.repeat(16), 300)),
     revealMnemonic: () => wait({ phrase: PHRASE }, 300),
+    backupExport: (sel: BackupSelection, vpw: string, bpw: string) => {
+      if (vpw === 'wrong') return Promise.reject(new Error('Wrong password'))
+      if (bpw.length < 12) return Promise.reject(new Error('Backup password must be at least 12 characters'))
+      if (bpw === vpw) return Promise.reject(new Error('Use a backup password that differs from the vault password'))
+      if (!sel.mnemonicIds.length && !sel.keyIds.length && !sel.contacts) return Promise.reject(new Error('Nothing selected to back up'))
+      return wait({ path: '/Users/you/Documents/tron-wallet-backup-2026-12-09.json', seeds: sel.mnemonicIds.length, keys: sel.keyIds.length, contacts: sel.contacts ? 2 : 0 }, 500)
+    },
+    backupPick: () => wait({ name: 'tron-wallet-backup-2026-12-09.json' }),
+    backupPreview: (bpw: string) =>
+      bpw === 'wrong backup pw'
+        ? Promise.reject(new Error('Wrong password'))
+        : wait<BackupPreview>({
+            createdAt: Date.now() - 86400000,
+            seeds: [
+              { name: 'multisig', words: 12, hasPassphrase: false, hdKeys: 2, exists: true },
+              { name: 'cold seed', words: 24, hasPassphrase: true, hdKeys: 3, exists: false }
+            ],
+            keys: [
+              { label: 'multisig/0', address: 'TT2RHcg9JRU3LFx8sPukc9UizBYF8D44U2', source: 'hd', exists: true },
+              { label: 'cold seed/0', address: 'TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7', source: 'hd', exists: false },
+              { label: 'old savings', address: 'TJRabPrwbZy45sbavfcjinPJC18kjpRTv8', source: 'imported', exists: false },
+              { label: 'co-signer', address: 'TGzz8gjYiYRqpfmDwnLxfgPuLVNmpCswVp', source: 'watch', exists: true }
+            ],
+            contacts: { total: 3, existing: 1 }
+          }, 400),
+    backupRestore: () => wait({ seeds: 1, keys: 2, contacts: 2, skipped: 3 }, 600),
     listNodes: () => wait(nodes),
     saveNode: (n: NodeConfig) => {
       const c = mockCheck(n)

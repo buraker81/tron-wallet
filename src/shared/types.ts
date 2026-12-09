@@ -506,6 +506,39 @@ export interface NodeTestResult {
   network?: NetworkCheck
 }
 
+/** Wallet backup file (ADR 0023). */
+export interface BackupSelection {
+  mnemonicIds: string[]
+  /** single keys (random / imported / watch-only) by vault id */
+  keyIds: number[]
+  contacts: boolean
+}
+export interface BackupKeyEntry {
+  label: string
+  address: string
+  source: 'hd' | 'random' | 'imported' | 'watch'
+  privateKey?: string
+  hd?: { mnemonicId: string; index: number }
+}
+export interface BackupData {
+  createdAt: number
+  mnemonics: { id: string; name: string; phrase: string; passphrase?: string; nextIndex: number }[]
+  keys: BackupKeyEntry[]
+  contacts?: Contact[]
+}
+export interface BackupPreview {
+  createdAt: number
+  seeds: { name: string; words: number; hasPassphrase: boolean; hdKeys: number; exists: boolean }[]
+  keys: { label: string; address: string; source: BackupKeyEntry['source']; exists: boolean }[]
+  contacts?: { total: number; existing: number }
+}
+export interface BackupResult {
+  seeds: number
+  keys: number
+  contacts: number
+  skipped: number
+}
+
 export interface Api {
   listKeys(): Promise<{ keys: PublicKey[]; error?: string; path: string }>
   vaultStatus(): Promise<VaultStatus>
@@ -526,6 +559,12 @@ export interface Api {
   deleteKey(id: number): Promise<void>
   revealPrivateKey(id: number, password: string): Promise<string>
   revealMnemonic(id: string, password: string): Promise<{ phrase: string; passphrase?: string }>
+  /** save dialog in main; undefined when cancelled */
+  backupExport(sel: BackupSelection, vaultPassword: string, backupPassword: string): Promise<{ path: string; seeds: number; keys: number; contacts: number } | undefined>
+  /** open dialog in main; the chosen path stays in main for this session. undefined when cancelled */
+  backupPick(): Promise<{ name: string } | undefined>
+  backupPreview(backupPassword: string): Promise<BackupPreview>
+  backupRestore(backupPassword: string, vaultPassword: string): Promise<BackupResult>
   onVaultChanged(cb: () => void): () => void
   listNodes(): Promise<NodeState>
   saveNode(node: NodeConfig): Promise<NodeState>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { MnemonicInfo, PublicKey, VaultStatus } from '../../../shared/types'
 import { Status, Field, short } from '../ui'
+import { BackupSection } from './VaultBackup'
 import { formatRanges, hdGaps, parseHdIndex } from '../../../shared/hd'
 
 // ---------- small building blocks ----------
@@ -196,7 +197,7 @@ export function UnlockModal({ onClose }: { onClose: () => void }) {
 
 // ---------- manage: seeds, keys, settings ----------
 
-type Section = 'hd' | 'keys' | 'settings'
+type Section = 'hd' | 'keys' | 'backup' | 'settings'
 
 export function VaultModal({ status, onClose, onCreated }: {
   status: VaultStatus
@@ -210,14 +211,15 @@ export function VaultModal({ status, onClose, onCreated }: {
     <>
       <Modal title="vault" onClose={onClose} wide>
         <nav className="tabs">
-          {(['hd', 'keys', 'settings'] as Section[]).map((s) => (
+          {(['hd', 'keys', 'backup', 'settings'] as Section[]).map((s) => (
             <button key={s} className={s === section ? 'on' : ''} onClick={() => setSection(s)}>
-              {s === 'hd' ? 'hd seeds' : s === 'keys' ? 'single keys' : 'settings'}
+              {s === 'hd' ? 'hd seeds' : s === 'keys' ? 'single keys' : s === 'backup' ? 'backup' : 'settings'}
             </button>
           ))}
         </nav>
         {section === 'hd' && <HdSection onCreated={onCreated} showSecret={setSecret} />}
         {section === 'keys' && <KeysSection onCreated={onCreated} />}
+        {section === 'backup' && <BackupSection />}
         {section === 'settings' && <SettingsSection status={status} />}
       </Modal>
       {secret && <SecretModal {...secret} onClose={() => setSecret(undefined)} />}
