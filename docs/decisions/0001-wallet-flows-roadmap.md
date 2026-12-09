@@ -337,3 +337,15 @@ Decisions:
 - W33: no background signing, ever; templates live in a local JSON next to contacts; due dates in local time.
 - W34: import never overwrites silently (preview with new / changed / identical); lookalike check against existing
   contacts on import.
+
+## Phase 12 (decided 2026-12-09)
+
+| # | Workstream | Owner | Branch |
+|---|---|---|---|
+| W35 | IPC hardening: every `handle()` validates its arguments in main (types, lengths, address / txid / amount formats) with one shared validator; renderer is treated as untrusted (XSS → IPC); audit `shell.openExternal`, file dialogs, CSP, `webPreferences` | agent (sonnet) | `w35-ipc` |
+| W36 | Test reliability: find the intermittent `npm test` failures (unnamed failing file, "Electron failed to install"), isolate scratch files per test file, make vault / backup tests not depend on order; CI-ready scripts (`npm run check` = build + test + e2e) | agent (sonnet) | `w36-tests` |
+
+Decisions:
+- W35: validation lives next to the handler registration (`src/main/ipcSchema.ts`), pure and unit-tested; a bad
+  call returns `{ok:false, error}` like any other failure and is logged once. No new dependency (no zod).
+- W36: no behaviour change in the app; every fix explained in the final report.
