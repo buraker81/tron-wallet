@@ -445,6 +445,7 @@ export const IPC_SCHEMAS: Record<string, ArgsSchema> = {
   // history cache
   historyQuery: [A, historyQuery],
   historyAnomalies: [A, num({ int: true, min: 1, max: 36500 }), anomalyParams],
+  counterparties: [A, obj({ days: num({ int: true, min: 0, max: 36500 }), by: oneOf('count', 'trx', 'usdt'), limit: num({ int: true, min: 1, max: 100 }) })],
   historyExport: [A, obj({ days: num({ int: true, min: 1, max: 36500 }), filters, anomaly: anomalyParams })],
   portfolioHistory: [oneOf('30d', '90d', '1y'), bool],
   accountingPreview: [A, accountingRange],

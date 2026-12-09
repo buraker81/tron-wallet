@@ -23,6 +23,7 @@ import { whenIdle } from './idle'
 import { batchText, type RecurringTemplate } from '../../shared/recurring'
 import type { Reminder } from '../../shared/reminders'
 import type { LookupRequest } from './components/Lookup'
+import type { HistoryFilterRequest } from './components/Counterparties'
 import { parseTxRef } from '../../shared/txlookup'
 import type { CheckupFix } from '../../shared/checkup'
 
@@ -161,6 +162,11 @@ export default function App() {
   const [priceResult, setPriceResult] = useState<PriceResult>()
   const [showPalette, setShowPalette] = useState(false)
   const [lookupReq, setLookupReq] = useState<LookupRequest>()
+  const [historyReq, setHistoryReq] = useState<(HistoryFilterRequest & { nonce: number }) | undefined>()
+  const openHistoryFor = (r: HistoryFilterRequest) => {
+    setHistoryReq((x) => ({ ...r, nonce: (x?.nonce ?? 0) + 1 }))
+    setTab('history')
+  }
   const openLookup = (txid: string) => {
     setLookupReq((r) => ({ txid, nonce: (r?.nonce ?? 0) + 1 }))
     setTab('lookup')
@@ -936,9 +942,9 @@ export default function App() {
                     onInboxCount={setInboxCount}
                   />
                 )}
-                {!offlineBlocked && tab === 'history' && <History from={selected} keys={keys} network={network} balances={bal} onLookup={openLookup} />}
+                {!offlineBlocked && tab === 'history' && <History from={selected} keys={keys} network={network} balances={bal} onLookup={openLookup} request={historyReq} />}
                 {!offlineBlocked && tab === 'insights' && (
-                  <Insights from={selected} keys={keys} network={network} onTab={(t) => setTab(t as Tab)} balances={bal} reminders={reminders} onOpenReminder={openReminder} />
+                  <Insights from={selected} keys={keys} network={network} onTab={(t) => setTab(t as Tab)} onFilterHistory={openHistoryFor} balances={bal} reminders={reminders} onOpenReminder={openReminder} />
                 )}
                 {!offlineBlocked && tab === 'checkup' && <Checkup network={network} vaultKey={checkupKey} onFix={openFix} />}
                 {!offlineBlocked && tab === 'policies' && <Policies from={selected} network={network} vaultKey={checkupKey} />}

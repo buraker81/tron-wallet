@@ -148,13 +148,15 @@ function useHistory(
   }
 }
 
-export function History({ from, keys, network, balances, onLookup }: {
+export function History({ from, keys, network, balances, onLookup, request }: {
   from: PublicKey
   keys: PublicKey[]
   network: NetworkId
   balances?: Balances
   /** open the tx in the lookup tab */
   onLookup?: (txid: string) => void
+  /** W47: a counterparty to filter by (search text + range); `nonce` makes a repeated request count */
+  request?: { search: string; range: RangeId; nonce: number }
 }) {
   const [range, setRange] = useState<RangeId>('90d')
   /** 'trx' or a listed token's contract / TRC10 id */
@@ -166,6 +168,16 @@ export function History({ from, keys, network, balances, onLookup }: {
   const [accounting, setAccounting] = useState(false)
   const [trxDaily, setTrxDaily] = useState<{ points: BalancePoint[]; source: string; error?: string }>()
   const days = RANGES.find((r) => r.id === range)!.days
+
+  // W47: opened from the counterparties table: search the address, same range, no other filters
+  const requested = useRef(0)
+  useEffect(() => {
+    if (!request || request.nonce === requested.current) return
+    requested.current = request.nonce
+    setRange(request.range)
+    setSearch(request.search)
+    setFilters({ ...EMPTY_FILTERS, search: request.search })
+  }, [request?.nonce])
 
   // typing in search waits a moment before querying
   useEffect(() => {

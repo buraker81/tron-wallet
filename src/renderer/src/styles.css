@@ -647,3 +647,12 @@ label.check.align-end { padding-bottom: var(--s2); }
 .accounting-preview table.nodes th.num, .accounting-preview table.nodes td.num { text-align: right; white-space: nowrap; }
 .chart .line.approx { stroke-dasharray: 5 4; }
 .chart .gap-tick { stroke: var(--muted); stroke-width: 1; }
+
+/* counterparties (W47): in / out bars, one hue per direction, values always printed beside */
+.cp-table td { vertical-align: top; }
+.cp-bars { min-width: 200px; }
+.cp-bar-row { display: flex; align-items: center; gap: var(--s2); height: 16px; }
+.cp-track { display: inline-block; width: 80px; height: 6px; flex: none; }
+.cp-bar { display: block; height: 100%; min-width: 1px; }
+.cp-bar.in { background: var(--ok); }
+.cp-bar.out { background: var(--ink-2); }

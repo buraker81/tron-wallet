@@ -264,6 +264,7 @@ app.whenReady().then(() => {
   handle('prices', () => prices.getPrices())
   handle('historyQuery', historyCache.historyQuery)
   handle('historyAnomalies', historyCache.historyAnomalies)
+  handle('counterparties', historyCache.counterparties)
   handle('historyExport', historyCache.historyExport)
   handle('portfolioHistory', portfolio.portfolioHistory)
   handle('accountingPreview', accounting.accountingPreview)

@@ -349,6 +349,38 @@ export interface FeeEstimate {
 /** Tx type key used by the history filters, see shared/txtypes.ts (e.g. 'transfer', 'delegate', 'account-create'). */
 export type HistoryKind = string
 
+/** W47 / ADR 0044: volume of one token with one counterparty (`token` is 'trx' or the contract / TRC10 id) */
+export interface CounterpartyFlow {
+  token: string
+  unit: string
+  in: number
+  out: number
+}
+
+export type CounterpartySort = 'count' | 'trx' | 'usdt'
+
+export interface Counterparty {
+  address: string
+  /** txs with this address (both directions, failed ones included) */
+  count: number
+  countIn: number
+  countOut: number
+  /** TRX, USDT, then the other tokens by volume; successful txs only */
+  flows: CounterpartyFlow[]
+  /** TRX fees this account paid on txs with it */
+  feeTrx: number
+  first: number
+  last: number
+}
+
+export interface CounterpartyResult {
+  rows: Counterparty[]
+  /** distinct counterparties in the range */
+  distinct: number
+  /** false when nothing was ever synced for the account */
+  known: boolean
+}
+
 export interface HistoryItem {
   txid: string
   time: number
@@ -875,6 +907,8 @@ export interface Api {
   lookupTx(input: string): Promise<TxLookup>
   /** anomalies over the cached history in the last `days` days: newest 300 per severity + counts / total of the range */
   historyAnomalies(address: string, days: number, params?: Partial<AnomalyParams>): Promise<AnomalyResult>
+  /** top counterparties from the local history cache (days 0 = all), no network */
+  counterparties(address: string, q: { days: number; by: CounterpartySort; limit: number }): Promise<CounterpartyResult>
   /** rows of the range + filters as CSV (accounting export) */
   historyExport(address: string, q: { days: number; filters: Filters; anomaly?: Partial<AnomalyParams> }): Promise<string>
   /** W44: USD value per day of the signable accounts (mainnet), ADR 0041; sends addresses to Tronscan (daily TRX balance) */

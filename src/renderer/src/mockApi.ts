@@ -6,6 +6,8 @@ import type { Balances, BackupPreview, BackupSelection, MnemonicInfo, NetworkChe
 import { DEFAULT_OPS } from '../../shared/operations'
 import { DEFAULT_ANOMALY_PARAMS, capAnomalies, detectAnomalies, severityCounts } from '../../shared/anomaly'
 import { advise } from '../../shared/advisor'
+import { HistoryColumns, buildMergedSteps, counterpartiesSteps } from '../../shared/historyColumns'
+import { runSync } from '../../shared/chunked'
 import {
   DAY_MS, emptyPolicy, evaluate, requestChange, sanitizePolicy, settle,
   type Intent, type Policy, type PolicyState, type SpendRecord
@@ -956,6 +958,14 @@ export function installMockApi() {
     },
     historyAnomalies: (_a: string, days: number, params: any) =>
       wait(capAnomalies(mockAnomalies(params).filter((a) => a.time >= Date.now() - days * 864e5)), 120),
+    counterparties: (a: string, q: { days: number; by: any; limit: number }) => {
+      const cols = new HistoryColumns()
+      for (const x of mockAll) cols.set('all', x.txid, structuredClone(x))
+      mockTrc20.forEach((x, i) => cols.set('trc20', `${x.txid}:${i}`, structuredClone(x)))
+      const view = runSync(buildMergedSteps(cols))
+      const r = runSync(counterpartiesSteps(cols, view, { from: q.days > 0 ? Date.now() - q.days * 864e5 : 0, self: a, by: q.by, limit: q.limit }))
+      return wait({ ...r, known: true }, 90)
+    },
     advice: (a: string) => {
       const b: Balances = balances[a] ?? bal(a, 0, 0, false)
       const window = totals(inRange(mergeFeeds(mockAll, mockTrc20), 30))

@@ -94,3 +94,11 @@ for (const m of MODALS) {
     await scan(page, `${info.project.name} modal ${m.name}`)
   })
 }
+
+test('axe: insights with the counterparties section loaded', async ({ page }, info) => {
+  await open(page)
+  await page.locator('nav[aria-label="tab groups"] button').nth(3).click()
+  await page.locator('nav[aria-label="tabs"] button', { hasText: 'insights' }).click()
+  await expect(page.locator('section.sec', { has: page.getByRole('heading', { name: 'counterparties' }) }).locator('tbody tr').first()).toBeVisible()
+  await scan(page, `${info.project.name} insights counterparties`)
+})

@@ -467,3 +467,30 @@ test('backup: sections are ticked on export and on restore, node api keys need t
   await expect(dlg).not.toContainText('invoices,')
   expect(errors.filter((e) => !/Failed to load resource|favicon/i.test(e))).toEqual([])
 })
+
+// ---- W47: counterparties (ADR 0044) ----
+
+test('counterparties: table in insights, sort and range controls, filter history opens history on the address', async ({ page }) => {
+  const errors = await open(page)
+  await page.locator('nav[aria-label="tab groups"] button').nth(3).click()
+  await page.locator('nav[aria-label="tabs"] button', { hasText: 'insights' }).click()
+  const sec = page.locator('section.sec', { has: page.getByRole('heading', { name: 'counterparties' }) })
+  const rows = sec.locator('tbody tr')
+  await expect(rows.first()).toBeVisible()
+  expect(await rows.count()).toBeGreaterThan(0)
+  // the full address is in the tooltip of the short one
+  const addr = await rows.first().locator('.mono').first().getAttribute('title')
+  expect(addr).toMatch(/^T[1-9A-Za-z]{20,}/)
+  await sec.getByRole('button', { name: 'trx', exact: true }).click()
+  await expect(sec.getByRole('button', { name: 'trx', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await sec.getByRole('button', { name: '30d' }).click()
+  await expect(sec.getByRole('button', { name: '30d' })).toHaveAttribute('aria-pressed', 'true')
+  await sec.getByRole('button', { name: 'all', exact: true }).click()
+  const first = sec.locator('tbody tr').first()
+  await expect(first).toBeVisible()
+  const full = await first.locator('.mono').first().getAttribute('title')
+  await first.getByRole('button', { name: /filter history/ }).click()
+  await expect(page.locator('nav[aria-label="tabs"] button[aria-current="page"]')).toHaveText('history')
+  await expect(page.getByLabel('search history')).toHaveValue(full!)
+  expect(errors.filter((e) => !/Failed to load resource|favicon/i.test(e))).toEqual([])
+})

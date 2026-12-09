@@ -14,6 +14,7 @@ import { RANGES, type RangeId } from '../../../shared/historyData'
 import { loadAnomalyParams, saveAnomalyParams } from '../anomalyParams'
 import { Loading, Status, TxContext, fmt, short } from '../ui'
 import { PortfolioHistory } from './PortfolioHistory'
+import { Counterparties, type HistoryFilterRequest } from './Counterparties'
 
 const PARAM_INFO: { key: keyof AnomalyParams; label: string }[] = [
   { key: 'poisonPrefix', label: 'lookalike: leading chars' },
@@ -42,7 +43,8 @@ export function Insights({
   onTab,
   balances,
   reminders = [],
-  onOpenReminder
+  onOpenReminder,
+  onFilterHistory
 }: {
   from?: PublicKey
   keys: PublicKey[]
@@ -51,6 +53,8 @@ export function Insights({
   balances?: Balances
   reminders?: Reminder[]
   onOpenReminder?: (r: Reminder) => void
+  /** open the history tab filtered by a counterparty */
+  onFilterHistory?: (r: HistoryFilterRequest) => void
 }) {
   const { perms } = useContext(TxContext)
   // watch-only account (and no permission key held here): insights describe it, actions are someone else's
@@ -69,6 +73,7 @@ export function Insights({
   const [error, setError] = useState<string>()
   const [adviceError, setAdviceError] = useState<string>()
   const [syncing, setSyncing] = useState(false)
+  const [syncs, setSyncs] = useState(0)
   const [explorer, setExplorer] = useState('')
   const address = from?.address ?? ''
   const days = RANGES.find((r) => r.id === range)!.days
@@ -114,6 +119,7 @@ export function Insights({
       setError(e.message)
     } finally {
       setSyncing(false)
+      setSyncs((n) => n + 1)
       void loadAnoms()
       void loadAdvice()
     }
@@ -155,6 +161,8 @@ export function Insights({
       </div>
 
       <PortfolioHistory network={network} />
+
+      {onFilterHistory && <Counterparties address={address} network={network} keys={keys} onFilterHistory={onFilterHistory} refreshKey={syncs} />}
 
       {watching && (
         <div className="warn">
@@ -214,7 +222,7 @@ export function Insights({
             <span className="spacer" />
             <span className="muted small">last {advice!.windowDays} days</span>
           </div>
-          <div className="kv">
+          <dl className="kv">
             <div className="kv-row">
               <dt>txs with known fee</dt>
               <dd>{fmt(inc.txs, 0)}</dd>
@@ -241,7 +249,7 @@ export function Insights({
                 <dd className="warn">{fmt(inc.unknown, 0)} token transfers (loaded in the background after sync)</dd>
               </div>
             )}
-          </div>
+          </dl>
         </div>
       )}
 
@@ -405,7 +413,7 @@ function Planner({ prices, balances }: { prices: AdviceResult['prices']; balance
           </label>
         ))}
       </div>
-      <div className="kv">
+      <dl className="kv">
         <div className="kv-row">
           <dt>needed per day</dt>
           <dd>
@@ -428,7 +436,7 @@ function Planner({ prices, balances }: { prices: AdviceResult['prices']; balance
               : 'already covered'}
           </dd>
         </div>
-      </div>
+      </dl>
       <div className="muted small">
         Typical usage: usdt transfer ~65k energy (~130k to an address without usdt), ~345 bytes; trx transfer ~267 bytes.
       </div>

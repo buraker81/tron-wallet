@@ -44,6 +44,7 @@ import {
   anomalyView,
   ascendingOrder,
   buildMergedSteps,
+  counterpartiesSteps,
   dayNumbers,
   itemOf,
   mergedItem,
@@ -55,6 +56,7 @@ import {
   type ReceiptRow,
   type ScanResult
 } from '../shared/historyColumns'
+import type { CounterpartyResult, CounterpartySort } from '../shared/types'
 import { CSV_HEADER, historyCsvLine } from '../shared/historyCsv'
 import { runYielding, sortStable, type Steps } from '../shared/chunked'
 import { checkSenders, knownBlacklisted } from './intel'
@@ -863,6 +865,20 @@ export async function topCounterparties(address: string, limit: number): Promise
   })
   const addresses = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([a]) => c.str(a)!)
   return { addresses, known: true }
+}
+
+/**
+ * Top counterparties of an account over the last `days` days (0 = all) from the local cache, no network (W47, ADR
+ * 0044). One sliced pass over the columns. `known` is false when nothing was ever synced for the account.
+ */
+export async function counterparties(address: string, q: { days: number; by: CounterpartySort; limit: number }): Promise<CounterpartyResult> {
+  const network = getNetwork()
+  if (!hasRows(network, address)) return { rows: [], distinct: 0, known: false }
+  const acc = await account(network, address)
+  const view = await viewOf(acc)
+  const from = q.days > 0 ? Date.now() - q.days * 86_400_000 : 0
+  const r = await sliced(counterpartiesSteps(acc.cols, view, { from, self: address, by: q.by, limit: q.limit }))
+  return { ...r, known: true }
 }
 
 /**

@@ -12,7 +12,7 @@
  *
  * Pure: no Node / Electron imports.
  */
-import type { HistoryItem } from './types'
+import type { Counterparty, CounterpartyFlow, CounterpartySort, HistoryItem } from './types'
 import { ZERO_FEES, type FeeSplit } from './txtypes'
 import { OTHER_TOKENS, DAY, type FeeBucket, type Filters, type Totals, type TokenFlow, type SeriesPoint } from './historyData'
 import type { AnomalyInput } from './anomaly'
@@ -1078,3 +1078,127 @@ export function anomalyView(c: HistoryColumns, v: MergedView, rows: Int32Array):
 
 /** UTC day numbers of a dayList (same days as the strings). */
 export const dayNumbers = (days: string[]): number[] => days.map((d) => Math.floor(Date.parse(`${d}T00:00:00Z`) / DAY))
+
+// ---------- counterparties (W47, ADR 0044) ----------
+
+/**
+ * Per counterparty over the merged rows newer than `from`: tx counts, volume per token (TRX, USDT, others), fees paid
+ * by this account on those txs, first / last seen; the top `limit` by `by`. Same row model as `totalsAcc` (the merged
+ * row gives fee and `paid`, the overlaid token row gives counterparty / direction / token). Rows without a counterparty,
+ * with the account itself, or that are neither `in` nor `out` are skipped. Volume counts successful txs only. Sliced.
+ */
+export function* counterpartiesSteps(
+  c: HistoryColumns,
+  v: MergedView,
+  q: { from: number; self: string; by: CounterpartySort; limit: number },
+  slice = 16384
+): Steps<{ rows: Counterparty[]; distinct: number }> {
+  const n = rangeCount(v, c.time, q.from)
+  const size = c.strings.size
+  const self = c.strings.find(q.self)
+  const transferType = c.strings.find('Transfer')
+  const count = new Int32Array(size)
+  const countIn = new Int32Array(size)
+  const trxIn = new Float64Array(size)
+  const trxOut = new Float64Array(size)
+  const usdtIn = new Float64Array(size)
+  const usdtOut = new Float64Array(size)
+  const fee = new Float64Array(size)
+  const first = new Float64Array(size)
+  const last = new Float64Array(size)
+  const touched = new Int32Array(Math.min(n, size))
+  let distinct = 0
+  /** other tokens (sparse): cp -> token string id -> [unit id, in, out] */
+  const others = new Map<number, Map<number, [number, number, number]>>()
+  const order = v.order
+  const overlay = v.overlay
+  const cpCol = c.cp
+  const dirCol = c.dir
+  const timeCol = c.time
+  const flagsCol = c.flags
+  const feeRefCol = c.feeRef
+  const valueCol = c.value
+  const signCol = c.sign
+  const resultCol = c.result
+  const typeCol = c.type
+  const tokenCol = c.token
+  const unitCol = c.unit
+  const feesCol = c.fees
+  for (let i = 0; i < n; i++) {
+    const b = order[i]
+    const o = overlay[b]
+    const s = o >= 0 ? o : b
+    const cp = cpCol[s]
+    const d = dirCol[s]
+    if (cp >= 0 && cp !== self && (d === D_IN || d === D_OUT)) {
+      if (count[cp] === 0) {
+        touched[distinct++] = cp
+        last[cp] = timeCol[b]
+      }
+      count[cp]++
+      if (d === D_IN) countIn[cp]++
+      first[cp] = timeCol[b]
+      if (flagsCol[b] & F_PAID) {
+        const ref = feeRefCol[b]
+        if (ref >= 0) fee[cp] += feesCol[ref * 8]
+      }
+      const value = valueCol[s]
+      const sign = signCol[s]
+      if (resultCol[b] === SUCCESS && value && sign) {
+        if (typeCol[s] === transferType && transferType >= 0) {
+          if (sign > 0) trxIn[cp] += value
+          else trxOut[cp] += value
+        } else if (flagsCol[s] & F_USDT) {
+          if (sign > 0) usdtIn[cp] += value
+          else usdtOut[cp] += value
+        } else if (tokenCol[s] >= 0) {
+          let m = others.get(cp)
+          if (!m) others.set(cp, (m = new Map()))
+          let e = m.get(tokenCol[s])
+          if (!e) m.set(tokenCol[s], (e = [unitCol[s], 0, 0]))
+          if (sign > 0) e[1] += value
+          else e[2] += value
+        }
+      }
+    }
+    if (i % slice === slice - 1) yield
+  }
+  const key = (cp: number): number => (q.by === 'count' ? count[cp] : q.by === 'trx' ? trxIn[cp] + trxOut[cp] : usdtIn[cp] + usdtOut[cp])
+  // is a ranked before b: key, then tx count, then most recent
+  const before = (a: number, b: number): boolean => {
+    const ka = key(a)
+    const kb = key(b)
+    if (ka !== kb) return ka > kb
+    if (count[a] !== count[b]) return count[a] > count[b]
+    return last[a] > last[b]
+  }
+  const top: number[] = []
+  for (let i = 0; i < distinct; i++) {
+    const cp = touched[i]
+    if (top.length === q.limit && !before(cp, top[top.length - 1])) continue
+    let at = top.length
+    while (at > 0 && before(cp, top[at - 1])) at--
+    top.splice(at, 0, cp)
+    if (top.length > q.limit) top.pop()
+    if (i % slice === slice - 1) yield
+  }
+  const rows = top.map((cp): Counterparty => {
+    const flows: CounterpartyFlow[] = []
+    if (trxIn[cp] || trxOut[cp]) flows.push({ token: 'trx', unit: 'trx', in: trxIn[cp], out: trxOut[cp] })
+    if (usdtIn[cp] || usdtOut[cp]) flows.push({ token: 'usdt', unit: 'usdt', in: usdtIn[cp], out: usdtOut[cp] })
+    const rest = [...(others.get(cp) ?? [])]
+      .map(([tok, [unit, i, o]]): CounterpartyFlow => ({ token: c.strings.list[tok], unit: c.str(unit) ?? '', in: i, out: o }))
+      .sort((a, b) => b.in + b.out - (a.in + a.out))
+    return {
+      address: c.str(cp)!,
+      count: count[cp],
+      countIn: countIn[cp],
+      countOut: count[cp] - countIn[cp],
+      flows: [...flows, ...rest],
+      feeTrx: fee[cp],
+      first: first[cp],
+      last: last[cp]
+    }
+  })
+  return { rows, distinct }
+}
