@@ -19,6 +19,8 @@ mac:
       arch: [arm64, x64]
   identity: "-"  # ad-hoc signature: required for arm64 to launch, not a Developer ID
   hardenedRuntime: false
+  extendInfo:
+    NSCameraUsageDescription: "Scan a transaction QR code from another device (sign-tx, only when you press scan)."
 dmg:
   artifactName: ${productName}-${version}-mac-${arch}.${ext}
 win:

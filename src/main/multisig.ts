@@ -15,6 +15,7 @@ import { pickSigners } from '../shared/signers'
 import { SUN, getNetwork, nodeMessage, toBase58, tw } from './client'
 import { findTrc10, findTrc20 } from './tokens'
 import { fromRawUnits, trc10Id } from '../shared/units'
+import { isOffline } from './offlineGuard'
 import type { NetworkId, TxOptions, TxResult, TxSummary } from '../shared/types'
 
 const MAX_EXPIRE_MIN = 24 * 60 - 1
@@ -156,7 +157,7 @@ function autoSigners(w: any, id: number): number[] {
 
 // ---------- standalone tx tools (sign-tx tab) ----------
 
-function parseTx(json: string): any {
+export function parseTx(json: string): any {
   let tx: any
   try {
     tx = JSON.parse(json)
@@ -164,6 +165,7 @@ function parseTx(json: string): any {
     throw new Error('Not valid JSON')
   }
   if (tx?.transaction?.raw_data) tx = tx.transaction // accept { transaction: {...} } wrappers
+  if (tx?.type === 'tron-wallet-tx') tx = tx.tx // W11 envelope (ADR 0011)
   if (!tx?.raw_data?.contract?.[0] || !tx.txID || !tx.raw_data_hex) {
     throw new Error('Not a TRON transaction (needs txID, raw_data and raw_data_hex)')
   }
@@ -188,7 +190,7 @@ const KNOWN_SELECTORS: Record<string, string> = {
   '2e1a7d4d': 'withdraw(uint256)'
 }
 
-function describe(value: any, network: NetworkId): [string, string][] {
+export function describe(value: any, network: NetworkId): [string, string][] {
   const out: [string, string][] = []
   const token = findTrc20(network, value?.contract_address)
   for (const [k, v] of Object.entries(value ?? {})) {
@@ -224,6 +226,45 @@ function describe(value: any, network: NetworkId): [string, string][] {
   return out
 }
 
+/** Signer addresses recovered from the signatures (local, no node). */
+function recoverSigners(tx: any): string[] {
+  const out: string[] = []
+  for (const sig of tx.signature ?? []) {
+    try {
+      out.push(toBase58((utils as any).crypto.ecRecover(tx.txID, sig)))
+    } catch {
+      /* unreadable signature: not listed */
+    }
+  }
+  return out
+}
+
+/** Offline mode: everything that can be read from the tx itself, nothing from the chain. */
+function summarizeLocal(tx: any): TxSummary {
+  const c = tx.raw_data.contract[0]
+  const value = c.parameter?.value ?? {}
+  return {
+    txid: tx.txID,
+    network: getNetwork(),
+    owner: value.owner_address ? toBase58(value.owner_address) : '',
+    contractType: c.type,
+    params: describe(value, getNetwork()),
+    permissionId: c.Permission_id ?? 0,
+    permissionName: '',
+    note: tx.raw_data.data ? Buffer.from(tx.raw_data.data, 'hex').toString('utf8') : undefined,
+    expiration: tx.raw_data.expiration,
+    expired: tx.raw_data.expiration <= Date.now(),
+    signatures: tx.signature?.length ?? 0,
+    approved: recoverSigners(tx),
+    weight: 0,
+    threshold: 0,
+    keys: [],
+    status: 'OFFLINE',
+    statusMessage: 'offline mode: permission and signature weight are checked when the transaction is imported online',
+    offline: true
+  }
+}
+
 async function summarize(t: TronWeb, tx: any): Promise<TxSummary> {
   const c = tx.raw_data.contract[0]
   const w: any = await t.trx.getSignWeight(tx)
@@ -251,10 +292,30 @@ async function summarize(t: TronWeb, tx: any): Promise<TxSummary> {
 }
 
 export async function inspectTx(json: string): Promise<TxSummary> {
-  return summarize(tw(), parseTx(json))
+  const tx = parseTx(json)
+  return isOffline() ? summarizeLocal(tx) : summarize(tw(), tx)
+}
+
+/**
+ * Offline signing (ADR 0011): no permission lookup is possible, so the key is not checked against the tx's
+ * permission here (the online side does that before broadcast). A key that already signed is skipped.
+ */
+function signLocal(json: string, signerIds: number[]): { json: string; summary: TxSummary } {
+  if (signerIds.length === 0) throw new Error('Pick at least one signer')
+  const tx = parseTx(json)
+  if (tx.raw_data.expiration <= Date.now()) throw new Error('Transaction has expired')
+  const signed = new Set(recoverSigners(tx))
+  for (const id of new Set(signerIds)) {
+    const key = getKey(id)
+    if (signed.has(key.address)) continue
+    ;(utils as any).crypto.signTransaction(key.privateKey, tx)
+    signed.add(key.address)
+  }
+  return { json: JSON.stringify(tx), summary: summarizeLocal(tx) }
 }
 
 export async function signTx(json: string, signerIds: number[]): Promise<{ json: string; summary: TxSummary }> {
+  if (isOffline()) return signLocal(json, signerIds)
   const t = tw()
   let tx = parseTx(json)
   if (tx.raw_data.expiration <= Date.now()) throw new Error('Transaction has expired')

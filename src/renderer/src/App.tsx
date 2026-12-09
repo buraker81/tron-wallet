@@ -65,6 +65,9 @@ export default function App() {
   const [balances, setBalances] = useState<Record<string, Balances>>({})
   const [loading, setLoading] = useState(false)
   const [tab, setTab] = useState<Tab>('send-trx')
+  /** W11 offline mode: undefined until main answered. While on, main refuses every network request (ADR 0011). */
+  const [offline, setOfflineState] = useState<boolean>()
+  const offlineRef = useRef<boolean>(true) // closed until known, so nothing is requested before the answer
   // keep the active tab visible when the tab bar scrolls (narrow windows)
   useEffect(() => {
     document.querySelector('.tabs button.on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
@@ -158,6 +161,7 @@ export default function App() {
   /** Load balances for all keys. Each result is shown as soon as it arrives; failures are kept per address. */
   const refresh = useCallback(async (list?: PublicKey[]) => {
     const ks = list ?? (await loadKeys())
+    if (offlineRef.current) return
     setLoading(true)
     setBalanceErrors({})
     await Promise.all(
@@ -210,13 +214,14 @@ export default function App() {
         .then((r) => alive && setPriceResult(r))
         .catch((e) => alive && setPriceResult({ network, prices: {}, error: e.message }))
     setPriceResult(undefined)
+    if (offline !== false) return
     load()
     const t = setInterval(load, 300_000)
     return () => {
       alive = false
       clearInterval(t)
     }
-  }, [network])
+  }, [network, offline])
   const prices = priceResult && priceResult.network === network ? priceResult : undefined
   const wallet =
     prices && !prices.unsupported
@@ -225,8 +230,8 @@ export default function App() {
 
   const addressKey = keys.map((k) => k.address).join(',')
   useEffect(() => {
-    window.api.liveSet(liveOn, keys.map((k) => k.address)).then(setLiveStatus)
-  }, [liveOn, addressKey])
+    window.api.liveSet(liveOn && offline === false, keys.map((k) => k.address)).then(setLiveStatus).catch(() => {})
+  }, [liveOn, addressKey, offline])
 
   useEffect(() => {
     const offStatus = window.api.onLiveStatus(setLiveStatus)
@@ -268,8 +273,30 @@ export default function App() {
     window.api.listNodes().then(setNodes).catch((e) => setNodesError(e.message))
     window.api.listTokens().then(setTokenState).catch(() => {})
     window.api.listContacts().then(setContactState).catch(() => {})
-    loadKeys().then(refresh)
+    window.api
+      .getOffline()
+      .catch(() => ({ offline: false }))
+      .then((o) => {
+        offlineRef.current = o.offline
+        setOfflineState(o.offline)
+        if (o.offline) setTab('sign-tx')
+        return loadKeys().then(refresh)
+      })
   }, [loadKeys, refresh])
+
+  /** header toggle: persisted in main, which then refuses (or allows) node, price and history requests */
+  const toggleOffline = async () => {
+    const on = !offlineRef.current
+    const r = await window.api.setOffline(on)
+    offlineRef.current = r.offline
+    setOfflineState(r.offline)
+    if (r.offline) {
+      setLiveStatus((st) => (st ? { ...st, enabled: false } : st))
+      setTab('sign-tx')
+    } else {
+      refresh(keysRef.current)
+    }
+  }
 
   // genesis check of the active node: catches a node added under the wrong network (cached in main per URL)
   const activeSig = (() => {
@@ -386,14 +413,15 @@ export default function App() {
   }
 
   useEffect(() => {
+    if (offline !== false) return
     window.api.getMemoFee().then(setMemoFee).catch(() => setMemoFee(0))
-  }, [network])
+  }, [network, offline])
 
   // on-chain permissions of the selected account (who can sign for it); reloaded after txs via balances
   const selectedBalance = selected ? balances[selected.address] : undefined
   useEffect(() => {
     setPerms(undefined)
-    if (!selected) return
+    if (!selected || offline !== false) return
     let alive = true
     window.api
       .getPermissions(selected.address)
@@ -402,7 +430,7 @@ export default function App() {
     return () => {
       alive = false
     }
-  }, [selected?.address, network, selectedBalance])
+  }, [selected?.address, network, selectedBalance, offline])
 
   const copy = (addr: string) => {
     navigator.clipboard.writeText(addr)
@@ -440,6 +468,12 @@ export default function App() {
           </button>
         </div>
       )}
+      {offline && (
+        <div className="notice-bar offline-bar">
+          offline mode: no node, price or history requests are made. Balances are not shown. Use sign-tx to review and
+          sign transactions from a file or QR.
+        </div>
+      )}
       <header>
         <span className="brand">tron-wallet</span>
         <nav className="seg">
@@ -467,6 +501,14 @@ export default function App() {
             </select>
           </label>
         )}
+        <button
+          className={`ghost offline-toggle ${offline ? 'on' : ''}`}
+          title={offline ? 'Offline mode is on: no node, price or history requests. Click to go online.' : 'Go offline: block every network request (for signing on an air-gapped machine)'}
+          onClick={toggleOffline}
+          disabled={offline === undefined}
+        >
+          {offline ? 'offline' : 'online'}
+        </button>
         <button
           className={`ghost live-toggle ${liveOn ? 'on' : ''} ${liveOn && liveStatus && !liveStatus.ok ? 'bad' : ''}`}
           title={
@@ -641,6 +683,8 @@ export default function App() {
                     onDone={(txid) => setPending((list) => list.filter((p) => p.txid !== txid))}
                     runTx={runTx}
                     busy={busy}
+                    tokens={tokens}
+                    offline={!!offline}
                   />
                 )}
                 {tab === 'history' && <History from={selected} keys={keys} network={network} balances={bal} />}

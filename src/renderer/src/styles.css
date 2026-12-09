@@ -497,3 +497,12 @@ main { min-width: 0; overflow-x: hidden; }
   button.ghost { padding: 3px 5px; }
   label.inline select { max-width: 150px; }
 }
+
+/* W11 cold signing */
+.notice-bar.offline-bar { background: var(--err-bg); color: var(--err); font-weight: 600; }
+.offline-toggle.on { color: var(--err); border-color: var(--err); }
+.qr-box { border: 1px solid var(--line); padding: 10px; display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.qr-video { width: 320px; max-width: 100%; background: #000; border: 1px solid var(--line); }
+.progress { width: 320px; max-width: 100%; height: 6px; border: 1px solid var(--line); }
+.progress > div { height: 100%; background: var(--ok); }
+.cold-build { margin: 6px 0; }

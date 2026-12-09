@@ -8,6 +8,7 @@
  * queue (concurrency + minimum spacing); on 429/403/503 the whole host queue pauses for the suspension time
  * and the request is retried.
  */
+import { assertOnline } from './offlineGuard'
 
 export interface Policy {
   concurrency: number
@@ -87,6 +88,7 @@ export class RateLimitError extends Error {}
 
 /** Run `fn` through the host queue, retrying when the host rate limits us. */
 export async function throttled<T>(key: string, policy: Policy, fn: () => Promise<T>): Promise<T> {
+  assertOnline()
   const q = queueFor(key, policy)
   for (let attempt = 0; ; attempt++) {
     await q.acquire()
@@ -109,6 +111,7 @@ export async function throttled<T>(key: string, policy: Policy, fn: () => Promis
 
 /** Throws like axios on rate-limit statuses so fetch callers can share `throttled`. */
 export async function checkedFetch(input: string | URL, init?: RequestInit): Promise<Response> {
+  assertOnline()
   const res = await fetch(input, init)
   if (RETRY_STATUS.has(res.status)) {
     const text = await res.text().catch(() => '')

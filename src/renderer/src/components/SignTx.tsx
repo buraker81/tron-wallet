@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react'
-import type { NetworkId, PublicKey, TxSummary } from '../../../shared/types'
+import type { NetworkId, PublicKey, TokenConfig, TxSummary } from '../../../shared/types'
+import { envelopeFileName, unwrapTx, wrapTx } from '../../../shared/coldEnvelope'
 import type { RunTx } from '../App'
 import { short } from '../ui'
 import type { TxReview } from './Review'
+import { ColdBuild } from './ColdBuild'
+import { QrPlayer, QrScanner } from './ColdQr'
 
 export interface PendingEntry {
   txid: string
@@ -22,6 +25,9 @@ interface Props {
   onDone: (txid: string) => void
   runTx: RunTx
   busy: boolean
+  tokens: TokenConfig[]
+  /** offline mode (ADR 0011): local review and signing only, no broadcast */
+  offline: boolean
 }
 
 const fmtTime = (ms: number) => new Date(ms).toLocaleString('en-GB')
@@ -33,12 +39,15 @@ const left = (ms: number) => {
   return `${(s / 3600).toFixed(1)} h left`
 }
 
-export function SignTx({ keys, network, pending, json, setJson, onUpdated, onDone, runTx, busy }: Props) {
+export function SignTx({ keys, network, pending, json, setJson, onUpdated, onDone, runTx, busy, tokens, offline }: Props) {
   const [summary, setSummary] = useState<TxSummary>()
   const [error, setError] = useState<string>()
   const [signers, setSigners] = useState<number[]>([])
   const [working, setWorking] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [qr, setQr] = useState<'show' | 'scan'>()
+  /** where the current json came from (file / camera / built here) and warnings about it */
+  const [source, setSource] = useState<{ label?: string; warn?: string; info?: string }>()
   const [, tick] = useState(0)
 
   // re-inspect whenever the json or network changes
@@ -62,7 +71,7 @@ export function SignTx({ keys, network, pending, json, setJson, onUpdated, onDon
     return () => {
       alive = false
     }
-  }, [json, network])
+  }, [json, network, offline])
 
   // keep the countdown fresh
   useEffect(() => {
@@ -72,11 +81,60 @@ export function SignTx({ keys, network, pending, json, setJson, onUpdated, onDon
 
   const approved = new Set(summary?.approved ?? [])
   const keyByAddr = new Map(keys.map((k) => [k.address, k]))
-  const candidates = (summary?.keys ?? [])
-    .map((pk) => keyByAddr.get(pk.address))
-    .filter((k): k is PublicKey => !!k && k.canSign && !approved.has(k.address))
+  const candidates = summary?.offline
+    ? keys.filter((k) => k.canSign && !approved.has(k.address)) // offline: permission unknown, any wallet key may be picked
+    : (summary?.keys ?? [])
+        .map((pk) => keyByAddr.get(pk.address))
+        .filter((k): k is PublicKey => !!k && k.canSign && !approved.has(k.address))
   const ready = summary?.status === 'ENOUGH_PERMISSION'
   const expired = !!summary && summary.expiration <= Date.now()
+
+  /** file text or scanned payload: envelope or bare tx json */
+  const importText = (text: string, from: string) => {
+    try {
+      const u = unwrapTx(text)
+      setJson(u.txJson)
+      setSource({
+        label: u.label,
+        info: `${from}${u.stage ? ` · ${u.stage}` : ''}${u.network ? ` · built for ${u.network}` : ''}`,
+        warn:
+          u.network && u.network !== network
+            ? `This transaction was built for ${u.network}, but ${network} is selected. A transaction does not carry its network: switch the network before checking it.`
+            : undefined
+      })
+      setError(undefined)
+    } catch (e: any) {
+      setError(e.message)
+    }
+  }
+  const openFile = async () => {
+    try {
+      const f = await window.api.openTxFile()
+      if (f) importText(f.text, f.path.split(/[\\/]/).pop() ?? 'file')
+    } catch (e: any) {
+      setError(e.message)
+    }
+  }
+  /** the current tx as a transfer envelope (stage follows the signatures it carries) */
+  const envelope = () => {
+    const parsed = JSON.parse(json)
+    const tx = parsed.transaction ?? parsed.tx ?? parsed
+    const stage = tx.signature?.length ? 'signed' : 'unsigned'
+    return wrapTx(tx, stage, network, source?.label ?? `${summary?.contractType ?? 'tx'} ${short(summary?.txid ?? '')}`)
+  }
+  const [saved, setSaved] = useState<string>()
+  const saveFile = async () => {
+    try {
+      const env = envelope()
+      const r = await window.api.saveTxFile(envelopeFileName(env), JSON.stringify(env, null, 2))
+      if (r) {
+        setSaved(r.path)
+        setTimeout(() => setSaved(undefined), 4000)
+      }
+    } catch (e: any) {
+      setError(e.message)
+    }
+  }
 
   const sign = async () => {
     setWorking(true)
@@ -101,6 +159,16 @@ export function SignTx({ keys, network, pending, json, setJson, onUpdated, onDon
         wallet-cli) or open one that is waiting for signatures. It must be broadcast on the network it was built on
         ({network} now).
       </div>
+      {offline && (
+        <div className="muted">
+          Offline mode: import an unsigned transaction (file or QR), check it below, sign it with a key of this wallet
+          and export the signed transaction (file or QR). Broadcasting happens on the online machine.
+        </div>
+      )}
+      {!offline && <ColdBuild keys={keys} tokens={tokens} onBuilt={(txJson, label) => {
+        setJson(txJson)
+        setSource({ label, info: 'built here · unsigned' })
+      }} />}
 
       {pending.length > 0 && (
         <div className="field">
@@ -121,13 +189,33 @@ export function SignTx({ keys, network, pending, json, setJson, onUpdated, onDon
         </div>
       )}
 
+      <div className="row">
+        <button className="ghost" onClick={openFile}>
+          open file…
+        </button>
+        <button className="ghost" onClick={() => setQr(qr === 'scan' ? undefined : 'scan')}>
+          {qr === 'scan' ? 'stop camera' : 'scan with camera'}
+        </button>
+      </div>
+      {qr === 'scan' && (
+        <QrScanner
+          onClose={() => setQr(undefined)}
+          onPayload={(text) => {
+            setQr(undefined)
+            importText(text, 'camera')
+          }}
+        />
+      )}
+      {source?.info && <div className="muted small">imported: {source.info}</div>}
+      {source?.warn && <div className="warn">{source.warn}</div>}
+
       <label className="field">
         <span>transaction json</span>
         <textarea
           className="mono tx-json"
           rows={5}
           value={json}
-          onChange={(e) => setJson(e.target.value)}
+          onChange={(e) => (setSource(undefined), setJson(e.target.value))}
           placeholder='{"txID": "...", "raw_data": {...}, "raw_data_hex": "...", "signature": [...]}'
           spellCheck={false}
         />
@@ -152,6 +240,24 @@ export function SignTx({ keys, network, pending, json, setJson, onUpdated, onDon
             <Row k="txid" v={summary.txid} />
           </dl>
 
+          {summary.expiration - Date.now() < 3_600_000 && !expired && (
+            <div className="warn">
+              Expires in {left(summary.expiration).replace(' left', '')}: it may not reach the other machine in time.
+              {offline ? ' This check uses this machine\'s clock.' : ''}
+            </div>
+          )}
+          {summary.offline ? (
+            <div className="field">
+              <span>signatures: {summary.signatures}</span>
+              {summary.approved.length > 0 && (
+                <div className="mono-wrap small">signed by {summary.approved.join(', ')}</div>
+              )}
+              <div className="muted small">
+                {summary.statusMessage}. The {summary.permissionId === 0 ? 'owner permission' : `permission id ${summary.permissionId}`} of the
+                account decides whose signature counts.
+              </div>
+            </div>
+          ) : (
           <div className="field">
             <span>
               signatures: weight {summary.weight} / {summary.threshold}
@@ -192,10 +298,11 @@ export function SignTx({ keys, network, pending, json, setJson, onUpdated, onDon
             </table>
             {summary.statusMessage && !ready && <span className="muted small">{summary.statusMessage}</span>}
           </div>
+          )}
 
           {!ready && !expired && (
             <div className="field">
-              <span>sign with</span>
+              <span>sign with{summary.offline ? ' (a key that is not a signer of the permission makes an invalid signature)' : ''}</span>
               {candidates.length === 0 ? (
                 <div className="muted">
                   None of the remaining keys are in this app. Copy the JSON and send it to the other signers.
@@ -213,6 +320,11 @@ export function SignTx({ keys, network, pending, json, setJson, onUpdated, onDon
                       />
                       <span>
                         #{k.id} {short(k.address)} {k.label && <span className="muted">{k.label}</span>}
+                        {summary.offline && (
+                          <span className={k.address === summary.owner ? 'ok' : 'warn'}>
+                            {k.address === summary.owner ? ' owner of this account' : ' not the account owner'}
+                          </span>
+                        )}
                       </span>
                     </label>
                   ))}
@@ -229,7 +341,8 @@ export function SignTx({ keys, network, pending, json, setJson, onUpdated, onDon
             )}
             <button
               className={ready ? 'primary' : ''}
-              disabled={!ready || busy || expired}
+              disabled={!ready || busy || expired || offline}
+              title={offline ? 'Offline mode: broadcast on the online machine' : undefined}
               onClick={async () => {
                 const txid = summary.txid
                 const r = await runTx(`Broadcast ${summary.contractType} ${short(txid)}`, () =>
@@ -256,6 +369,12 @@ export function SignTx({ keys, network, pending, json, setJson, onUpdated, onDon
             >
               broadcast
             </button>
+            <button className="ghost" onClick={saveFile}>
+              {saved ? 'saved' : 'save file'}
+            </button>
+            <button className="ghost" onClick={() => setQr(qr === 'show' ? undefined : 'show')}>
+              {qr === 'show' ? 'hide qr' : 'show qr'}
+            </button>
             <button
               className="ghost"
               onClick={() => {
@@ -270,6 +389,7 @@ export function SignTx({ keys, network, pending, json, setJson, onUpdated, onDon
               clear
             </button>
           </div>
+          {qr === 'show' && <QrPlayer payload={JSON.stringify(envelope())} onClose={() => setQr(undefined)} />}
         </>
       )}
     </div>
