@@ -305,3 +305,19 @@ Decisions:
 - W28: processed items stored as JSON per row with a `schema` version; mismatch → rebuild in slices in the
   background. Results must equal the current pipeline (test against it). Anomalies API returns
   `{ items, counts, total }`.
+
+## Phase 10 (decided 2026-12-09)
+
+| # | Workstream | Owner | Branch |
+|---|---|---|---|
+| W29 | TRC721 NFTs: list holdings (TronGrid v1 / Tronscan), metadata (tokenURI, IPFS gateway, no remote images by default), send (`safeTransferFrom` builder) | agent (sonnet) | `w29-nft` |
+| W30 | Tx lookup: paste any txid → decoded view (type, parties with labels, amounts, contract method + params via ABI, events, fee / energy / bandwidth breakdown, our anomaly rules applied, raw JSON) | agent (sonnet) | `w30-txlookup` |
+| W31 | Security checkup: one page across all signable accounts (permission health, approvals, blacklist exposure, single-key owner, last backup age, watch-only notes) with a score and fix links | agent (sonnet) | `w31-checkup` |
+
+Decisions:
+- W29: remote NFT images off by default (privacy: fetching leaks the IP); a setting turns them on. Send goes through
+  `BUILDERS` + review + recipient checks like every other action.
+- W30: read-only; reuses `contract.ts` ABI loading, `shared/abi.ts` decoding and `shared/anomaly.ts` rules; works
+  for txs not involving our addresses.
+- W31: reuses existing findings (`permission health`, approvals, intel); no new network sources. Backup age needs
+  the backup module to record the last export time (vault metadata, no secret).
