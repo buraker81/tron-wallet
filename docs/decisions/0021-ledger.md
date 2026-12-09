@@ -64,7 +64,7 @@ hints (unlock, open the TRON app). A key row of source `ledger` shows "ledger" a
 delay.
 
 ## Test strategy
-- `test/ledger.test.ts`: path helpers, signature normalisation (v 27/28 to 0/1), signing-mode decision, error mapping,
+- `test/ledger.test.ts`: path helpers, signature normalisation (v 0/1 or 27/28 to 27/28), signing-mode decision, error mapping,
   and the signing path with a fake `LedgerDevice` using a real secp256k1 key (signature recovers to the address,
   wrong-device case rejected, hash mismatch rejected).
 - No device is available to the agent: real APDU traffic, the on-device display and node-hid in an Electron runtime

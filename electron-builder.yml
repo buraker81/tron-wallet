@@ -12,6 +12,9 @@ files:
   - package.json
   - '!**/*.map'
 asar: true
+# native modules (node-hid, N-API prebuilt) must live outside the asar; electron-builder does this by default, kept explicit
+asarUnpack:
+  - '**/*.node'
 mac:
   category: public.app-category.finance
   target:

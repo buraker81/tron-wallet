@@ -38,6 +38,8 @@ export interface VaultKey {
   privateKey?: string
   source: Exclude<KeySource, 'file'>
   hd?: { mnemonicId: string; index: number; path: string }
+  /** hardware wallet key: no private key here, the device signs */
+  ledger?: { path: string; index: number }
   createdAt: number
 }
 
@@ -405,6 +407,12 @@ export function addWatchOnly(label: string, address: string) {
   const a = address.trim()
   if (!TronWeb.isAddress(a) || !a.startsWith('T')) throw new Error('Invalid TRON address')
   const k = addKey({ label: label.trim() || 'watch', address: a, source: 'watch' })
+  save()
+  return strip(k)
+}
+
+export function addLedger(label: string, address: string, path: string, index: number) {
+  const k = addKey({ label: label.trim() || `ledger ${index}`, address, source: 'ledger', ledger: { path, index } })
   save()
   return strip(k)
 }
