@@ -96,6 +96,63 @@ Second run (the first one after the upgrade builds the stored items): cold load 
 Every scenario's longest block ≤ 51 ms; steady-state queries 4–131 ms, export of the whole history 280 ms
 (block 12 ms), new row + query 304–374 ms (block ≤ 10 ms).
 
+# W45: columnar history index (ADR 0042)
+
+Same 100k-row bench account, Apple silicon laptop, load average 3-10 (other sessions running; disk contended). "before"
+= the commit before W45, "after" = this branch, each run on a fresh copy of the same cache file (stored items present,
+no stored row counts: the first launch after the upgrade). `npm run bench`: best total of 2-3 runs, worst block.
+
+| scenario | before ms | before block | after ms | after block |
+|---|---:|---:|---:|---:|
+| cold load: historyQuery 30d | 1379 | 210 | 1194 | 53 |
+| historyQuery 30d | 23 | 13 | 8 | 5 |
+| historyQuery 1y | 59 | 12 | 19 | 7 |
+| historyQuery all (1000d) | 103 | 12 | 30 | 6 |
+| historyQuery all, USDT balance series | 135 | 51 | 32 | 6 |
+| historyQuery all, page 50 | 103 | 12 | 27 | 6 |
+| historyQuery all, search text | 87 | 5 | 83 | 28 |
+| historyQuery all, kind+direction filter | 66 | 10 | 18 | 16 |
+| historyQuery all, anomaly params changed | 237 | 11 | 115 | 6 |
+| historyAnomalies 30d | 4 | 2 | 4 | 4 |
+| historyAnomalies 1000d, params changed | 136 | 3 | 79 | 4 |
+| historyExport 30d | 29 | 14 | 39 | 19 |
+| historyExport all | 279 | 14 | 389 | 15 |
+| windowTotals 30d (insights advice) | 6 | 4 | 3 | 2 |
+| pastRecipients (send safety) | 6 | 2 | 5 | 1 |
+| liveContext (live alerts) | 6 | 1 | 5 | 2 |
+| approvalHistory (approvals tab) | 7 | 2 | 0 | 2 |
+| new row arrives, then historyQuery 30d | 407 | 334 | 172 | 8 |
+
+The remaining cold-load block (~50 ms, 35-45 ms CPU) is not the history engine: it is Node creating its first TLS
+context (`addRootCerts`) for the chain fee parameter request in `processContext`; the before column pays it too. In the
+app it happens at startup. Export of the whole history is slower (every row is rebuilt from the columns instead of
+copied) but its slices stay under 20 ms.
+
+`npm run bench:app` (real Electron app; main-process lag max ms / main heap MB; 3 runs each, worst lag, heap range):
+
+| step | before lag | before heap | after lag | after heap |
+|---|---:|---:|---:|---:|
+| startup | 60-82 | 20-21 | 30-67 | 20-21 |
+| history open (cold) | 188-248 | 90-94 | 27-43 | 21-41 |
+| history 90d | 6-18 | 72-94 | 4-16 | 22-42 |
+| history 1y | 33-176 | 72-97 | 9-21 | 25-31 |
+| history all | 32-188 | 74-95 | 6-11 | 24-36 |
+| history next page | 32-300 | 78-101 | 5-11 | 23-34 |
+| insights | 9-28 | 83-103 | 8-27 | 29-34 |
+| back to send | 13-14 | 71 | 7-11 | 22 |
+| history again (warm) | 29-43 | 74-81 | 16-19 | 25-27 |
+
+Heap is `heapUsed`. The index of the 100k account (~22 MB: 110k rows, 13.6k strings, 110k packed txids, 39k fee blocks)
+lives in typed arrays whose backing stores are outside the V8 heap; Electron reports `arrayBuffers` 0, so it shows up in
+rss, not heap (rss after: 275-325 MB, before: 300-380 MB). A ~0.6-1.2 s block in the insights step that appeared in some
+after runs was the vote optimizer (`voteAdvice`, not history); it now runs in slices (`voteAdviceSteps`).
+
+What changed (details in ADR 0042, "Results"): `src/shared/historyColumns.ts` holds an account's history as typed
+arrays + string tables; every query, totals, buckets, kind counts, token series and the anomaly rules run over the
+columns; `HistoryItem`s are rebuilt only for rows that leave the main process. Raw row counts are stored
+(`row_counts`) instead of a `COUNT(*)` per query; sync inserts / item writes are chunked by time; cold item pages are
+200 rows, receipts are read in pages.
+
 # Startup benchmark (W42)
 
 `npm run build && npm run bench:startup` launches the real built app (Playwright `_electron`, scratch data files, one
