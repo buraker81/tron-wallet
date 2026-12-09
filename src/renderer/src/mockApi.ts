@@ -51,6 +51,17 @@ const seedView = (): MnemonicInfo[] =>
   })
 const listeners = new Set<() => void>()
 const changed = () => listeners.forEach((l) => setTimeout(l, 0))
+/** fake 65-byte signature: a pure function of address + message, so verify can "recover" the address */
+const mockSignature = (address: string, message: string): string => {
+  let h = 2166136261
+  const src = address + '|' + message
+  let out = ''
+  for (let i = 0; out.length < 130; i++) {
+    h = Math.imul(h ^ src.charCodeAt(i % src.length), 16777619) >>> 0
+    out += h.toString(16).padStart(8, '0')
+  }
+  return '0x' + out.slice(0, 130)
+}
 const randAddr = () => 'T' + Array.from({ length: 33 }, () => '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'[Math.floor(Math.random() * 58)]).join('')
 const PHRASE = 'abandon ability able about above absent absorb abstract absurd abuse access accident'
 const keys = () => [...fileKeys, ...(vault.unlocked ? vaultKeys : [])]
@@ -495,6 +506,7 @@ export function installMockApi() {
       if (opts?.note) fees.push({ label: 'note (memo)', trx: 1 })
       if ((opts?.signers?.length ?? 0) > 1) fees.push({ label: 'multi-signature', trx: 1 })
       if (action === 'updatePermissions') fees.push({ label: 'permission update', trx: 100 })
+      if (action === 'activateAccount') fees.push({ label: 'activate new account', trx: 1 })
       const trc20 = (action === 'sendToken' && tokenState.tokens.find((t) => t.id === args[0])?.type === 'trc20') || action === 'contractCall'
       const energy = trc20 ? { required: 64895, available: 50800, burnTrx: 1.4095 } : { required: 0, available: 50800, burnTrx: 0 }
       const total = energy.burnTrx + fees.reduce((x, f) => x + f.trx, 0)
@@ -713,6 +725,28 @@ export function installMockApi() {
       }
       return tx(id, call, opts)
     },
+    // W22: fake TIP-191 (deterministic, not real crypto): the signature encodes a hash of address + message
+    signMessage: (id: number, message: string) => {
+      const k = keys().find((x) => x.id === id)
+      if (!k) return Promise.reject(new Error(`Key with id ${id} not found`))
+      if (!k.canSign) return Promise.reject(new Error(`#${id} is watch-only and cannot sign`))
+      return wait({ address: k.address, message, signature: mockSignature(k.address, message), standard: 'TIP-191' as const }, 200)
+    },
+    verifyMessage: (message: string, signature: string, expected?: string) => {
+      const sig = signature.trim().toLowerCase().replace(/^0x/, '')
+      if (!message || !/^[0-9a-f]{130}$/.test(sig)) return wait({ verdict: 'invalid' as const, error: 'signature cannot be recovered' }, 150)
+      const all = [...fileKeys, ...vaultKeys].map((k) => k.address)
+      const recovered = all.find((a) => mockSignature(a, message) === '0x' + sig)
+      if (!recovered) return wait({ verdict: 'invalid' as const, error: 'signature cannot be recovered (mock: not made by a known key)' }, 150)
+      const e = expected?.trim()
+      return wait({ verdict: !e ? ('unchecked' as const) : e === recovered ? ('match' as const) : ('mismatch' as const), recovered, ...(e ? { expected: e } : {}) }, 150)
+    },
+    accountInfo: (address: string) => {
+      const known = [...fileKeys, ...vaultKeys].some((k) => k.address === address) || others.includes(address)
+      return wait({ address, activated: known, name: address === fileKeys[1].address ? 'treasury' : '' }, 250)
+    },
+    setAccountName: tx,
+    activateAccount: tx,
     approvals: (_address: string, extra: { token: string; spender: string }[] = [], _fresh?: boolean) => {
       const now = Date.now()
       const rows = mockApprovals.map((a) => {
@@ -756,7 +790,7 @@ export function installMockApi() {
     'balances', 'listSRs', 'getPermissions', 'sendTrx', 'sendToken', 'stake', 'unstake', 'withdrawUnfrozen', 'vote',
     'cancelUnstakes', 'delegate', 'undelegate', 'claimRewards', 'updatePermissions', 'delegationInfo', 'rewardInfo',
     'getMemoFee', 'estimateTx', 'prices', 'historySync', 'balanceHistory', 'txReceipt', 'approvals', 'advice',
-    'checkRecipient', 'historyLabels', 'broadcastTx', 'testNode', 'checkNode', 'contractRead', 'contractCall', 'liveSet'
+    'checkRecipient', 'historyLabels', 'broadcastTx', 'testNode', 'checkNode', 'contractRead', 'contractCall', 'liveSet', 'setAccountName', 'activateAccount', 'accountInfo'
   ]
   for (const name of NEEDS_NETWORK) {
     const fn = api[name]

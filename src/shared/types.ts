@@ -212,6 +212,8 @@ export type TxAction =
   | 'claimRewards'
   | 'updatePermissions'
   | 'contractCall'
+  | 'setAccountName'
+  | 'activateAccount'
 
 /** W10: ABI of a contract read from chain (docs/decisions/0010-contract-abi.md) */
 export interface ContractAbiResult {
@@ -234,6 +236,28 @@ export interface ContractReadResult {
   decodeError?: string
   /** revert reason when !ok */
   error?: string
+}
+
+/** W22: result of signing a message (docs/decisions/0022-messages.md) */
+export interface SignedMessageResult {
+  address: string
+  message: string
+  signature: string
+  standard: 'TIP-191'
+}
+
+export interface VerifyResult {
+  verdict: 'match' | 'mismatch' | 'invalid' | 'unchecked'
+  recovered?: string
+  expected?: string
+  error?: string
+}
+
+export interface AccountInfo {
+  address: string
+  activated: boolean
+  /** '' when unset (or the account does not exist) */
+  name: string
 }
 
 export interface RewardInfo {
@@ -622,6 +646,15 @@ export interface Api {
   contractAbi(address: string, fresh?: boolean): Promise<ContractAbiResult>
   /** signed TriggerSmartContract through the signing pipeline */
   contractCall(id: number, call: ContractCallInput, opts?: TxOptions): Promise<TxResult>
+  // ---- W22 messages (docs/decisions/0022-messages.md) ----
+  /** TIP-191 signature with a wallet key (local, no node) */
+  signMessage(id: number, message: string): Promise<SignedMessageResult>
+  verifyMessage(message: string, signature: string, expected?: string): Promise<VerifyResult>
+  accountInfo(address: string): Promise<AccountInfo>
+  /** name an account (once per account on TRON) */
+  setAccountName(id: number, name: string, opts?: TxOptions): Promise<TxResult>
+  /** create (activate) a new account paid by key #id */
+  activateAccount(id: number, address: string, opts?: TxOptions): Promise<TxResult>
   // ---- W8 approvals (docs/decisions/0008-approvals.md) ----
   /** open TRC20 allowances: pairs from history + manual `extra`, allowance read on chain; `fresh` bypasses the 60 s cache */
   approvals(address: string, extra?: { token: string; spender: string }[], fresh?: boolean): Promise<ApprovalsResult>

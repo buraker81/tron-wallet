@@ -18,6 +18,7 @@ import { AccountActions } from './components/AccountActions'
 import { SignTx, type PendingEntry } from './components/SignTx'
 import { History } from './components/History'
 import { Contract } from './components/Contract'
+import { Messages } from './components/Messages'
 import { Insights } from './components/Insights'
 import { Migrate } from './components/Migrate'
 import { ContactsModal } from './components/ContactsModal'
@@ -36,7 +37,7 @@ import { Approvals } from './components/Approvals'
 const GROUPS = [
   { id: 'send', tabs: ['send-trx', 'send-token', 'batch'] },
   { id: 'stake', tabs: ['stake', 'delegate', 'vote'] },
-  { id: 'tools', tabs: ['contract', 'approvals', 'sign-tx'] },
+  { id: 'tools', tabs: ['contract', 'approvals', 'sign-tx', 'messages'] },
   { id: 'records', tabs: ['history', 'insights'] },
   { id: 'security', tabs: ['permissions', 'migrate'] }
 ] as const
@@ -750,6 +751,7 @@ export default function App() {
                   <Delegate from={selected} balances={bal} network={network} {...common} />
                 )}
                 {tab === 'vote' && <Vote from={selected} balances={bal} network={network} {...common} />}
+                {tab === 'messages' && <Messages from={selected} {...common} />}
                 {tab === 'contract' && <Contract from={selected} tokens={tokens} {...common} />}
                 {tab === 'sign-tx' && (
                   <SignTx
