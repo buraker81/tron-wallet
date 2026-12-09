@@ -14,6 +14,7 @@ import * as insights from './insights'
 import { srRewards } from './srRewards'
 import * as live from './live'
 import * as alerts from './alerts'
+import * as reminders from './reminders'
 import * as prices from './prices'
 import * as tokens from './tokens'
 import { contractAbi, contractRead } from './contract'
@@ -185,6 +186,8 @@ app.whenReady().then(() => {
   handle('claimRewards', tron.claimRewards)
   handle('liveSet', live.setLive)
   handle('alertsConfigure', alerts.configureAlerts)
+  reminders.setReminderNotifier(alerts.notifyReminders)
+  handle('remindersFor', reminders.remindersFor)
   handle('prices', () => prices.getPrices())
   handle('historyQuery', historyCache.historyQuery)
   handle('historyAnomalies', historyCache.historyAnomalies)

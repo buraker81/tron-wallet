@@ -24,6 +24,7 @@ import {
 } from '../shared/liveAlerts'
 import { SEVERITY_ORDER } from '../shared/anomaly'
 import type { LiveActivity } from '../shared/types'
+import { reminderNotificationText, type Reminder } from '../shared/reminders'
 
 const CONTEXT_TTL_MS = 60_000
 const MAX_SEPARATE = 3
@@ -139,4 +140,25 @@ export async function evaluateHits(hits: LiveActivity[]): Promise<LiveAlert[]> {
   for (const w of BrowserWindow.getAllWindows()) w.webContents.send('live-alert', fresh)
   notify(notifiable(fresh, settings, !!focusedWindow()))
   return fresh
+}
+
+/**
+ * W19 reminders: desktop notification for due items (ADR 0019). Quiet mode shows nothing; with the window focused the
+ * list is already in view, so nothing is shown either. Returns true when a notification was raised (the caller then
+ * marks the ids as notified).
+ */
+export function notifyReminders(items: Reminder[]): boolean {
+  if (!items.length || settings.quiet || focusedWindow() || !Notification.isSupported()) return false
+  const n = new Notification({ ...reminderNotificationText(items), silent: false })
+  shown.add(n)
+  n.on('click', () => {
+    const win = BrowserWindow.getAllWindows()[0]
+    if (!win) return
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+  })
+  n.on('close', () => shown.delete(n))
+  n.show()
+  return true
 }
