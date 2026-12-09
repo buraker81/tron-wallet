@@ -146,7 +146,8 @@ Shasta integration suite, insights cost planner, permission wizard (templates, l
 health findings (also advisor suggestions), approvals center (revoke), vote optimizer, contract ABI
 (picker, tuples, proxy), cold signing (offline mode, file / animated QR), security hardening (sandbox, mainnet
 native confirm, vault v2), tab groups + Cmd/Ctrl+1..5, multisig inbox (sign-tx), payment requests (`tron:` URI), recipient intelligence (token blacklist, optional
-Tronscan tags), settings modal, reminders (due list, in-app only), Playwright e2e smoke tests.
+Tronscan tags), settings modal, reminders (due list, in-app only), Playwright e2e smoke tests, encrypted backup / restore, messages tab (TIP-191 sign / verify, account name,
+activation), Ledger (vault key source `ledger`, `src/main/ledger.ts`, node-hid native dependency).
 
 ## Goals / open items
 

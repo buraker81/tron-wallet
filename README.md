@@ -333,6 +333,15 @@ link and QR (this app's format, modelled on BIP-21; no TRON standard exists; *pl
 Pasting such a link into a send form's address field (or *paste request* / *scan request*) fills the form; an
 unlisted token is only added after *add token*. Nothing is sent until you press send.
 
+## Ledger
+
+Vault → **ledger**: connect a Ledger with the TRON app open, list addresses (`44'/195'/0'/0/i`), add one (the
+device shows it). Ledger keys store only address + path; they sign like any key (automatic signer pick, multisig),
+on the device: a bar asks you to confirm there. The signature is checked against the address (wrong device / seed is
+rejected). Memos need "allow data", contract calls "allow contract data" in the TRON app, otherwise hash signing is
+used when enabled. Not supported yet: offline (cold) signing and message signing with a Ledger. Linux needs the
+Ledger udev rules. Ledger keys are skipped in backups (nothing secret to back up).
+
 ## Messages and account extras
 
 Tools → **messages**: sign a message with a wallet key (TIP-191, `signMessageV2`, works offline) and get
