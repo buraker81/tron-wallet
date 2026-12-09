@@ -41,7 +41,11 @@ incoming txs, key migration, post-quantum (PQC) readiness, UI/UX polish. Fast an
   signing pipeline (`runTx`), status per step kept in the UI; nothing is broadcast without a click (mainnet
   confirmation as usual).
 
-### W3 PQC (decisions)
+### W3 PQC (decisions) — REMOVED 2026-12-09
+
+The user found the feature of little use; the quantum tab, `pqc` / `pqcrypto` modules, `@noble/post-quantum` and
+the PQ vault API were removed. Vaults keep any stored `pq` data opaque (not read, not dropped).
+
 - TRON signs with secp256k1 only; no PQ signature on chain. So the feature is readiness, not PQ transactions.
 - **Exposure audit**: an address whose public key was revealed (it signed any tx) is "exposed" to a future
   quantum attacker (Shor); never-signed addresses only expose a hash. Per key: exposed / not, value at risk, advice.

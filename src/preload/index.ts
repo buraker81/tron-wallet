@@ -10,9 +10,6 @@ const channels = [
   'sendTrx', 'sendToken', 'listTokens', 'addToken', 'removeToken', 'stake', 'unstake', 'withdrawUnfrozen', 'vote', 'cancelUnstakes', 'delegationInfo', 'getMemoFee', 'estimateTx', 'rewardInfo', 'claimRewards', 'liveSet', 'alertsConfigure', 'prices', 'historyQuery', 'historyAnomalies', 'historyExport', 'advice', 'historySync', 'historyStop', 'historyClear', 'balanceHistory', 'txReceipt', 'inspectTx', 'getOffline', 'setOffline', 'buildUnsigned', 'saveTxFile', 'openTxFile', 'signTx', 'broadcastTx', 'inboxList', 'inboxAdd', 'inboxRemove', 'delegate', 'undelegate',
   'updatePermissions', 'explorerUrl', 'contractRead', 'contractCall', 'contractAbi', 'approvals',
   'listContacts', 'saveContact', 'deleteContact', 'checkRecipient', 'intelConfigure',
-  'pqStatus', 'pqAudit', 'pqGenerateRecipient', 'pqSaveText', 'pqExportBackup', 'pqPickBackup', 'pqTestBackup',
-  'pqRestoreBackup', 'pqCreateCommitment', 'pqGetCommitment', 'pqDeleteCommitment', 'pqExportCommitment',
-  'pqVerifyCommitment', 'pqVerifyCommitmentFile'
 ]
 
 const api: Record<string, (...args: any[]) => unknown> = {}

@@ -118,15 +118,6 @@ describe('shasta history', () => {
   })
 })
 
-describe('shasta signer recovery (PQ audit)', () => {
-  it('recovers the signer of the genesis account txs', async () => {
-    const { signersOf } = await import('../src/main/history')
-    const r = await signersOf(GENESIS, 200)
-    expect(r.checked).toBeGreaterThan(0)
-    expect(r.signers.has(GENESIS)).toBe(true)
-  })
-})
-
 describe('shasta: recipient checks, advice, prices', () => {
   it('flags an unactivated recipient and a contract recipient', async () => {
     const { checkRecipient } = await import('../src/main/safety')

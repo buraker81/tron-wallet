@@ -41,18 +41,11 @@ export interface VaultKey {
   createdAt: number
 }
 
-/** Post-quantum state (docs/decisions/0003-pqc.md). Optional: vaults created before W3 lack it. Binary values are base64. */
-export interface PqVaultData {
-  /** recipient PUBLIC keys only; the secret key is shown once and never stored */
-  recipient?: { x25519: string; mlkem768: string; fingerprint: string; createdAt: number }
-  signer?: { publicKey: string; secretKey: string; createdAt: number }
-  commitments: Record<string, { publicKey: string; secretKey: string; createdAt: number; commitment?: unknown }>
-}
-
 interface VaultData {
   mnemonics: StoredMnemonic[]
   keys: VaultKey[]
-  pq?: PqVaultData
+  /** left over from the removed post-quantum feature; kept opaque so a save doesn't drop it */
+  pq?: unknown
 }
 
 interface VaultFile {
@@ -467,74 +460,4 @@ export async function revealMnemonic(id: string, password: string): Promise<{ ph
   const m = requireUnlocked().data.mnemonics.find((x) => x.id === id)
   if (!m) throw new Error('Mnemonic not found')
   return { phrase: m.phrase, passphrase: m.passphrase }
-}
-
-// ---------- post-quantum (W3) ----------
-
-/** Re-enter the password (same check as "show private key"). */
-export const confirmPassword = verifyPassword
-
-/** PQ state of the unlocked vault (created empty on first use). Mutate it, then call `pqSave()`. */
-export function pqState(): PqVaultData {
-  const s = requireUnlocked()
-  if (!s.data.pq) s.data.pq = { commitments: {} }
-  return s.data.pq
-}
-export const pqSave = save
-
-/** Secrets of the chosen mnemonics / keys, for the encrypted backup. Watch-only keys have no secret and are skipped. */
-export function collectBackupSecrets(mnemonicIds: string[], keyIds: number[]) {
-  const s = requireUnlocked()
-  const mnemonics = s.data.mnemonics
-    .filter((m) => mnemonicIds.includes(m.id))
-    .map((m) => ({ id: m.id, name: m.name, phrase: m.phrase, passphrase: m.passphrase }))
-  const keys = s.data.keys
-    .filter((k) => keyIds.includes(k.id) && k.privateKey)
-    .map((k) => ({ label: k.label, address: k.address, privateKey: k.privateKey!, source: k.source, hd: k.hd }))
-  if (!mnemonics.length && !keys.length) throw new Error('Nothing selected (watch-only addresses have no secrets)')
-  return { mnemonics, keys }
-}
-
-/** Import decrypted backup contents; existing mnemonics / addresses are skipped, addresses are re-derived. */
-export function restoreBackupSecrets(payload: {
-  mnemonics?: { id: string; name: string; phrase: string; passphrase?: string }[]
-  keys?: { label: string; address: string; privateKey: string; source: string; hd?: VaultKey['hd'] }[]
-}) {
-  const s = requireUnlocked()
-  const idMap = new Map<string, string>()
-  const res = { mnemonicsAdded: 0, mnemonicsSkipped: 0, keysAdded: 0, keysSkipped: 0 }
-  for (const m of payload.mnemonics ?? []) {
-    const phrase = String(m.phrase).trim().toLowerCase().split(/\s+/).join(' ')
-    if (!ethers.isValidMnemonic(phrase)) {
-      res.mnemonicsSkipped++
-      continue
-    }
-    const same = s.data.mnemonics.find((x) => x.phrase === phrase && (x.passphrase || '') === (m.passphrase || ''))
-    if (same) {
-      idMap.set(m.id, same.id)
-      res.mnemonicsSkipped++
-      continue
-    }
-    const id = s.data.mnemonics.some((x) => x.id === m.id) ? randomBytes(6).toString('hex') : m.id
-    idMap.set(m.id, id)
-    s.data.mnemonics.push({ id, name: m.name || 'restored', phrase, passphrase: m.passphrase || undefined, nextIndex: 0, createdAt: Date.now() })
-    res.mnemonicsAdded++
-  }
-  for (const k of payload.keys ?? []) {
-    const pk = String(k.privateKey).replace(/^0x/, '')
-    if (!/^[0-9a-fA-F]{64}$/.test(pk) || TronWeb.address.fromPrivateKey(pk) !== k.address || s.data.keys.some((x) => x.address === k.address)) {
-      res.keysSkipped++
-      continue
-    }
-    const mid = k.hd ? idMap.get(k.hd.mnemonicId) : undefined
-    const hd = k.hd && mid ? { ...k.hd, mnemonicId: mid } : undefined
-    addKey({ label: k.label || 'restored', address: k.address, privateKey: pk.toLowerCase(), source: hd ? 'hd' : k.source === 'random' ? 'random' : 'imported', hd })
-    if (hd) {
-      const m = s.data.mnemonics.find((x) => x.id === hd.mnemonicId)
-      if (m) m.nextIndex = Math.max(m.nextIndex, hd.index + 1)
-    }
-    res.keysAdded++
-  }
-  save()
-  return res
 }

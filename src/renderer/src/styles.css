@@ -443,13 +443,6 @@ ul.rules { margin: 10px 0 0; padding-left: 18px; }
 .palette-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .palette-hint { font-size: 11px; }
 table.nodes tr.dim td { opacity: .5; }
-/* quantum tab */
-.form.wide { max-width: 980px; }
-.form.wide .card { display: flex; flex-direction: column; gap: 10px; }
-.form.wide textarea { width: 100%; font-family: var(--font); font-size: 12px; background: var(--bg); color: var(--ink); border: 1px solid var(--line); padding: 6px 8px; resize: vertical; }
-.form.wide pre.mono-wrap { margin: 0; padding: 8px 12px; border: 1px solid var(--line); background: var(--panel); white-space: pre-wrap; word-break: break-all; }
-.form.wide label { display: flex; gap: 8px; align-items: center; }
-
 /* ---------- W5: batch payouts, review screen ---------- */
 .modal.review { width: min(560px, 94vw); }
 .review-rows { display: flex; flex-direction: column; border: 1px solid var(--line); margin-bottom: 10px; }

@@ -24,7 +24,6 @@ import { ContactsModal } from './components/ContactsModal'
 import { ReceiveModal } from './components/Receive'
 import { parsePayUri, type PayRequest } from '../../shared/payUri'
 import type { PayCtx } from './components/PayRequest'
-import { Quantum } from './components/Quantum'
 import { Palette, type RunnableCommand } from './components/Palette'
 import { REVIEW_KEY, ReviewModal, reviewSetting, type TxReview } from './components/Review'
 import { Batch } from './components/Batch'
@@ -37,7 +36,7 @@ const GROUPS = [
   { id: 'stake', tabs: ['stake', 'delegate', 'vote'] },
   { id: 'tools', tabs: ['contract', 'approvals', 'sign-tx'] },
   { id: 'records', tabs: ['history', 'insights'] },
-  { id: 'security', tabs: ['permissions', 'migrate', 'quantum'] }
+  { id: 'security', tabs: ['permissions', 'migrate'] }
 ] as const
 type Tab = (typeof GROUPS)[number]['tabs'][number]
 const TABS: Tab[] = GROUPS.flatMap((g) => [...g.tabs])
@@ -724,7 +723,6 @@ export default function App() {
                     {...common}
                   />
                 )}
-                {tab === 'quantum' && <Quantum from={selected} {...common} />}
                 {tab === 'stake' && <Stake from={selected} balances={bal} {...common} />}
                 {tab === 'delegate' && (
                   <Delegate from={selected} balances={bal} network={network} {...common} />

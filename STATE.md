@@ -17,7 +17,7 @@ merge. Agents working in parallel do **not** edit this file (they report back; t
 | W1 insights: anomaly rules, incoming fees (receipts), advisor | a871e39 |
 | W2 key migration wizard (sweep / rotate) | 3408c49 |
 | W4 contacts, recipient guards, receive QR, command palette | 18bb588 |
-| W3 quantum tab: PQ exposure audit, PQ backup, ML-DSA commitments | 30db3db |
+| W3 quantum tab (removed 2026-12-09 on request) | 30db3db |
 | W5 batch payouts + pre-sign review | fcb3057 |
 | W6 live alerts + portfolio values | 8677e2a |
 | Shasta integration suite, history CSV export | 421f442, 6c6a53f |

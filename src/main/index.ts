@@ -21,7 +21,6 @@ import { approvals } from './approvals'
 import * as contacts from './contacts'
 import { checkRecipient } from './safety'
 import { configureIntel } from './intel'
-import * as pqc from './pqc'
 import { externalUrlAllowed } from './networks'
 import { redactSecrets } from '../shared/redact'
 import * as cold from './cold'
@@ -220,20 +219,6 @@ app.whenReady().then(() => {
   handle('deleteContact', contacts.deleteContact)
   handle('checkRecipient', checkRecipient)
   handle('intelConfigure', configureIntel)
-  handle('pqStatus', pqc.pqStatus)
-  handle('pqAudit', pqc.pqAudit)
-  handle('pqGenerateRecipient', pqc.pqGenerateRecipient)
-  handle('pqSaveText', pqc.pqSaveText)
-  handle('pqExportBackup', pqc.pqExportBackup)
-  handle('pqPickBackup', pqc.pqPickBackup)
-  handle('pqTestBackup', pqc.pqTestBackup)
-  handle('pqRestoreBackup', pqc.pqRestoreBackup)
-  handle('pqCreateCommitment', pqc.pqCreateCommitment)
-  handle('pqGetCommitment', pqc.pqGetCommitment)
-  handle('pqDeleteCommitment', pqc.pqDeleteCommitment)
-  handle('pqExportCommitment', pqc.pqExportCommitment)
-  handle('pqVerifyCommitment', pqc.pqVerifyCommitment)
-  handle('pqVerifyCommitmentFile', pqc.pqVerifyCommitmentFile)
 
   setMenu()
   createWindow()

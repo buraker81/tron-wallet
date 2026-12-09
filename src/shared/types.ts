@@ -630,26 +630,6 @@ export interface Api {
   checkRecipient(from: string, to: string, kind: 'trx' | 'token' | 'call' | 'delegate', token?: string): Promise<RecipientCheck>
   /** W15: allow third-party label lookups (tronscan, mainnet only; sends the recipient address there). Default off. */
   intelConfigure(settings: { publicLabels: boolean }): Promise<void>
-  // ---- W3 post-quantum readiness (docs/decisions/0003-pqc.md) ----
-  pqStatus(): Promise<PqStatus>
-  /** per key: is the public key exposed on chain (it ever sent a tx) and how much value sits on it */
-  pqAudit(): Promise<ExposureRow[]>
-  /** new recipient keypair (password re-entry); the secret key text is returned once and never stored */
-  pqGenerateRecipient(password: string): Promise<{ fingerprint: string; secretText: string }>
-  /** save text through a dialog; undefined when cancelled */
-  pqSaveText(text: string, defaultName: string): Promise<string | undefined>
-  /** encrypt chosen mnemonics / keys to the recipient, sign with ML-DSA-65, save through a dialog (password re-entry) */
-  pqExportBackup(items: PqBackupItems, password: string): Promise<{ path?: string; mnemonics: number; keys: number }>
-  /** pick a backup file and verify its signature; undefined when cancelled */
-  pqPickBackup(): Promise<{ path: string; info: PqBackupInfo } | undefined>
-  pqTestBackup(path: string, secretText: string): Promise<{ mnemonics: number; keys: number }>
-  pqRestoreBackup(path: string, secretText: string, password: string): Promise<PqRestoreResult>
-  pqCreateCommitment(id: number, renew?: boolean, password?: string): Promise<PqCommitment>
-  pqGetCommitment(address: string): Promise<PqCommitment | undefined>
-  pqDeleteCommitment(address: string, password: string): Promise<void>
-  pqExportCommitment(address: string): Promise<string | undefined>
-  pqVerifyCommitment(json: string): Promise<PqCommitmentCheck>
-  pqVerifyCommitmentFile(): Promise<PqCommitmentCheck | undefined>
 }
 
 // ---------- W4: address book + send safety ----------
@@ -708,15 +688,6 @@ export interface RecipientCheck {
 }
 
 import type { RecipientIntel } from './recipientIntel'
-import type {
-  ExposureRow,
-  PqBackupInfo,
-  PqBackupItems,
-  PqCommitment,
-  PqCommitmentCheck,
-  PqRestoreResult,
-  PqStatus
-} from './pqc'
 /** W6: USD prices by asset id: "_" = TRX, TRC20 contract, TRC10 id. A missing id means no price (never 0). */
 export interface PriceResult {
   network: NetworkId
