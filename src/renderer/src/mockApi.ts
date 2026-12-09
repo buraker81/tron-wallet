@@ -185,6 +185,7 @@ const mockCheck = (n: NodeConfig): NetworkCheck => {
 const LABEL: Record<NetworkId, string> = { shasta: 'Shasta', nile: 'Nile', mainnet: 'Mainnet' }
 
 const abiLoaded = new Set<string>()
+let diagTick = 0
 const wait = <T>(v: T, ms = 150) => new Promise<T>((r) => setTimeout(() => r(v), ms))
 const mockMultisig = (opts?: any) => {
   const txid = Math.random().toString(16).slice(2).padEnd(64, 'b')
@@ -1100,6 +1101,36 @@ export function installMockApi() {
       const inb = inboxSeed().find((e) => e.tx.txID === m.txID)
       if (inb) inb.tx = m
       return wait({ json: j, summary: summarize(j) }, 300)
+    },
+    // W48: diagnostics (fake numbers; the real collector lives in src/main/diagnostics.ts)
+    diagnostics: () => {
+      const t = Date.now()
+      diagTick++
+      return wait(
+        {
+          takenAt: t,
+          uptimeSec: 3600 + diagTick * 2,
+          env: { app: '0.0.0-mock', electron: '0.0.0', node: '0.0.0', chrome: '0.0.0', platform: 'mock', release: '0', arch: 'x64', cpus: 8 },
+          lag: { samples: 590, max: 38 + diagTick, p95: 4.2, over: 0, windowMs: 60_000 },
+          memory: { heapUsed: 31e6, heapTotal: 48e6, rss: 190e6, arrayBuffers: 9e6 },
+          ipc: [
+            { channel: 'historyQuery', count: 14, max: 212.4, p95: 150.2, total: 1630 },
+            { channel: 'balances', count: 40, max: 96.1, p95: 61.5, total: 1980 },
+            { channel: 'listKeys', count: 3, max: 2.1, p95: 2.1, total: 5 }
+          ],
+          slow: [{ channel: 'historyQuery', ms: 212.4, at: t - 20_000 }],
+          requests: [
+            { name: 'api.shasta.trongrid.io wallet/getaccount', count: 12, saved: 0 },
+            { name: 'cache wallet/getaccount', count: 0, saved: 9 }
+          ],
+          index: [{ account: '#1', rows: 100000, bytes: 9.4e6 }]
+        },
+        50
+      )
+    },
+    resetDiagnostics: () => {
+      diagTick = 0
+      return wait(undefined, 20)
     },
     // W11 cold signing mocks
     getOffline: () => wait({ offline: offlineOn, path: '/Users/you/projects/tron_wallet/offline.json' }, 50),

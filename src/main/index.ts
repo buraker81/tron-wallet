@@ -1,5 +1,7 @@
 import { app, BrowserWindow, ipcMain, Menu, nativeTheme, session, shell } from 'electron'
 import { dirname, join } from 'node:path'
+import os from 'node:os'
+import { performance } from 'node:perf_hooks'
 import { existsSync, mkdirSync } from 'node:fs'
 import { getAddress, listKeys, keysPath, loadFileKeys } from './key'
 import * as vault from './vault'
@@ -43,6 +45,7 @@ import { redactSecrets } from '../shared/redact'
 import * as cold from './cold'
 import { allowPermission } from './cameraPermission'
 import { initOffline, offlineStatus, setOffline } from './offline'
+import { recordIpc, snapshot, resetDiagnostics, startSampler } from './diagnostics'
 import { IPC_SCHEMAS, IpcValidationError, senderAllowed, validateChannel } from './ipcSchema'
 
 /** Startup marks (epoch ms), read by bench/startup.mjs through Playwright's app.evaluate. Cheap, always on. */
@@ -157,6 +160,15 @@ function handle(channel: string, fn: (...args: any[]) => any): void {
     return
   }
   ipcMain.handle(channel, async (e, ...args) => {
+    // W48: duration of the whole call, channel name only (never the arguments); the panel's own channels are skipped
+    const t0 = performance.now()
+    try {
+      return await run(e, args)
+    } finally {
+      if (channel !== 'diagnostics' && channel !== 'resetDiagnostics') recordIpc(channel, performance.now() - t0)
+    }
+  })
+  async function run(e: Electron.IpcMainInvokeEvent, args: unknown[]) {
     if (!senderAllowed(e.senderFrame?.url, e.senderFrame === e.sender.mainFrame, process.env.ELECTRON_RENDERER_URL)) {
       console.warn(`[ipc] ${channel}: refused, sender is not the app window`)
       return { ok: false, error: 'Request refused' }
@@ -182,7 +194,7 @@ function handle(channel: string, fn: (...args: any[]) => any): void {
       }
       return { ok: false, error }
     }
-  })
+  }
 }
 
 app.whenReady().then(() => {
@@ -194,6 +206,24 @@ app.whenReady().then(() => {
     () => BrowserWindow.getAllWindows().forEach((w) => w.webContents.send('vault-changed'))
   )
 
+  startSampler()
+  handle('diagnostics', () =>
+    snapshot({
+      env: {
+        app: app.getVersion(),
+        electron: process.versions.electron ?? '',
+        node: process.versions.node,
+        chrome: process.versions.chrome ?? '',
+        platform: process.platform,
+        release: os.release(),
+        arch: process.arch,
+        cpus: os.cpus().length
+      },
+      index: historyCache.historyIndexInfo(),
+      uptimeSec: process.uptime()
+    })
+  )
+  handle('resetDiagnostics', () => resetDiagnostics())
   handle('listKeys', () => {
     const path = keysPath()
     try {

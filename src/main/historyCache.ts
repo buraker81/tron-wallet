@@ -974,6 +974,11 @@ export async function approvalHistory(address: string): Promise<{ items: History
   return { items: await itemsOf(rows, (r) => itemOf(c, r)), known: true }
 }
 
+/** Rows and bytes of each loaded index, least recently used first (diagnostics panel; no addresses). */
+export function historyIndexInfo(): { rows: number; bytes: number }[] {
+  return [...accounts.values()].map((a) => ({ rows: a.cols.n, bytes: accountBytes(a) }))
+}
+
 /** Memory of the loaded history indexes (bench / diagnostics). */
 export function historyIndexStats(): { accounts: number; bytes: number } {
   let bytes = 0

@@ -102,3 +102,10 @@ test('axe: insights with the counterparties section loaded', async ({ page }, in
   await expect(page.locator('section.sec', { has: page.getByRole('heading', { name: 'counterparties' }) }).locator('tbody tr').first()).toBeVisible()
   await scan(page, `${info.project.name} insights counterparties`)
 })
+
+test('axe: settings with the diagnostics section loaded', async ({ page }, info) => {
+  await open(page)
+  await page.getByRole('button', { name: 'settings', exact: true }).click()
+  await expect(page.getByRole('region', { name: 'diagnostics' }).getByTestId('diag-lag')).toContainText('max')
+  await scan(page, `${info.project.name} settings diagnostics`)
+})

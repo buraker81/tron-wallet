@@ -37,7 +37,7 @@ const VALID: Record<string, unknown[][]> = {
   contractRead: [[call, A], [call, A, 'uint256,string', [{ name: 'a', type: 'tuple', components: [{ name: 'b', type: 'uint256' }] }]]],
   contractAbi: [[B], [B, true]], approvals: [[A], [A, [{ token: B, spender: A }], true]], governance: [[A], [A, true]],
   accountInfo: [[A]], checkup: [[], [true]], advice: [[A]],
-  checkRecipient: [[A, B, 'trx'], [A, 'not an address yet', 'token', B]], getOffline: [[]],
+  checkRecipient: [[A, B, 'trx'], [A, 'not an address yet', 'token', B]], getOffline: [[]], diagnostics: [[]], resetDiagnostics: [[]],
   listTokens: [[]], addToken: [['shasta', B], ['shasta', '1000655']], removeToken: [['shasta:trc20:' + B]],
   nftCollections: [[]], nftAddCollection: [[B]], nftRemoveCollection: [['nile', B]], nftSetIds: [[B, ['1', '22']]],
   nftHoldings: [[A], [A, true]], nftMetadata: [[B, '12', false]], nftImage: [['data:image/png;base64,AAAA']],

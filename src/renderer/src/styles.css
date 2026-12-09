@@ -656,3 +656,8 @@ label.check.align-end { padding-bottom: var(--s2); }
 .cp-bar { display: block; height: 100%; min-width: 1px; }
 .cp-bar.in { background: var(--ok); }
 .cp-bar.out { background: var(--ink-2); }
+
+/* diagnostics (W48) */
+.diag-grid { display: grid; grid-template-columns: max-content 1fr; gap: var(--s1) var(--s3); margin: var(--s2) 0; }
+.diag-grid dt { color: var(--muted); }
+.diag-grid dd { margin: 0; word-break: break-word; }

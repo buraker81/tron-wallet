@@ -82,6 +82,12 @@ try {
     if (await b.count()) {
       await b.first().click()
       await page.waitForTimeout(800)
+      if (name === 'settings') {
+        // W48: the real collector answers (lag line is filled, not "measuring...")
+        const lag = (await page.getByTestId('diag-lag').innerText().catch(() => '')) || ''
+        if (/max .* ms, p95/.test(lag)) done.push('diagnostics')
+        else console.log('diagnostics: no lag line in settings')
+      }
       await page.keyboard.press('Escape')
     }
   }

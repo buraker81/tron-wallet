@@ -430,6 +430,8 @@ export const IPC_SCHEMAS: Record<string, ArgsSchema> = {
   advice: [A],
   checkRecipient: [A, typedAddress, oneOf('trx', 'token', 'call', 'delegate', 'nft'), opt(str({ max: 160 }))],
   getOffline: none,
+  diagnostics: none,
+  resetDiagnostics: none,
   // tokens and nft (writes local lists; metadata / images are fetched in main)
   listTokens: none,
   addToken: [network, str({ min: 1, max: 100, pattern: /^[A-Za-z0-9]+$/ })],

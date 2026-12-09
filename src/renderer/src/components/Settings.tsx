@@ -7,6 +7,7 @@ import { setNftSettings, useNftSettings } from '../nftSettings'
 import { loadAnomalyParams, saveAnomalyParams } from '../anomalyParams'
 import { setPublicLabels, setShowPrices, usePublicLabels, useShowPrices } from '../intelSettings'
 import { AlertRules } from './AlertsModal'
+import { Diagnostics } from './Diagnostics'
 
 /**
  * Settings center (W18, docs/decisions/0018-settings.md): one place for the toggles that used to crowd the header.
@@ -144,6 +145,8 @@ export function Settings({
               </span>
             </label>
           </section>
+
+          <Diagnostics />
         </div>
       </div>
     </div>

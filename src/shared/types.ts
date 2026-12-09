@@ -10,6 +10,7 @@ import type { Invoice, InvoiceInput, InvoiceView } from './invoices'
 import type { LiveAlert, LiveAlertSettings } from './liveAlerts'
 import type { LedgerConfig } from './ledger'
 import type { TxLookup } from './txlookup'
+import type { DiagnosticsSnapshot } from './diagnostics'
 import type { ImportPreview, ImportResult } from './contactsIo'
 import type { CheckupResult } from './checkup'
 import type { YearSummary } from './accounting'
@@ -933,6 +934,9 @@ export interface Api {
   inspectTx(json: string): Promise<TxSummary>
   /** W11: offline mode (no node / price / history requests while on), persisted */
   getOffline(): Promise<OfflineStatus>
+  /** W48: performance snapshot (event-loop lag, memory, ipc timing, request counts, index sizes); no addresses */
+  diagnostics(): Promise<DiagnosticsSnapshot>
+  resetDiagnostics(): Promise<void>
   setOffline(on: boolean): Promise<OfflineStatus>
   /** W11: build an unsigned tx (sendTrx / sendToken) with the chosen expiration, wrapped for export */
   buildUnsigned(action: TxAction, id: number, args: unknown[], opts: TxOptions | undefined, label: string): Promise<UnsignedBuild>

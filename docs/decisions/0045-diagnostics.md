@@ -41,8 +41,8 @@ a report back, without a dev build and without sending anything anywhere.
 
 ## Measured cost
 
-Recorded in the W48 report: the sampler's CPU share over a 20 s run (process.cpuUsage, idle loop) is below
-0.1 %, far under the 1 % budget.
+Measured on macOS (Node 24, process.cpuUsage over 20 s with the 100 ms timer running): 0.38 % CPU in total for the
+process including the timer (0.19 % for an idle process without it), a snapshot takes ~0.1 ms. Under the 1 % budget.
 
 ## Not decided here
 

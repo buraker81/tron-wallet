@@ -494,3 +494,43 @@ test('counterparties: table in insights, sort and range controls, filter history
   await expect(page.getByLabel('search history')).toHaveValue(full!)
   expect(errors.filter((e) => !/Failed to load resource|favicon/i.test(e))).toEqual([])
 })
+
+// ---- W48: diagnostics (ADR 0045) ----
+
+test('settings diagnostics: live numbers, copy report without addresses, reset, polling stops on close', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  const errors = await open(page)
+  await page.evaluate(() => {
+    const w = window as any
+    w.__diagCalls = 0
+    const orig = w.api.diagnostics
+    w.api.diagnostics = (...a: unknown[]) => {
+      w.__diagCalls++
+      return orig(...a)
+    }
+  })
+  await page.getByRole('button', { name: 'settings', exact: true }).click()
+  const section = page.getByRole('region', { name: 'diagnostics' })
+  await expect(section.getByTestId('diag-lag')).toContainText('max')
+  await expect(section.getByRole('table', { name: 'slowest ipc channels' })).toContainText('historyQuery')
+  await section.getByRole('button', { name: 'copy report' }).click()
+  await expect(section.getByRole('status')).toHaveText('copied')
+  const text = await page.evaluate(() => navigator.clipboard.readText())
+  expect(text).toContain('tron-wallet diagnostics')
+  expect(text).toContain('historyQuery')
+  expect(text).toContain('#1: 100000 rows')
+  expect(text).not.toMatch(/T[1-9A-HJ-NP-Za-km-z]{33}/)
+  expect(text).not.toMatch(/[0-9a-f]{40,}/i)
+  // refreshes every 2 s while open
+  const calls = () => page.evaluate(() => (window as any).__diagCalls as number)
+  const before = await calls()
+  await expect.poll(calls, { timeout: 6000 }).toBeGreaterThan(before)
+  await section.getByRole('button', { name: 'reset counters' }).click()
+  await page.waitForTimeout(300) // the reset reads a fresh snapshot afterwards
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  const closed = await calls()
+  await page.waitForTimeout(4500)
+  expect(await calls()).toBe(closed)
+  expect(errors).toEqual([])
+})

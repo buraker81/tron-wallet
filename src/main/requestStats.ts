@@ -1,7 +1,8 @@
 /**
- * Request counter for development (ADR 0043). Active only with `TRON_WALLET_DEBUG_REQUESTS=1`; counts by
- * `host endpoint` (query strings, addresses, ids and API keys are never recorded) and is exposed on
- * `globalThis.__requestStats` so a driver (bench/requests.mjs) can read it from the main process.
+ * Request counter (ADR 0043, always on since ADR 0045): counts by `host endpoint` (query strings, addresses, ids and
+ * API keys are never recorded), in memory, at most MAX_NAMES distinct names per map. With
+ * `TRON_WALLET_DEBUG_REQUESTS=1` it is also exposed on `globalThis.__requestStats` so a driver (bench/requests.mjs)
+ * can read it from the main process; the diagnostics panel reads it through `requestSnapshot()`.
  */
 export const DEBUG_REQUESTS = process.env.TRON_WALLET_DEBUG_REQUESTS === '1'
 
@@ -10,6 +11,10 @@ export interface RequestStats {
   /** requests answered from the cache / shared with an in-flight one (see requestCache.ts) */
   saved: Record<string, number>
 }
+
+/** distinct names kept per map; further names count under OTHER so memory stays bounded */
+export const MAX_NAMES = 200
+export const OTHER = '(other)'
 
 const stats: RequestStats = { counts: {}, saved: {} }
 if (DEBUG_REQUESTS) (globalThis as any).__requestStats = stats
@@ -24,14 +29,26 @@ export function endpointName(path: string): string {
     .replace(/^\/+/, '')
 }
 
+function bump(map: Record<string, number>, key: string): void {
+  if (key in map) map[key]++
+  else if (Object.keys(map).length < MAX_NAMES) map[key] = 1
+  else map[OTHER] = (map[OTHER] ?? 0) + 1
+}
+
 export function recordRequest(host: string, path: string): void {
-  if (!DEBUG_REQUESTS) return
-  const key = `${host} ${endpointName(path)}`
-  stats.counts[key] = (stats.counts[key] ?? 0) + 1
+  bump(stats.counts, `${host} ${endpointName(path)}`)
 }
 
 export function recordSaved(path: string): void {
-  if (!DEBUG_REQUESTS) return
-  const key = endpointName(path)
-  stats.saved[key] = (stats.saved[key] ?? 0) + 1
+  bump(stats.saved, endpointName(path))
+}
+
+/** Copy of the counters (diagnostics panel). */
+export function requestSnapshot(): RequestStats {
+  return { counts: { ...stats.counts }, saved: { ...stats.saved } }
+}
+
+export function resetRequestStats(): void {
+  stats.counts = {}
+  stats.saved = {}
 }
