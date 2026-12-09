@@ -21,6 +21,8 @@ import { governance } from '../src/main/governance'
 import { formatById, lastChanges, paramRows, paramByKey, proposalStatus } from '../src/shared/governance'
 import { addCollection, assertOwner, holdings, listCollections, metadata } from '../src/main/nft'
 import { writeFileSync } from 'node:fs'
+import { checkup } from '../src/main/checkup'
+import * as vault from '../src/main/vault'
 import { formatSigned, parseSignedMessage } from '../src/shared/messages'
 
 const fresh = () => TronWeb.address.fromPrivateKey(Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex')) as string
@@ -416,5 +418,25 @@ describe('shasta tx lookup (read-only decode of real txs)', () => {
     expect((await lookupTx(`https://shasta.tronscan.org/#/transaction/${rows[0].txID}`)).txid).toBe(rows[0].txID)
     await expect(lookupTx('not a txid')).rejects.toThrow(/Not a transaction id/)
     await expect(lookupTx('0'.repeat(64))).rejects.toThrow(/not found on shasta/)
+  })
+})
+
+describe('security checkup (read-only)', () => {
+  it('reads the facts of the genesis key and scores them', async () => {
+    vault.initVault(() => process.env.VAULT_FILE!, () => {})
+    const r = await checkup(true)
+    expect(r.network).toBe('shasta')
+    expect(r.lowered).toBe(true)
+    expect(r.accounts.map((a) => a.id)).toContain(1)
+    expect(r.score).toBeGreaterThanOrEqual(0)
+    expect(r.score).toBeLessThanOrEqual(100)
+    // the scratch keys.json holds a plaintext key, and no vault exists in the scratch dir
+    expect(r.findings.map((f) => f.id)).toContain('plaintext-keys')
+    expect(r.findings.every((f) => f.id !== 'backup-never')).toBe(true)
+    // the genesis account has one owner key and a huge balance: high, lowered one step on a testnet
+    expect(r.findings.find((f) => f.id === 'single-key-owner')).toMatchObject({ account: 1, severity: 'medium' })
+    expect(r.watched).toEqual([])
+    // second call is the cached result
+    expect(await checkup()).toBe(r)
   })
 })

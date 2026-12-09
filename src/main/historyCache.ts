@@ -730,6 +730,24 @@ export async function pastRecipients(address: string): Promise<{ addresses: stri
   return { addresses: [...out], known: true }
 }
 
+/**
+ * The `limit` most frequent counterparties (both directions, transfers only) from the local cache, no network.
+ * Used by the security checkup. `known` is false when nothing was ever synced for the account.
+ */
+export async function topCounterparties(address: string, limit: number): Promise<{ addresses: string[]; known: boolean }> {
+  const network = getNetwork()
+  if (!hasRows(network, address)) return { addresses: [], known: false }
+  const acc = await account(network, address)
+  const counts = new Map<string, number>()
+  await eachItem(acc, (item) => {
+    if ((item.direction === 'in' || item.direction === 'out') && item.counterparty && item.counterparty !== address) {
+      counts.set(item.counterparty, (counts.get(item.counterparty) ?? 0) + 1)
+    }
+  })
+  const addresses = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([a]) => a)
+  return { addresses, known: true }
+}
+
 /** All rows matching range + filters as CSV (accounting export), with key / contact labels and anomaly flags. */
 export async function historyExport(address: string, q: { days: number; filters: HistoryQuery['filters']; anomaly?: HistoryQuery['anomaly'] }): Promise<string> {
   const network = getNetwork()

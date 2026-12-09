@@ -572,3 +572,13 @@ hr.rule { border: 0; border-top: 1px solid var(--line); width: 100%; margin: 12p
 .empty-state .actions { justify-content: center; margin-top: 10px; }
 .action-error { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; border: 1px solid var(--err); background: var(--err-bg); color: var(--err); padding: 8px 12px; margin-bottom: 12px; word-break: break-word; }
 .onboarding .seg { align-self: flex-start; }
+
+/* ---------- W31: security checkup ---------- */
+.tag.high { color: var(--err); border-color: var(--err); font-weight: 600; }
+.tag.medium { color: var(--warn); border-color: var(--warn); }
+.tag.low { color: var(--muted); }
+.score.good { color: var(--ok); }
+.score.fair { color: var(--warn); }
+.score.poor { color: var(--err); }
+.checkup-accounts { display: flex; flex-wrap: wrap; gap: 4px 28px; margin-top: 6px; }
+.checkup-account { display: flex; gap: 10px; align-items: baseline; }

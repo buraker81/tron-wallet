@@ -21,6 +21,7 @@ import * as prices from './prices'
 import * as tokens from './tokens'
 import { contractAbi, contractRead } from './contract'
 import { approvals } from './approvals'
+import { checkup } from './checkup'
 import { governance } from './governance'
 import * as messages from './messages'
 import { lookupTx } from './txlookup'
@@ -206,6 +207,7 @@ app.whenReady().then(() => {
   handle('historyAnomalies', historyCache.historyAnomalies)
   handle('historyExport', historyCache.historyExport)
   handle('advice', insights.advice)
+  handle('checkup', checkup)
   handle('historySync', historyCache.syncHistory)
   handle('historyStop', historyCache.stopHistorySync)
   handle('historyClear', historyCache.clearHistory)

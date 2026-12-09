@@ -3,6 +3,8 @@ import { BrowserWindow, dialog } from 'electron'
 import { readFileSync, statSync } from 'node:fs'
 import { basename } from 'node:path'
 import { writePrivate } from './files'
+import { recordBackupExport } from './backupMeta'
+import { status as vaultStatus } from './vault'
 import { buildBackup, previewBackup, restoreBackup } from './backupCore'
 import type { BackupPreview, BackupResult, BackupSelection } from '../shared/types'
 
@@ -19,6 +21,11 @@ export async function backupExport(sel: BackupSelection, vaultPassword: string, 
   const r = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts)
   if (r.canceled || !r.filePath) return undefined
   writePrivate(r.filePath, b.text)
+  try {
+    recordBackupExport(vaultStatus().path) // the checkup reads this; a failure here must not hide a written backup
+  } catch {
+    /* metadata only */
+  }
   return { path: r.filePath, seeds: b.seeds, keys: b.keys, contacts: b.contacts }
 }
 
