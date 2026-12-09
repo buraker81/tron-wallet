@@ -16,7 +16,7 @@ import { dirname, join } from 'node:path'
 import { keysPath } from './key'
 import { getNetwork, tw } from './client'
 import { balanceHistory as fetchBalanceHistory, fetchRaw, processRows, rowTime, rowUid, type Feed } from './history'
-import { listKeys } from './key'
+import { listKeys, signableKeys } from './key'
 import { NETWORKS } from './networks'
 import { tokensFor } from './tokens'
 import {
@@ -376,7 +376,7 @@ function usdtSenders(acc: Account, own: Set<string>): string[] {
 
 const ownSet = (): Set<string> => {
   try {
-    return new Set(listKeys().map((k) => k.address))
+    return new Set(signableKeys().map((k) => k.address))
   } catch {
     return new Set()
   }
@@ -405,7 +405,7 @@ function accountAnomalies(network: string, acc: Account, params: AnomalyParams):
   if (acc.anomalies && acc.anomalyKey === key) return acc.anomalies
   let own: string[] = []
   try {
-    own = listKeys().map((k) => k.address)
+    own = signableKeys().map((k) => k.address)
   } catch {
     // keys file unreadable: no own addresses
   }

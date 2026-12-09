@@ -96,7 +96,7 @@ export const ANOMALY_RULES: { rule: AnomalyRule; label: string; hint: string }[]
 export const SEVERITY_ORDER: Record<Severity, number> = { high: 0, medium: 1, low: 2 }
 
 export interface AnomalyContext {
-  /** the account's own addresses (all keys in the wallet) */
+  /** addresses this wallet can sign for (watch-only entries excluded: anyone's address can be watched) */
   own: string[]
   /** listed tokens: contract / TRC10 id + symbol (fake-token check) */
   listed: { contract: string; symbol: string }[]

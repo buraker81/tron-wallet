@@ -85,3 +85,23 @@ describe('assessRecipient', () => {
     expect(f.map((x) => x.severity)).toEqual(['high', 'medium', 'low'])
   })
 })
+
+describe('watch-only recipients', () => {
+  const W = 'TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL'
+  const W_FAKE = 'TNPe' + 'X'.repeat(26) + W.slice(-4)
+
+  it('a watch-only address is not trusted like an own key', () => {
+    const r = rules(base({ to: W, watched: [{ address: W, label: 'cold?' }] }))
+    expect(r).toContain('watch-only')
+    expect(r).not.toContain('known')
+    expect(r).toContain('first-time')
+  })
+  it('paid before: no first-time, but still the watch-only note', () => {
+    const r = rules(base({ to: W, watched: [{ address: W }], past: [W] }))
+    expect(r).toEqual(['watch-only'])
+  })
+  it('a lookalike of a watch-only address is flagged', () => {
+    const f = assessRecipient(base({ to: W_FAKE, watched: [{ address: W }] }))
+    expect(f.find((x) => x.rule === 'lookalike')?.similarTo).toBe(W)
+  })
+})

@@ -254,6 +254,11 @@ function Sweep({ from, keys, tokens, network, runTx, busy }: Props) {
         {building && <span className="muted">{building}</span>}
       </div>
       {to && !validTo && <div className="muted small">Enter a valid destination address other than the source.</div>}
+      {validTo && keys.some((k) => k.address === to && !k.canSign) && (
+        <div className="warn">
+          {to} is watch-only in this wallet: there is no key for it here. Sweep to it only if you hold its key elsewhere.
+        </div>
+      )}
       {error && <div className="error">{error}</div>}
 
       {plan && snap && (
@@ -357,7 +362,10 @@ function Sweep({ from, keys, tokens, network, runTx, busy }: Props) {
 
 function Rotate({ from, keys, network, runTx, busy }: Omit<Props, 'tokens'>) {
   const [newKeys, setNewKeys] = useState<{ address: string; weight: string }[]>([{ address: '', weight: '1' }])
+  const [outside, setOutside] = useState(false)
   const [threshold, setThreshold] = useState('1')
+  // the tick confirms one specific key set: changing the keys asks again
+  useEffect(() => setOutside(false), [JSON.stringify(newKeys), threshold])
   const [txOpts, setTxOpts] = useState(EMPTY_TX_OPTS)
   const [built, setBuilt] = useState<{ plan: ReturnType<typeof planRotate>; fee: number; feeNotes: string[]; signature: string }>()
   const [building, setBuilding] = useState(false)
@@ -496,7 +504,17 @@ function Rotate({ from, keys, network, runTx, busy }: Omit<Props, 'tokens'>) {
             ))}
           </div>
           <div className="row" style={{ alignItems: 'center' }}>
-            <button className="primary danger" disabled={!!plan.blocked || stale || busy || status?.state === 'running'} onClick={run}>
+            {plan.needsConfirm && (
+              <label className="check">
+                <input type="checkbox" checked={outside} onChange={(e) => setOutside(e.target.checked)} />
+                i hold the new owner keys outside this app
+              </label>
+            )}
+            <button
+              className="primary danger"
+              disabled={!!plan.blocked || (!!plan.needsConfirm && !outside) || stale || busy || status?.state === 'running'}
+              onClick={run}
+            >
               update account permissions
             </button>
             {status && (

@@ -38,6 +38,7 @@ export function AddressInput({
             .map((k) => (
               <option key={k.id} value={k.address}>
                 #{k.id} {short(k.address)}
+                {k.canSign ? '' : ' (watch-only)'}
               </option>
             ))}
         </optgroup>

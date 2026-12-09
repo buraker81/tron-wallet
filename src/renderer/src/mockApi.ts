@@ -376,14 +376,16 @@ const mockIntel = (to: string, kind: string, token: string | undefined): Recipie
 }
 const mockRecipientCheck = (from: string, toIn: string, kind: 'trx' | 'token' | 'call' | 'delegate', token?: string) => {
   const to = toIn.trim()
-  const own = [...fileKeys, ...vaultKeys].map((k) => ({ address: k.address, label: `#${k.id}` }))
+  const all = [...fileKeys, ...vaultKeys]
+  const own = all.filter((k) => k.canSign).map((k) => ({ address: k.address, label: `#${k.id}` }))
+  const watched = all.filter((k) => !k.canSign).map((k) => ({ address: k.address, label: k.label ?? `#${k.id}` }))
   const isContract = Object.values(USDT_BY_NET).includes(to)
   // pretend every address we know nothing about is not activated yet, except those ending in "A"
-  const known = own.some((o) => o.address === to) || mockContactsFor().some((c) => c.address === to) || MOCK_PAST.includes(to)
+  const known = all.some((o) => o.address === to) || mockContactsFor().some((c) => c.address === to) || MOCK_PAST.includes(to)
   const facts = looksLikeAddress(to) ? { activated: isContract || known || to.endsWith('A'), isContract } : { activated: null, isContract: null }
   const intel = looksLikeAddress(to) ? mockIntel(to, kind, token) : undefined
   const findings = assessRecipient({
-    to, from, kind, own, contacts: mockContactsFor(), past: MOCK_PAST, historyKnown: true, facts, intel
+    to, from, kind, own, watched, contacts: mockContactsFor(), past: MOCK_PAST, historyKnown: true, facts, intel
   })
   return { to, facts, findings, historyKnown: true, ...(intel ? { intel } : {}) }
 }

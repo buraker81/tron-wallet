@@ -195,7 +195,7 @@ export default function App() {
       )
     )
     setLoading(false)
-    window.api.remindersFor(ks.map((k) => k.address), true).then((r) => setReminders(r.filter((x) => x.network === networkRef.current)), () => {})
+    window.api.remindersFor(ks.filter((k) => k.canSign).map((k) => k.address), true).then((r) => setReminders(r.filter((x) => x.network === networkRef.current)), () => {})
   }, [loadKeys])
 
   /** Refresh one address's balance (live hits) without touching the others. */
@@ -250,7 +250,7 @@ export default function App() {
   const prices = priceResult && priceResult.network === network ? priceResult : undefined
   const wallet =
     prices && !prices.unsupported
-      ? sumValues(keys.flatMap((k) => (balances[k.address] ? [valueBalances(balances[k.address], prices.prices)] : [])))
+      ? sumValues(keys.flatMap((k) => (k.canSign && balances[k.address] ? [valueBalances(balances[k.address], prices.prices)] : [])))
       : undefined
 
   const addressKey = keys.map((k) => k.address).join(',')
@@ -458,7 +458,8 @@ export default function App() {
   const [reminders, setReminders] = useState<Reminder[]>([])
   const loadReminders = useCallback((force?: boolean) => {
     if (offlineRef.current) { setReminders([]); return }
-    const addrs = keysRef.current.map((k) => k.address)
+    // watch-only entries can't withdraw / claim / reclaim from here: no reminders (nor notifications) for them
+    const addrs = keysRef.current.filter((k) => k.canSign).map((k) => k.address)
     if (!addrs.length) return
     window.api.remindersFor(addrs, force).then((r) => setReminders(r.filter((x) => x.network === networkRef.current)), () => {})
   }, [])

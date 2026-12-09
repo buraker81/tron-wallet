@@ -9,7 +9,7 @@ import { contractRead } from './contract'
 import { getNetwork } from './client'
 import { tokensFor } from './tokens'
 import { liveContext } from './historyCache'
-import { listKeys } from './key'
+import { signableKeys, watchOnlyKeys } from './key'
 import { wasSent } from './sentTxs'
 import {
   DEFAULT_ALERT_SETTINGS,
@@ -56,7 +56,7 @@ async function accountContext(network: string, address: string) {
 
 function ownAddresses(): string[] {
   try {
-    return listKeys().map((k) => k.address)
+    return signableKeys().map((k) => k.address)
   } catch {
     return []
   }
@@ -109,6 +109,12 @@ export async function evaluateHits(hits: LiveActivity[]): Promise<LiveAlert[]> {
   const found: LiveAlert[] = []
   try {
     const own = ownAddresses()
+    let watched = new Set<string>()
+    try {
+      watched = new Set(watchOnlyKeys().map((k) => k.address))
+    } catch {
+      // keys unreadable: treat nothing as watch-only
+    }
     for (const h of hits) {
       const data = await accountContext(h.network, h.address)
       const recentIn = arrivals.get(h.address) ?? []
@@ -120,6 +126,7 @@ export async function evaluateHits(hits: LiveActivity[]): Promise<LiveAlert[]> {
       found.push(
         ...checkLiveActivity(h, {
           own,
+          watchOnly: watched.has(h.address),
           contacts,
           pastRecipients: data.pastRecipients,
           historyKnown: data.known,

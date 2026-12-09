@@ -222,3 +222,15 @@ describe('fake-token', () => {
     expect(rules(base({ tokenContract: 'TOther' }), ctx({ listed, tokenSymbol: 'MEME' }))).not.toContain('fake-token')
   })
 })
+
+describe('watch-only addresses', () => {
+  it("no external-out alert for a watch-only address's own sends", () => {
+    const out = base({ direction: 'out', owner: ME, counterparty: FRIEND, amount: 50 })
+    expect(rules(out, ctx({ watchOnly: true }))).not.toContain('external-out')
+  })
+  it('a watch-only counterparty is not trusted: dust from it is flagged', () => {
+    const dust = base({ counterparty: STRANGER, owner: STRANGER, amount: 0.000001 })
+    // STRANGER is watched, but `own` only holds signable keys
+    expect(rules(dust, ctx({ own: [ME] }))).toContain('dust')
+  })
+})

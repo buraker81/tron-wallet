@@ -661,6 +661,7 @@ export type SafetyRule =
   | 'self'
   | 'inactive'
   | 'first-time'
+  | 'watch-only'
   | 'known'
   | 'amount'
   | 'permission'

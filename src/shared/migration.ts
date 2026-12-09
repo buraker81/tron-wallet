@@ -248,6 +248,8 @@ export interface RotatePlan {
   warnings: string[]
   /** set when the plan must not be sent */
   blocked?: string
+  /** the new owner can't be signed with keys this app holds: sending needs an explicit "i hold those keys" tick */
+  needsConfirm?: boolean
 }
 
 const validAddress = (a: string) => /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(a)
@@ -280,9 +282,16 @@ export function planRotate(input: RotateInput): RotatePlan {
     if (!stays && input.current?.witness?.keys.some((k) => k.address === input.address)) {
       warnings.push('The old key is still in the witness permission and keeps that power.')
     }
+    const watched = keys.filter((k) => input.held.some((h) => h.address === k.address && !h.canSign))
+    if (watched.length) {
+      warnings.push(
+        `${watched.map((k) => k.address).join(', ')} ${watched.length > 1 ? 'are' : 'is'} only watch-only in this app: watching an address is not holding its key.`
+      )
+    }
     if (!pickSigners(keys, input.threshold, input.held, -1).enough) {
       warnings.push('No key in this app can sign for the new owner permission: afterwards only an external signer controls the account. Make sure you hold those keys.')
     }
   }
-  return { owner, actives, warnings, blocked }
+  const needsConfirm = !blocked && !pickSigners(keys, input.threshold, input.held, -1).enough
+  return { owner, actives, warnings, blocked, needsConfirm }
 }

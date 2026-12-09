@@ -45,8 +45,10 @@ export interface LiveAlertSettings {
 export const DEFAULT_ALERT_SETTINGS: LiveAlertSettings = { rules: {}, quiet: false }
 
 export interface LiveAlertContext {
-  /** every address of the wallet (keys incl. watch-only) */
+  /** addresses this wallet can sign for (watch-only entries are NOT trusted: anyone's address can be watched) */
   own: string[]
+  /** the hit's address is watch-only here: its outgoing txs are expected not to come from this app */
+  watchOnly?: boolean
   /** contacts of the current network */
   contacts: string[]
   /** addresses the watched address paid before (from the history cache) */
@@ -159,7 +161,7 @@ export function checkLiveActivity(
     }
   }
 
-  if (startedHere && a.direction === 'out' && !ctx.sentByApp(a.txid)) {
+  if (startedHere && a.direction === 'out' && !ctx.watchOnly && !ctx.sentByApp(a.txid)) {
     const what =
       a.type === 'AccountPermissionUpdate'
         ? 'account permissions changed'

@@ -224,3 +224,17 @@ describe('planRotate', () => {
     expect(planRotate({ ...base, trx: 10, newKeys: [{ address: B, weight: 1 }] }).blocked).toMatch(/not enough trx/)
   })
 })
+
+describe('rotate onto watch-only keys', () => {
+  const base = { address: A, held: [key(1, A), key(2, B, false)], trx: 500, feeTrx: 100, threshold: 1 }
+  it('a new key that is only watch-only here warns and needs the explicit tick', () => {
+    const r = planRotate({ ...base, newKeys: [{ address: B, weight: 1 }] })
+    expect(r.blocked).toBeUndefined()
+    expect(r.warnings.some((w) => w.includes('watch-only'))).toBe(true)
+    expect(r.needsConfirm).toBe(true)
+  })
+  it('a signable new key needs no tick', () => {
+    const r = planRotate({ ...base, held: [key(1, A), key(3, C)], newKeys: [{ address: C, weight: 1 }] })
+    expect(r.needsConfirm).toBe(false)
+  })
+})

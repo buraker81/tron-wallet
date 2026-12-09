@@ -69,6 +69,19 @@ export function listKeys(): PublicKey[] {
   return [...file, ...fromVault]
 }
 
+/**
+ * Addresses this wallet can sign for. Trust decisions (anomaly rules, recipient checks, live alerts) use these only:
+ * a watch-only entry can be anyone's address (an exchange, a friend, an attacker being watched).
+ */
+export function signableKeys(): PublicKey[] {
+  return listKeys().filter((k) => k.canSign)
+}
+
+/** Watch-only entries (no key in this app). */
+export function watchOnlyKeys(): PublicKey[] {
+  return listKeys().filter((k) => !k.canSign)
+}
+
 vault.setExternalIdSource(() => {
   try {
     return Math.max(0, ...loadFileKeys().map((k) => k.id))

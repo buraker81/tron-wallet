@@ -57,7 +57,7 @@ const ACTION_LABEL: Record<TxAction | 'broadcast', string> = {
   contractCall: 'smart contract call',
   broadcast: 'broadcast signed transaction'
 }
-const ADDRESS_RULES = new Set(['invalid', 'lookalike', 'contract', 'self', 'inactive', 'first-time', 'known'])
+const ADDRESS_RULES = new Set(['invalid', 'lookalike', 'contract', 'self', 'inactive', 'first-time', 'watch-only', 'known'])
 
 const TAG: Record<SafetyFinding['severity'], string> = { info: 'ok', low: 'note', medium: 'warn', high: 'risk' }
 
@@ -105,10 +105,13 @@ export function ReviewModal({
   const addressConfirm = findings.some((f) => f.needsConfirm && ADDRESS_RULES.has(f.rule))
   const ok = !loading && (!needs || ticked)
 
+  const toKey = review.to ? keys.find((k) => k.address === review.to) : undefined
   const toLabel =
     review.to &&
-    (keys.find((k) => k.address === review.to)
-      ? `own key #${keys.find((k) => k.address === review.to)!.id}`
+    (toKey
+      ? toKey.canSign
+        ? `own key #${toKey.id}`
+        : `watch-only #${toKey.id} (no key in this wallet)`
       : contacts.find((c) => c.address === review.to)?.label)
 
   // who signs: explicit signers, or the automatic pick from the permission (same rule as the backend)
@@ -153,7 +156,7 @@ export function ReviewModal({
           <div className="review-rows">
             {row('action', ACTION_LABEL[review.action] ?? review.action)}
             {from && !review.broadcast && row('from', <>#{from.id} <span className="mono-wrap">{from.address}</span></>)}
-            {review.to && row('to', <><span className="mono-wrap">{review.to}</span>{toLabel && <span className="ok"> · {toLabel}</span>}</>)}
+            {review.to && row('to', <><span className="mono-wrap">{review.to}</span>{toLabel && <span className={toKey && !toKey.canSign ? 'warn' : 'ok'}> · {toLabel}</span>}</>)}
             {review.amount && row('amount', <b>{review.amount} {review.asset}</b>)}
             {!review.broadcast && row('permission', review.opts?.permissionId !== undefined ? `id ${review.opts.permissionId}${perm ? ` (${perm.permission_name})` : ''}` : 'owner')}
             {!review.broadcast && row('signers', signing.warn ? <span className="warn">{signing.text}</span> : signing.text)}

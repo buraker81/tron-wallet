@@ -4,7 +4,7 @@
  * unknown facts just produce no finding.
  */
 import { TronWeb } from 'tronweb'
-import { listKeys } from './key'
+import { signableKeys, watchOnlyKeys } from './key'
 import { contactsFor } from './contacts'
 import { pastRecipients } from './historyCache'
 import { tw } from './client'
@@ -39,7 +39,8 @@ export async function checkRecipient(from: string, toInput: string, kind: SendKi
     to,
     from,
     kind,
-    own: listKeys().map((k) => ({ address: k.address, label: k.label ?? `#${k.id}` })),
+    own: signableKeys().map((k) => ({ address: k.address, label: k.label ?? `#${k.id}` })),
+    watched: watchOnlyKeys().map((k) => ({ address: k.address, label: k.label ?? `#${k.id}` })),
     contacts: contactsFor().map((c) => ({ address: c.address, label: c.label })),
     past: past.addresses,
     historyKnown: past.known,

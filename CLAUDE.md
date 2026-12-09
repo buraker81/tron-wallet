@@ -122,6 +122,12 @@ session merges, rebuilds, tests and updates these files. Hot shared files take a
   (shared with `npm run dev`) isn't touched.
 - Windows: "Electron failed to install" = postinstall download didn't run (`node node_modules\electron\install.js`).
 
+- **Watch-only is not trust.** A watch-only entry can be anyone's address (exchange, friend, an attacker being
+  watched). Trust contexts (anomaly `own`, recipient checks, live alerts, blacklist sender skip) use
+  `signableKeys()`; watch-only goes to `watched` (recipient check: medium `watch-only` finding, still first-time /
+  lookalike checked). No external-out alert for a watch-only address, no reminders, not in the wallet total; rotate
+  onto keys not signable here needs an explicit tick.
+
 ## Status (done)
 
 MVP (keys.json, send TRX/USDT, stake 2.0 incl. unstake/withdraw/cancel, vote + claim rewards, permissions with

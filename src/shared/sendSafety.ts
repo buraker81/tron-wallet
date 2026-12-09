@@ -19,8 +19,10 @@ export interface SafetyInput {
   to: string
   from: string
   kind: SendKind
-  /** own keys (incl. watch-only) */
+  /** own keys this wallet can sign with (watch-only entries go to `watched`) */
   own: Labeled[]
+  /** watch-only addresses: listed in the wallet, but no key here. Not trusted: anyone's address can be watched */
+  watched?: Labeled[]
   /** contacts valid on the current network */
   contacts: Labeled[]
   /** addresses the sender paid before (history cache); only reliable when `historyKnown` */
@@ -68,6 +70,14 @@ export function assessRecipient(i: SafetyInput): SafetyFinding[] {
   } else if (contactHit) {
     add('known', 'info', `contact ${tag(contactHit)}`)
   }
+  const watchHit = !ownHit && i.watched?.find((w) => w.address === to)
+  if (watchHit && to !== i.from) {
+    add(
+      'watch-only',
+      'medium',
+      `watch-only address ${tag(watchHit)}: this wallet holds no key for it. Watching an address doesn't make it yours; send only if you control it elsewhere`
+    )
+  }
 
   const known = !!ownHit || !!contactHit || to === i.from
   // lookalike of anything trusted, unless the address is exactly that trusted address
@@ -76,6 +86,7 @@ export function assessRecipient(i: SafetyInput): SafetyFinding[] {
     const trusted: { address: string; what: string }[] = [
       ...i.contacts.map((c) => ({ address: c.address, what: `contact ${tag(c)}` })),
       ...i.own.map((o) => ({ address: o.address, what: `your own address ${tag(o)}` })),
+      ...(i.watched ?? []).map((w) => ({ address: w.address, what: `your watch-only address ${tag(w)}` })),
       ...i.past.map((a) => ({ address: a, what: `an address you paid before (${short(a)})` }))
     ]
     const seen = new Set<string>()
