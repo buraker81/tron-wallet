@@ -427,3 +427,14 @@ Decisions:
 - W48: no addresses, txids, amounts or keys in the report (channel and endpoint names only); nothing leaves the
   machine unless the user copies it; sampling costs < 1 % CPU.
 - W49: groups are labels only (no change to trust); watch-only stays visually distinct.
+
+## Phase 19 (decided 2026-12-09)
+
+| # | Workstream | Owner | Branch |
+|---|---|---|---|
+| W51 | CI on GitHub Actions: Windows + macOS runners run build, unit, e2e (mock), `test:electron` and `bench:app` on a synthetic 100k-row account generated offline (no network, no secrets), and upload the bench numbers as an artifact + job summary; the Windows numbers answer "does it stutter on Windows" without the user | agent (sonnet) | `w51-ci` |
+
+Decisions:
+- No secrets in CI (no API keys, no funded keys); network-dependent suites (`test:shasta`) stay local.
+- The bench account for CI is generated offline from fixtures (deterministic), not synced from Shasta.
+- CI never builds release artifacts or publishes anything; it only reports.
