@@ -12,6 +12,7 @@ import type { LedgerConfig } from './ledger'
 import type { TxLookup } from './txlookup'
 import type { ImportPreview, ImportResult } from './contactsIo'
 import type { CheckupResult } from './checkup'
+import type { YearSummary } from './accounting'
 import type { Policy, PolicyReason, PolicyState } from './policies'
 import type { RentalInfo } from './rental'
 
@@ -394,6 +395,35 @@ export interface BalancePoint {
 export interface BalanceHistory {
   points: BalancePoint[]
   source: string
+}
+
+/** Accounting export range: inclusive UTC days, YYYY-MM-DD */
+export interface AccountingRange {
+  from: string
+  to: string
+}
+
+export interface AccountingPreview {
+  address: string
+  from: string
+  to: string
+  rows: number
+  summary: YearSummary[]
+  /** rows or fees in the range without a daily price */
+  missingPrices: number
+  /** sends whose gain is unknown */
+  unknownGains: number
+  unmatchedAmount: boolean
+  historyComplete: boolean
+  warnings: string[]
+  /** price requests made for this preview (0 = all from the local cache) */
+  requests: number
+}
+
+export interface AccountingExportResult {
+  path: string
+  summaryPath: string
+  rows: number
 }
 
 export interface HistoryFeedStatus {
@@ -779,6 +809,10 @@ export interface Api {
   historyAnomalies(address: string, days: number, params?: Partial<AnomalyParams>): Promise<AnomalyResult>
   /** rows of the range + filters as CSV (accounting export) */
   historyExport(address: string, q: { days: number; filters: Filters; anomaly?: Partial<AnomalyParams> }): Promise<string>
+  /** W40: accounting export of one range (mainnet): FIFO cost basis + daily USD closes, ADR 0038; preview fetches the prices */
+  accountingPreview(address: string, range: AccountingRange): Promise<AccountingPreview>
+  /** W40: asks for a file name in the main process, writes `<name>.csv` and `<name>-summary.csv` */
+  accountingExport(address: string, range: AccountingRange): Promise<AccountingExportResult | undefined>
   /** optimization suggestions (account state + last 30 days of cached history + resource prices) */
   advice(address: string): Promise<AdviceResult>
   /** W31: security checkup over every signable account (cached 10 min; `fresh` re-reads), ADR 0029 */

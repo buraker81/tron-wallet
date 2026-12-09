@@ -234,6 +234,8 @@ const anomalyParams = optional(
   obj(Object.fromEntries(anomalyKeys.map((k) => [k, optional(num({ min: 0, max: 1e12 }))])) as Record<string, Schema<number | undefined>>, { strip: true })
 )
 
+const isoDay = str({ min: 10, max: 10, pattern: /^\d{4}-\d{2}-\d{2}$/ })
+const accountingRange = obj({ from: isoDay, to: isoDay })
 const filters = obj({
   kinds: arr(str({ max: 60 }), { max: 100 }),
   direction: oneOf('all', 'in', 'out'),
@@ -422,6 +424,8 @@ export const IPC_SCHEMAS: Record<string, ArgsSchema> = {
   historyQuery: [A, historyQuery],
   historyAnomalies: [A, num({ int: true, min: 1, max: 36500 }), anomalyParams],
   historyExport: [A, obj({ days: num({ int: true, min: 1, max: 36500 }), filters, anomaly: anomalyParams })],
+  accountingPreview: [A, accountingRange],
+  accountingExport: [A, accountingRange],
   historySync: [A],
   historyStop: [A],
   historyClear: [A],

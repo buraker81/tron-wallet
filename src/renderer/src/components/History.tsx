@@ -14,6 +14,7 @@ import type {
 } from '../../../shared/types'
 import { Status, TxContext, fmt, fmtTimeShort, short } from '../ui'
 import { Bars, LineChart } from './history/charts'
+import { AccountingExport } from './AccountingExport'
 import { FEE_PARTS, typeLabel, typeOrder, type FeeSplit } from '../../../shared/txtypes'
 import { buildLabels } from '../../../shared/labels'
 import {
@@ -162,6 +163,7 @@ export function History({ from, keys, network, balances, onLookup }: {
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(0)
   const [explorer, setExplorer] = useState('')
+  const [accounting, setAccounting] = useState(false)
   const [trxDaily, setTrxDaily] = useState<{ points: BalancePoint[]; source: string; error?: string }>()
   const days = RANGES.find((r) => r.id === range)!.days
 
@@ -306,6 +308,13 @@ export function History({ from, keys, network, balances, onLookup }: {
               export csv
             </button>
             <button
+              className={accounting ? 'ghost on' : 'ghost'}
+              title="USD values at the daily close, fees and FIFO cost basis per year (mainnet)"
+              onClick={() => setAccounting((v) => !v)}
+            >
+              accounting export
+            </button>
+            <button
               className="ghost"
               onClick={h.clear}
               title={`Delete this address's cached history (${res?.path ?? 'cache.sqlite'}) and download it again`}
@@ -315,6 +324,7 @@ export function History({ from, keys, network, balances, onLookup }: {
           </>
         )}
       </div>
+      {accounting && <AccountingExport address={from.address} network={network} />}
       {h.error && <div className="error small">sync stopped: {h.error} (cached data is still shown)</div>}
 
       {/* balance chart */}

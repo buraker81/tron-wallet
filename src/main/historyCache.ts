@@ -789,7 +789,15 @@ export async function topCounterparties(address: string, limit: number): Promise
   return { addresses, known: true }
 }
 
-/** All rows matching range + filters as CSV (accounting export), with key / contact labels and anomaly flags. */
+/** Every cached item of an account (any age), and whether the backfill reached its first tx. Accounting export (ADR 0038). */
+export async function historyAll(address: string): Promise<{ items: HistoryItem[]; complete: boolean }> {
+  const network = getNetwork()
+  const acc = await account(network, address)
+  const items = await mergedOf(acc)
+  return { items, complete: state(network, address, 'all').complete }
+}
+
+/** All rows matching range + filters as CSV (history export), with key / contact labels and anomaly flags. */
 export async function historyExport(address: string, q: { days: number; filters: HistoryQuery['filters']; anomaly?: HistoryQuery['anomaly'] }): Promise<string> {
   const network = getNetwork()
   const acc = await account(network, address)

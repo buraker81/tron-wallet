@@ -637,3 +637,6 @@ label.check.align-end { padding-bottom: var(--s2); }
 .inv-detail { display: flex; flex-direction: column; gap: var(--s3); border-top: 1px solid var(--line); padding-top: var(--s2); }
 .inv-uri { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; flex: 1; }
 .small-btn.on { border-color: var(--ink-2); color: var(--ink-2); }
+/* accounting export (ADR 0038) */
+.accounting-preview { display: flex; flex-direction: column; gap: var(--s2); margin-top: var(--s3); }
+.accounting-preview table.nodes th.num, .accounting-preview table.nodes td.num { text-align: right; white-space: nowrap; }
