@@ -35,6 +35,48 @@ try {
       await page.waitForTimeout(1500)
     }
   }
+  const done = []
+  // forms through real IPC: recipient check + fee estimate + review modal, then cancel (never confirms / signs a tx)
+  await groups.nth(0).click()
+  await page.locator('nav[aria-label="tabs"] button', { hasText: 'send-trx' }).click()
+  await page.locator('.form input[placeholder="T..."]').fill('TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL')
+  await page.locator('.form input[placeholder="0.0"]').fill('1')
+  await page.waitForTimeout(4000) // estimate + recipient check
+  const send = page.getByRole('button', { name: 'Send TRX' })
+  if (await send.isEnabled()) {
+    await send.click()
+    await page.getByRole('button', { name: 'confirm and sign' }).waitFor({ timeout: 15000 })
+    done.push('review')
+    await page.keyboard.press('Escape') // cancels the review
+    await page.waitForTimeout(500)
+  }
+  // message signing with the throwaway key (local, nothing broadcast) and verify
+  await groups.nth(2).click()
+  const msgTab = page.locator('nav[aria-label="tabs"] button', { hasText: 'messages' })
+  if (!(await msgTab.count())) console.log('message: no messages tab in group 3')
+  if (await msgTab.count()) {
+    await msgTab.click()
+    const text = page.locator('section[aria-label="sign a message"] textarea').first()
+    if (await text.count()) {
+      await text.fill('electron smoke')
+      const sign = page.locator('section[aria-label="sign a message"] button.primary').first()
+      if (await sign.isEnabled()) await sign.click()
+      await page.waitForTimeout(1500)
+      if (await page.getByLabel('signed message json').count()) done.push('message')
+      else console.log('message: not signed;', await page.locator('section[aria-label="sign a message"]').innerText())
+    }
+  }
+  // tx lookup of a real Shasta tx (read-only)
+  const lookTab = page.locator('nav[aria-label="tabs"] button', { hasText: 'lookup' })
+  if (await lookTab.count()) {
+    await lookTab.click()
+    const input = page.getByLabel('transaction id or link')
+    await input.fill('0'.repeat(64))
+    await input.press('Enter')
+    await page.waitForTimeout(3000)
+    if (await page.getByText(/not found/).count()) done.push('lookup')
+  }
+
   for (const name of ['tokens', 'contacts', 'nodes', 'settings']) {
     const b = page.getByRole('button', { name, exact: true })
     if (await b.count()) {
@@ -45,9 +87,10 @@ try {
   }
   const alerts = (await page.locator('[role="alert"]').allInnerTexts()).filter((a) => /Invalid request|Request refused/.test(a))
   const rejected = logs.join('').match(/\[ipc\][^\n]*/g) ?? []
+  console.log(`flows: ${done.join(', ') || 'none'}`)
   console.log(`tabs visited: ${visited}; ipc rejections: ${rejected.length}; invalid-request alerts: ${alerts.length}`)
   for (const r of [...rejected, ...alerts]) console.log('  ' + r)
-  failed = visited < 10 || rejected.length > 0 || alerts.length > 0
+  failed = visited < 10 || done.length < 3 || rejected.length > 0 || alerts.length > 0
 } finally {
   await app.close()
   rmSync(dir, { recursive: true, force: true })
