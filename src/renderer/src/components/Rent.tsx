@@ -153,15 +153,15 @@ export function Rent({ from, keys, balances, network, runTx, busy }: Props) {
       )}
 
       <div className="row">
-        <Field label="energy needed per day">
+        <Field label="energy (per day)">
           <input
             value={need !== '' ? need : String(needPerDay)}
             onChange={(e) => setNeed(e.target.value.replace(/[^0-9]/g, ''))}
-            style={{ width: 140 }}
+            className="w-s"
           />
         </Field>
         <Field label="days">
-          <input value={days} onChange={(e) => setDays(e.target.value.replace(/[^0-9]/g, ''))} style={{ width: 70 }} />
+          <input value={days} onChange={(e) => setDays(e.target.value.replace(/[^0-9]/g, ''))} className="w-xs" />
         </Field>
       </div>
       <div className="muted small">
@@ -306,7 +306,7 @@ export function Rent({ from, keys, balances, network, runTx, busy }: Props) {
               value={lookup}
               onChange={(e) => setLookup(e.target.value.trim())}
               placeholder="look up an order for another receiver"
-              style={{ width: 320 }}
+              className="w-l"
             />
             <button
               disabled={lookup.length !== 34}
