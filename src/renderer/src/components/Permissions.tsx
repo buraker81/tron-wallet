@@ -5,6 +5,8 @@ import { AddressInput, Field, TxOptionsInput, EMPTY_TX_OPTS, toOpts } from '../u
 import { DEFAULT_OPS } from '../../../shared/operations'
 import { OperationsEditor } from './OperationsEditor'
 import { FeeEstimate } from './FeeEstimate'
+import { PermissionWizard } from './PermissionWizard'
+import { PermissionHealth } from './PermissionHealth'
 
 interface Props {
   from: PublicKey
@@ -34,6 +36,7 @@ export function Permissions({ from, keys, network, runTx, busy }: Props) {
   const [owner, setOwner] = useState<Permission>(blankOwner(from.address))
   const [actives, setActives] = useState<Permission[]>([])
   const [permId, setPermId] = useState(EMPTY_TX_OPTS)
+  const [mode, setMode] = useState<'wizard' | 'manual'>('wizard')
 
   const load = () => {
     setError(undefined)
@@ -58,7 +61,8 @@ export function Permissions({ from, keys, network, runTx, busy }: Props) {
 
   const submit = () => {
     runTx(`Update permissions #${from.id} (owner thr ${owner.threshold}, ${actives.length} active)`, () =>
-      window.api.updatePermissions(from.id, clean(owner), actives.map(clean), toOpts(permId))
+      window.api.updatePermissions(from.id, clean(owner), actives.map(clean), toOpts(permId)),
+      { action: 'updatePermissions', args: [clean(owner), actives.map(clean)], opts: toOpts(permId) }
     )
   }
 
@@ -73,6 +77,15 @@ export function Permissions({ from, keys, network, runTx, busy }: Props) {
       {current && !current.owner && (
         <div className="muted small">No permissions set on-chain for this account (defaults apply). Showing a default template.</div>
       )}
+      <PermissionHealth address={from.address} perms={current} keys={keys} />
+      <div className="row">
+        <button className={mode === 'wizard' ? 'primary' : ''} onClick={() => setMode('wizard')}>wizard</button>
+        <button className={mode === 'manual' ? 'primary' : ''} onClick={() => setMode('manual')}>manual editor</button>
+      </div>
+      {mode === 'wizard' ? (
+        <PermissionWizard from={from} keys={keys} network={network} runTx={runTx} busy={busy} current={current} />
+      ) : (
+        <>
 
       <PermEditor title="Owner permission" perm={owner} onChange={setOwner} keys={keys} />
 
@@ -102,6 +115,8 @@ export function Permissions({ from, keys, network, runTx, busy }: Props) {
       <button className="primary danger" disabled={busy} onClick={submit}>
         Update account permissions
       </button>
+        </>
+      )}
     </div>
   )
 }

@@ -37,7 +37,7 @@ export interface Suggestion {
   /** estimated TRX saved per 30 days */
   saveTrx?: number
   /** tab that does it */
-  tab?: 'stake' | 'vote' | 'delegate' | 'send-trx'
+  tab?: 'stake' | 'vote' | 'delegate' | 'send-trx' | 'permissions'
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100
