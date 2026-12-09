@@ -72,6 +72,8 @@ export interface PublicKey {
   hd?: { mnemonicId: string; index: number; path: string }
   /** hardware wallet key: address and path only, the key never leaves the device */
   ledger?: { path: string; index: number }
+  /** user-defined group (a label only, no trust meaning; ADR 0046) */
+  group?: string
 }
 
 export interface LedgerStatus {
@@ -841,6 +843,11 @@ export interface Api {
   onLedgerPrompt(cb: (p: LedgerPrompt) => void): () => void
   importKeysFile(): Promise<{ added: number; skipped: number }>
   renameKey(id: number, label: string): Promise<void>
+  /** ADR 0046: empty string removes the key from its group */
+  setKeyGroup(id: number, group: string): Promise<void>
+  renameGroup(from: string, to: string): Promise<void>
+  /** ungroups its keys; never removes keys */
+  deleteGroup(name: string): Promise<void>
   deleteKey(id: number): Promise<void>
   revealPrivateKey(id: number, password: string): Promise<string>
   revealMnemonic(id: string, password: string): Promise<{ phrase: string; passphrase?: string }>

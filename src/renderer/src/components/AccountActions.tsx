@@ -28,6 +28,9 @@ export function AccountActions({ k, keys, balances, allBalances, runTx, busy }: 
   const [secret, setSecret] = useState<string>()
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [err, setErr] = useState<string>()
+  const [editingGroup, setEditingGroup] = useState(false)
+  const [group, setGroup] = useState(k.group ?? '')
+  const groupNames = [...new Set(keys.map((x) => x.group).filter((g): g is string => !!g))].sort()
 
   // activation funding
   const funders = keys.filter((x) => x.canSign && x.id !== k.id && (allBalances[x.address]?.trx ?? 0) > 1.1)
@@ -39,6 +42,10 @@ export function AccountActions({ k, keys, balances, allBalances, runTx, busy }: 
     setErr(undefined)
   }, [k.id, k.label])
   useEffect(() => {
+    setGroup(k.group ?? '')
+    setEditingGroup(false)
+  }, [k.id, k.group])
+  useEffect(() => {
     if (!funders.some((f) => f.id === fundFrom)) setFundFrom(funders[0]?.id)
   }, [funders.map((f) => f.id).join(), fundFrom])
 
@@ -46,6 +53,15 @@ export function AccountActions({ k, keys, balances, allBalances, runTx, busy }: 
     try {
       await window.api.renameKey(k.id, label)
       setEditing(false)
+    } catch (e: any) {
+      setErr(e.message)
+    }
+  }
+
+  const saveGroup = async () => {
+    try {
+      await window.api.setKeyGroup(k.id, group)
+      setEditingGroup(false)
     } catch (e: any) {
       setErr(e.message)
     }
@@ -70,6 +86,19 @@ export function AccountActions({ k, keys, balances, allBalances, runTx, busy }: 
               <button className="link" onClick={() => setEditing(true)}>rename</button>
             </>
           ))}
+        {editingGroup ? (
+          <form className="inline-edit" onSubmit={(e) => (e.preventDefault(), saveGroup())}>
+            <input autoFocus aria-label="group" list="group-names" maxLength={40} value={group} onChange={(e) => setGroup(e.target.value)} />
+            <datalist id="group-names">{groupNames.map((g) => <option key={g} value={g} />)}</datalist>
+            <button className="link">save</button>
+            <button type="button" className="link" onClick={() => setEditingGroup(false)}>cancel</button>
+          </form>
+        ) : (
+          <>
+            <span>{k.group ? <><span className="muted">group</span> {k.group}</> : <span className="muted">no group</span>}</span>
+            <button className="link" onClick={() => setEditingGroup(true)}>group</button>
+          </>
+        )}
         <span className="spacer" />
         {inVault && k.canSign && k.source !== 'ledger' && <button className="link" onClick={() => setReveal(true)}>show private key</button>}
         {inVault && <button className="link danger-link" onClick={() => setConfirmDelete(true)}>remove</button>}

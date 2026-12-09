@@ -43,6 +43,8 @@ export interface VaultKey {
   hd?: { mnemonicId: string; index: number; path: string }
   /** hardware wallet key: no private key here, the device signs */
   ledger?: { path: string; index: number }
+  /** user-defined group (ADR 0046), encrypted with the rest of the vault */
+  group?: string
   createdAt: number
 }
 
@@ -506,6 +508,18 @@ export function renameKey(id: number, label: string): void {
   if (!k) throw new Error('Key not found in vault')
   k.label = label.trim()
   save()
+}
+
+/** Set (or clear with '') the group of vault keys. Group names are validated by the caller. */
+export function setKeyGroups(changes: { id: number; group: string }[]): void {
+  const s = requireUnlocked()
+  for (const c of changes) {
+    const k = s.data.keys.find((x) => x.id === c.id)
+    if (!k) throw new Error('Key not found in vault')
+    if (c.group) k.group = c.group
+    else delete k.group
+  }
+  if (changes.length) save()
 }
 
 export function deleteKey(id: number): void {

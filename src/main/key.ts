@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { app } from 'electron'
 import type { PublicKey } from '../shared/types'
 import * as vault from './vault'
+import { groupsPath, readGroupFile } from './groupsFile'
 
 export interface Key {
   id: number
@@ -55,7 +56,8 @@ export function getAddress(id: number): string {
 
 /** All addresses without secrets: keys.json entries followed by vault entries (when unlocked). */
 export function listKeys(): PublicKey[] {
-  const file: PublicKey[] = loadFileKeys().map(({ id, address }) => ({ id, address, source: 'file', canSign: true }))
+  const groups = readGroupFile(groupsPath(keysPath()))
+  const file: PublicKey[] = loadFileKeys().map(({ id, address }) => ({ id, address, source: 'file', canSign: true, group: groups[address] }))
   const ids = new Set(file.map((k) => k.id))
   const fromVault: PublicKey[] = vault.listVaultKeys().map((k) => ({
     id: k.id,
@@ -64,7 +66,9 @@ export function listKeys(): PublicKey[] {
     source: k.source,
     canSign: k.source !== 'watch',
     hd: k.hd,
-    ledger: k.ledger
+    ledger: k.ledger,
+    // signable vault keys keep their group in the vault (encrypted); watch-only ones in groups.json
+    group: k.source === 'watch' ? groups[k.address] : k.group
   }))
   const clash = fromVault.find((k) => ids.has(k.id))
   if (clash) throw new Error(`Duplicate id #${clash.id} in keys.json and the vault. Change the id in keys.json.`)

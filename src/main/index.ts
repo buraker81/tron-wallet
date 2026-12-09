@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path'
 import { existsSync, mkdirSync } from 'node:fs'
 import { getAddress, listKeys, keysPath, loadFileKeys } from './key'
 import * as vault from './vault'
+import * as groups from './groups'
 import * as backup from './backup'
 import * as tron from './tron'
 import * as nodes from './nodes'
@@ -224,6 +225,9 @@ app.whenReady().then(() => {
   handle('ledgerAdd', ledger.addKey)
   handle('importKeysFile', () => vault.importFromFile(loadFileKeys()))
   handle('renameKey', vault.renameKey)
+  handle('setKeyGroup', groups.setKeyGroup)
+  handle('renameGroup', groups.renameGroup)
+  handle('deleteGroup', groups.deleteGroup)
   handle('deleteKey', vault.deleteKey)
   handle('revealPrivateKey', vault.revealPrivateKey)
   handle('revealMnemonic', vault.revealMnemonic)

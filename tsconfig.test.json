@@ -9,5 +9,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["vitest.config.ts", "vitest.int.config.ts", "test-int/**/*", "test/**/*", "src/shared/**/*", "src/main/feeModel.ts", "src/main/ratelimit.ts", "src/main/requestCache.ts", "src/main/requestStats.ts", "src/main/cameraPermission.ts", "src/main/ledger.ts", "src/main/vault.ts", "src/main/backupMeta.ts", "src/main/files.ts", "src/main/ipcSchema.ts"]
+  "include": ["vitest.config.ts", "vitest.int.config.ts", "test-int/**/*", "test/**/*", "src/shared/**/*", "src/main/feeModel.ts", "src/main/ratelimit.ts", "src/main/requestCache.ts", "src/main/requestStats.ts", "src/main/cameraPermission.ts", "src/main/ledger.ts", "src/main/vault.ts", "src/main/backupMeta.ts", "src/main/files.ts", "src/main/groupsFile.ts", "src/main/ipcSchema.ts"]
 }

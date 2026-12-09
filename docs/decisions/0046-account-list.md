@@ -55,7 +55,7 @@ modals) focuses the search box, Escape in the search box clears it. Selection fo
 moving through 200 rows does not fire 200 account switches.
 
 **Virtualisation.** Above 60 rows (headers count as rows) the list renders only the visible window plus an overscan of
-6 rows, with spacer padding for the rest. Row heights are fixed (key row 62 px, group header 30 px), so offsets are
+6 rows, with spacer padding for the rest. Row heights are fixed (key row 66 px, group header 30 px), so offsets are
 prefix sums and no measuring is needed. Below the threshold all rows render, with the same markup. The cursor row is
 kept in view by adjusting `scrollTop`; focus is applied after render, so moving the cursor onto a row that is not
 mounted still works. Hand-written, no library.
