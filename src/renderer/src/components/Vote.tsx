@@ -71,7 +71,7 @@ export function Vote({ from, balances, network, runTx, busy }: Props) {
           Tron Power: <b>{fmt(power, 0)}</b> · Allocated: <b className={total > power ? 'error' : ''}>{total}</b>
         </span>
         <div className="spacer" />
-        <input placeholder="Filter SRs…" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <input aria-label="filter super representatives" placeholder="Filter SRs…" value={filter} onChange={(e) => setFilter(e.target.value)} />
       </div>
       <div className="muted small">A vote transaction replaces all your previous votes.</div>
       <Optimizer
@@ -103,6 +103,7 @@ export function Vote({ from, balances, network, runTx, busy }: Props) {
               {aprs.has(s.address) ? `~${(aprs.get(s.address)! * 100).toFixed(2)}%` : rewards ? '—' : '…'}
             </span>
             <input
+              aria-label={`votes for ${s.name || s.address}`}
               className="vote-input"
               value={votes[s.address] ?? ''}
               placeholder="0"

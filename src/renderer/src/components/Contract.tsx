@@ -220,7 +220,7 @@ export function Contract({ from, keys, runTx, busy, tokens }: Props) {
         <Field label="Contract">
           <div className="addr-input">
             <input value={contract} onChange={(e) => setContract(e.target.value.trim())} placeholder="T..." />
-            <select value="" onChange={(e) => e.target.value && setContract(e.target.value)}>
+            <select aria-label="pick a saved contract" value="" onChange={(e) => e.target.value && setContract(e.target.value)}>
               <option value="">Pick a token…</option>
               {tokens
                 .filter((t) => t.type === 'trc20')
@@ -307,7 +307,7 @@ export function Contract({ from, keys, runTx, busy, tokens }: Props) {
           />
         </Field>
         <Field label="Examples">
-          <select value="" onChange={(e) => preset(e.target.value)}>
+          <select aria-label="argument preset" value="" onChange={(e) => preset(e.target.value)}>
             <option value="">Pick…</option>
             {PRESETS.map((p) => (
               <option key={p.sig} value={p.sig}>
@@ -337,7 +337,7 @@ export function Contract({ from, keys, runTx, busy, tokens }: Props) {
                     <input value={vals[i]} onChange={(ev) => setValue(i, ev.target.value)} placeholder={placeholder(type)} />
                   )}
                   {type === 'address' && (
-                    <select value="" onChange={(ev) => ev.target.value && setValue(i, ev.target.value)}>
+                    <select aria-label={`pick a value for argument ${i + 1}`} value="" onChange={(ev) => ev.target.value && setValue(i, ev.target.value)}>
                       <option value="">Keys…</option>
                       {keys.map((k) => (
                         <option key={k.id} value={k.address}>

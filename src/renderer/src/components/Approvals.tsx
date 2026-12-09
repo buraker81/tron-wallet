@@ -272,7 +272,7 @@ export function Approvals({ from, network, runTx, busy, tokens }: Props) {
             <span>token</span>
             <div className="addr-input">
               <input value={manualToken} onChange={(e) => setManualToken(e.target.value.trim())} placeholder="T..." />
-              <select value="" onChange={(e) => e.target.value && setManualToken(e.target.value)}>
+              <select aria-label="pick a listed token" value="" onChange={(e) => e.target.value && setManualToken(e.target.value)}>
                 <option value="">Pick a token…</option>
                 {trc20.map((t) => (
                   <option key={t.id} value={t.address}>

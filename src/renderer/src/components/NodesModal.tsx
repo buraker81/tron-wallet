@@ -97,6 +97,7 @@ export function NodesModal({
                     <tr key={n.id}>
                       <td>
                         <input
+                          aria-label={`use ${n.name} on ${net}`}
                           type="radio"
                           name={`sel-${net}`}
                           checked={state.selected[net] === n.id}

@@ -271,13 +271,14 @@ export function Batch({ from, keys, tokens, balances, network, runTx, busy }: Pr
         <button onClick={() => fileInput.current?.click()} disabled={running}>
           load file…
         </button>
-        <input ref={fileInput} type="file" accept=".csv,.txt,text/csv,text/plain" hidden onChange={(e) => (loadFile(e.target.files?.[0]), (e.target.value = ''))} />
+        <input ref={fileInput} aria-label="load a csv file" type="file" accept=".csv,.txt,text/csv,text/plain" hidden onChange={(e) => (loadFile(e.target.files?.[0]), (e.target.value = ''))} />
         <button className="link" onClick={example} disabled={running}>
           insert example
         </button>
         {fileName && <span className="muted small">{fileName}</span>}
       </div>
       <textarea
+        aria-label="payments, one per line"
         className="batch-text"
         rows={6}
         spellCheck={false}

@@ -224,6 +224,7 @@ function DelegationTable({ title, empty, rows, keys, onReclaim, busy }: {
                   {onReclaim && (
                     <td className="nowrap">
                       <input
+                        aria-label={`amount to reclaim from ${d.address}`}
                         className="count"
                         style={{ width: 90 }}
                         value={amounts[key] ?? String(d.amount)}

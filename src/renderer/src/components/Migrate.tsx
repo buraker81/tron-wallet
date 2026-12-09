@@ -75,7 +75,7 @@ export function Migrate({ from, keys, tokens, network, runTx, busy }: Props) {
         and replaces who controls it. Nothing is sent until you click a step.
       </div>
       <Field label="mode">
-        <select value={mode} onChange={(e) => setMode(e.target.value as 'sweep' | 'rotate')} style={{ width: 260 }}>
+        <select aria-label="migration mode" value={mode} onChange={(e) => setMode(e.target.value as 'sweep' | 'rotate')} style={{ width: 260 }}>
           <option value="sweep">sweep: move to another address</option>
           <option value="rotate">rotate: keep address, new keys</option>
         </select>
