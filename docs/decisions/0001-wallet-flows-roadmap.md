@@ -273,3 +273,17 @@ signing step); W22 owns a new `messages` tab under tools; W23 owns backup in `va
   (scrypt N=2^17 + AES-256-GCM, header as AAD, same primitives as vault v2), via a main-process save dialog, 0600.
 - Restore: main-process open dialog, password, preview (counts, labels, which already exist), then import; existing
   entries skipped. Vault password re-entry for export.
+
+## Phase 8 (decided 2026-12-09)
+
+| # | Workstream | Owner | Branch |
+|---|---|---|---|
+| W24 | Ledger for cold (offline) signing and message signing (TIP-191 on device) | agent (sonnet) | `w24-ledger-more` |
+| W25 | Performance pass: no main-process block > 100 ms with a 100k-row account (insights, export, live, reminders) | agent (sonnet) | `w25-perf` |
+| — | Verify the activation fee model against a real `AccountCreateContract` receipt | coordinator | main |
+
+### W25 decisions
+- Benchmark harness committed under `bench/` (synthetic 100k-row cache built from the Shasta genesis history,
+  `monitorEventLoopDelay` max per call); targets: every IPC handler touching history / insights / export stays
+  under 100 ms per synchronous slice. Fix by chunking + yielding (pattern of f1afb35) or caching, not workers.
+- Renderer: history / insights render ≤ one page of rows; large lists virtualized only if measured slow.
