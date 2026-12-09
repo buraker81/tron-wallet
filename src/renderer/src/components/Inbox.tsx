@@ -3,7 +3,7 @@ import type { InboxItem, PublicKey } from '../../../shared/types'
 import { envelopeFileName, wrapTx } from '../../../shared/coldEnvelope'
 import { expiresText, progressText, remainingLocal } from '../../../shared/inbox'
 import type { RunTx } from '../App'
-import { short } from '../ui'
+import { Status, short } from '../ui'
 import type { TxReview } from './Review'
 import { QrPlayer } from './ColdQr'
 
@@ -121,17 +121,20 @@ export function Inbox({ keys, reloadKey, offline, runTx, busy, onOpen, onCount }
     <div className="field inbox">
       <span>
         inbox{items.length ? ` (${items.length})` : ''}
-        {loading && <span className="muted"> · checking signatures…</span>}{' '}
+{' '}
         <button className="link" onClick={() => load(true)} disabled={loading || offline}>
           refresh
         </button>
       </span>
-      {error && <div className="error">{error}</div>}
+      {error && <Status kind="error">{error}</Status>}
+      {loading && <Status kind="loading">checking signatures…</Status>}
       {items.length === 0 ? (
-        <div className="muted small">
-          Nothing waiting. Transactions that need more signatures than this wallet can give appear here, and any
-          transaction below can be saved with "save to inbox".
-        </div>
+        !loading && (
+          <Status kind="empty">
+            nothing waiting. transactions that need more signatures than this wallet can give appear here, and any
+            transaction below can be saved with "save to inbox".
+          </Status>
+        )
       ) : (
         <div className="pending-list">
           {items.map((it) => {

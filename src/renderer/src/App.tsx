@@ -697,6 +697,7 @@ export default function App() {
                     onClick={() => goGroup(i)}
                   >
                     <span className="muted">{i + 1}</span> {g.id}
+                    {g.id === 'tools' && inboxCount > 0 && <span className="tab-badge">{inboxCount}</span>}
                   </button>
                 ))}
               </nav>

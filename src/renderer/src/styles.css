@@ -530,7 +530,7 @@ main { min-width: 0; overflow-x: hidden; }
 .pay-uri { word-break: break-all; }
 
 /* ---------- multisig inbox (W16) ---------- */
-.tab-badge { margin-left: 6px; padding: 0 5px; border: 1px solid var(--ink); font-size: 11px; line-height: 15px; display: inline-block; }
+.tab-badge { margin-left: 6px; padding: 0 5px; border: 1px solid currentColor; font-size: 11px; line-height: 15px; display: inline-block; }
 .inbox-item { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line-soft); background: var(--field); }
 .inbox-item:last-child { border-bottom: none; }
 .inbox-item.expired { opacity: .6; }
