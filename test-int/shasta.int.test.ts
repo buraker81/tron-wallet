@@ -6,6 +6,7 @@ import { BUILDERS, balances, delegationInfo, getPermissions, listSRs, rewardInfo
 import { prepare } from '../src/main/multisig'
 import { estimateTx } from '../src/main/estimate'
 import { contractRead } from '../src/main/contract'
+import { approvals } from '../src/main/approvals'
 import { checkNode } from '../src/main/nodes'
 import { fetchRaw, processRows } from '../src/main/history'
 import { detectAnomalies } from '../src/shared/anomaly'
@@ -103,5 +104,26 @@ describe('shasta signer recovery (PQ audit)', () => {
     const r = await signersOf(GENESIS, 200)
     expect(r.checked).toBeGreaterThan(0)
     expect(r.signers.has(GENESIS)).toBe(true)
+  })
+})
+
+describe('shasta approvals (read only)', () => {
+  it('reads allowance(owner, spender) for a hand-added pair and classifies it', async () => {
+    const spender = fresh()
+    const r = await approvals(GENESIS, [{ token: SHASTA_USDT, spender }], true)
+    const row = r.rows.find((x) => x.spender === spender)
+    expect(row).toBeTruthy()
+    expect(row!.symbol).toBe('USDT')
+    expect(row!.allowance).toBe('0')
+    expect(row!.risk).toBe('ok')
+    expect(row!.spenderIsContract).toBe(false)
+  })
+
+  it('builds the revoke tx approve(spender, 0) without broadcasting', async () => {
+    const spender = fresh()
+    const call = { contract: SHASTA_USDT, signature: 'approve(address,uint256)', values: [spender, '0'], callValue: '0', feeLimit: '100' }
+    const txn: any = await BUILDERS.contractCall(tw(), GENESIS, [call], undefined)
+    expect(txn.raw_data.contract[0].type).toBe('TriggerSmartContract')
+    expect(txn.raw_data.contract[0].parameter.value.data.startsWith('095ea7b3')).toBe(true)
   })
 })

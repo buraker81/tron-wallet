@@ -256,7 +256,17 @@ export function Insights({
                     <td className="nowrap" title={ANOMALY_RULES.find((x) => x.rule === a.rule)?.hint}>
                       {ruleLabel(a.rule)}
                     </td>
-                    <td className="small">{a.message}</td>
+                    <td className="small">
+                      {a.message}
+                      {a.rule === 'approve' && (
+                        <>
+                          {' '}
+                          <button className="link" onClick={() => onTab('approvals')}>
+                            manage approvals
+                          </button>
+                        </>
+                      )}
+                    </td>
                     <td className="nowrap" title={a.counterparty}>
                       {a.counterparty ? short(a.counterparty) : ''}{' '}
                       <span className="muted">{a.counterparty ? labels.get(a.counterparty) : ''}</span>

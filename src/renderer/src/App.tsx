@@ -26,8 +26,9 @@ import { Quantum } from './components/Quantum'
 import { Palette, type RunnableCommand } from './components/Palette'
 import { REVIEW_KEY, ReviewModal, reviewSetting, type TxReview } from './components/Review'
 import { Batch } from './components/Batch'
+import { Approvals } from './components/Approvals'
 
-const TABS = ['send-trx', 'send-token', 'stake', 'delegate', 'vote', 'permissions', 'contract', 'sign-tx', 'history', 'insights', 'migrate', 'quantum', 'batch'] as const
+const TABS = ['send-trx', 'send-token', 'stake', 'delegate', 'vote', 'permissions', 'contract', 'sign-tx', 'history', 'insights', 'migrate', 'quantum', 'batch', 'approvals'] as const
 type Tab = (typeof TABS)[number]
 
 interface LogEntry {
@@ -643,7 +644,8 @@ export default function App() {
                   <Insights from={selected} keys={keys} network={network} onTab={(t) => setTab(t as Tab)} balances={bal} />
                 )}
                 {tab === 'permissions' && <Permissions from={selected} network={network} {...common} />}
-                {tab === 'migrate' && <Migrate from={selected} tokens={tokens} network={network} {...common} />}
+                {tab === 'approvals' && <Approvals from={selected} tokens={tokens} network={network} {...common} />}
+                {tab === 'migrate' &&<Migrate from={selected} tokens={tokens} network={network} {...common} />}
                 <div style={{ display: tab === 'batch' ? 'block' : 'none' }}>
                   <Batch from={selected} tokens={tokens} balances={bal} network={network} {...common} />
                 </div>

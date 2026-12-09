@@ -545,6 +545,9 @@ export interface Api {
   contractRead(call: ContractCallInput, caller: string, outputs?: string): Promise<ContractReadResult>
   /** signed TriggerSmartContract through the signing pipeline */
   contractCall(id: number, call: ContractCallInput, opts?: TxOptions): Promise<TxResult>
+  // ---- W8 approvals (docs/decisions/0008-approvals.md) ----
+  /** open TRC20 allowances: pairs from history + manual `extra`, allowance read on chain; `fresh` bypasses the 60 s cache */
+  approvals(address: string, extra?: { token: string; spender: string }[], fresh?: boolean): Promise<ApprovalsResult>
   // ---- W4: address book + send safety ----
   listContacts(): Promise<ContactState>
   saveContact(c: ContactInput): Promise<ContactState>
@@ -641,4 +644,37 @@ export interface PriceResult {
   /** last refresh failed; `prices` is the older cache */
   stale?: boolean
   error?: string
+}
+
+// ---- W8 approvals (docs/decisions/0008-approvals.md) ----
+
+export type ApprovalFlag = 'unlimited' | 'not-contract' | 'unknown-spender' | 'stale' | 'unlisted-token'
+export type ApprovalRisk = 'ok' | 'low' | 'medium' | 'high'
+
+export interface ApprovalRow {
+  /** TRC20 contract */
+  token: string
+  symbol: string
+  decimals: number | null
+  spender: string
+  /** own key or contact */
+  label?: string
+  spenderIsContract: boolean | null
+  /** current allowance (raw integer string), null when the read failed */
+  allowance: string | null
+  unlimited: boolean
+  /** newest approve in the history (0 when only added by hand) */
+  lastTime: number
+  lastTxid: string
+  flags: ApprovalFlag[]
+  risk: ApprovalRisk
+}
+
+export interface ApprovalsResult {
+  rows: ApprovalRow[]
+  /** pairs found in history that were not read because of the per-run cap */
+  skipped: number
+  /** the account's history cache has rows (false: sync history first) */
+  historyKnown: boolean
+  readAt: number
 }

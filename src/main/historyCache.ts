@@ -574,3 +574,12 @@ export async function liveContext(
   }
   return { pastRecipients: [...recipients], medians, known: true }
 }
+
+/** Approve txs of the cached account history (W8 approvals tab). `known` = the account has cached rows. */
+export async function approvalHistory(address: string): Promise<{ items: HistoryItem[]; known: boolean }> {
+  const network = getNetwork()
+  const n: any = open().prepare("SELECT COUNT(*) AS n FROM rows WHERE network=? AND address=?").get(network, address)
+  if (!n?.n) return { items: [], known: false }
+  const acc = await account(network, address)
+  return { items: [...acc.all.values()].filter((x) => x.approval), known: true }
+}
