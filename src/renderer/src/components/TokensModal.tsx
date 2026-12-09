@@ -52,11 +52,10 @@ export function TokensModal({
           Saved locally in <span className="mono">{state.path}</span> (git-ignored). USDT is built in.
         </div>
 
-        <div className="row" style={{ alignItems: 'flex-end' }}>
-          <Field label={`Add on ${NETWORK_LABELS[network]}: TRC20 contract address or TRC10 token id`}>
+        <div className="row">
+          <Field label={`add on ${NETWORK_LABELS[network]}: TRC20 contract address or TRC10 token id`}>
             <input
-              className="mono"
-              style={{ width: 380 }}
+              className="mono w-l"
               value={ref}
               placeholder="T… or 1000001"
               onChange={(e) => setRef(e.target.value)}

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { NetworkCheck, NetworkId, NodeConfig, NodeState, NodeTestResult } from '../../../shared/types'
-import { Field } from '../ui'
+import { Field, fmt } from '../ui'
 import { insecureHttp } from '../../../shared/redact'
 
 export const NETWORK_LABELS: Record<NetworkId, string> = { shasta: 'Shasta', nile: 'Nile', mainnet: 'Mainnet' }
@@ -78,12 +78,12 @@ export function NodesModal({
         <table className="nodes">
           <thead>
             <tr>
-              <th>Active</th>
-              <th>Name</th>
-              <th>Network</th>
-              <th>Full host</th>
+              <th>active</th>
+              <th>name</th>
+              <th>network</th>
+              <th>full host</th>
               <th>API key</th>
-              <th>Status</th>
+              <th>status</th>
               <th />
             </tr>
           </thead>
@@ -148,10 +148,10 @@ export function NodesModal({
           <div className="card form" style={{ maxWidth: 'none', marginTop: 12 }}>
             <b>{editing.id ? `Edit ${editing.name}` : 'Add node'}</b>
             <div className="row">
-              <Field label="Name">
+              <Field label="name">
                 <input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder="My local node" />
               </Field>
-              <Field label="Network">
+              <Field label="network">
                 <select
                   value={editing.network}
                   disabled={editing.builtin}
@@ -165,7 +165,7 @@ export function NodesModal({
                 </select>
               </Field>
             </div>
-            <Field label="Full host (HTTP API, e.g. http://127.0.0.1:8090 or https://go.getblock.io/{key})">
+            <Field label="full host (HTTP API, e.g. http://127.0.0.1:8090 or https://go.getblock.io/{key})">
               <input
                 className="mono"
                 value={editing.fullHost}
@@ -176,8 +176,7 @@ export function NodesModal({
             <div className="row">
               <Field label="API key (optional)">
                 <input
-                  className="mono"
-                  style={{ width: 340 }}
+                  className="mono w-l"
                   value={editing.apiKey ?? ''}
                   onChange={(e) => setEditing({ ...editing, apiKey: e.target.value })}
                 />
@@ -212,7 +211,7 @@ export function NodesModal({
                   ? 'The key replaces {key} in the full host.'
                   : 'The key is appended to the full host: <full host>/<key>/wallet/... Put {key} in the full host to place it elsewhere.'}
             </div>
-            <div className="row" style={{ alignItems: 'center' }}>
+            <div className="row center">
               <button
                 className="primary"
                 onClick={async () => {
@@ -257,7 +256,7 @@ function TestStatus({ t }: { t?: NodeTestResult | 'testing' }) {
   if (t === 'testing') return <span className="muted small">Testing…</span>
   return t.ok ? (
     <span className="ok small">
-      OK · block {t.block?.toLocaleString('en-US')} · {t.latencyMs} ms
+      OK · block {t.block === undefined ? '' : fmt(t.block)} · {t.latencyMs} ms
     </span>
   ) : (
     <span className="error small" title={t.error}>

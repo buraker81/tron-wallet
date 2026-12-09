@@ -10,7 +10,7 @@ export function PermissionHealth({ address, perms, keys }: { address: string; pe
   if (!perms) return null
   return (
     <div className="card">
-      <b>permission health</b>
+      <h3 className="sec-title">permission health</h3>
       {!findings.length && <div className="ok small">no findings</div>}
       {findings.map((f) => (
         <div key={f.id} className="small">

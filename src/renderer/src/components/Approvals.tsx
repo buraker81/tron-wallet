@@ -166,7 +166,7 @@ export function Approvals({ from, network, runTx, busy, tokens }: Props) {
 
       {bulk && (
         <div className="card bulk">
-          <b>revoke all risky</b>
+          <h3 className="sec-title">revoke all risky</h3>
           {!bulk.running && bulk.done === 0 && !bulk.note && (
             <label className="inline small">
               <input type="checkbox" checked={bulk.medium} onChange={(e) => setBulk({ ...bulk, medium: e.target.checked })} />
@@ -273,7 +273,7 @@ export function Approvals({ from, network, runTx, busy, tokens }: Props) {
             <div className="addr-input">
               <input value={manualToken} onChange={(e) => setManualToken(e.target.value.trim())} placeholder="T..." />
               <select aria-label="pick a listed token" value="" onChange={(e) => e.target.value && setManualToken(e.target.value)}>
-                <option value="">Pick a token…</option>
+                <option value="">pick a token…</option>
                 {trc20.map((t) => (
                   <option key={t.id} value={t.address}>
                     {t.symbol} {short(t.address)}

@@ -36,7 +36,7 @@ export function OperationsEditor({ value, onChange }: { value: string; onChange:
         <span className="field-label">Operations ({enabled.size} allowed)</span>
         <div className="spacer" />
         <select aria-label="operations preset" value="" onChange={(e) => e.target.value !== '' && set(PRESETS[Number(e.target.value)].ids)}>
-          <option value="">Apply preset…</option>
+          <option value="">apply preset…</option>
           {PRESETS.map((p, i) => (
             <option key={p.name} value={i}>
               {p.name}

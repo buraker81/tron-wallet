@@ -75,7 +75,7 @@ export function Migrate({ from, keys, tokens, network, runTx, busy }: Props) {
         and replaces who controls it. Nothing is sent until you click a step.
       </div>
       <Field label="mode">
-        <select aria-label="migration mode" value={mode} onChange={(e) => setMode(e.target.value as 'sweep' | 'rotate')} style={{ width: 260 }}>
+        <select className="w-l" aria-label="migration mode" value={mode} onChange={(e) => setMode(e.target.value as 'sweep' | 'rotate')}>
           <option value="sweep">sweep: move to another address</option>
           <option value="rotate">rotate: keep address, new keys</option>
         </select>
@@ -239,15 +239,15 @@ function Sweep({ from, keys, tokens, network, runTx, busy }: Props) {
       </Field>
       <div className="row">
         <Field label="keep on source (trx, for fees)">
-          <input value={reserve} onChange={(e) => setReserve(e.target.value.replace(/[^0-9.]/g, ''))} style={{ width: 140 }} />
+          <input className="w-s" value={reserve} onChange={(e) => setReserve(e.target.value.replace(/[^0-9.]/g, ''))} />
         </Field>
-        <label className="check" style={{ alignSelf: 'flex-end', paddingBottom: 6 }}>
+        <label className="check align-end">
           <input type="checkbox" checked={includeUnstake} onChange={(e) => setIncludeUnstake(e.target.checked)} />
           include unstake (withdraw after 14 days)
         </label>
       </div>
       <TxOptionsInput value={txOpts} onChange={setTxOpts} />
-      <div className="row" style={{ alignItems: 'center' }}>
+      <div className="row center">
         <button className="primary" disabled={!validTo || !!building || busy || running} onClick={build}>
           {snap ? 'rebuild plan' : 'build plan'}
         </button>
@@ -436,9 +436,8 @@ function Rotate({ from, keys, network, runTx, busy }: Omit<Props, 'tokens'>) {
       {newKeys.map((k, i) => (
         <div key={i} className="row key-row">
           <AddressInput value={k.address} onChange={(v) => setKey(i, { address: v })} keys={keys} />
-          <input
+          <input className="w-xs"
             value={k.weight}
-            style={{ width: 70 }}
             title="weight"
             onChange={(e) => setKey(i, { weight: e.target.value.replace(/[^0-9]/g, '') })}
           />
@@ -449,16 +448,16 @@ function Rotate({ from, keys, network, runTx, busy }: Omit<Props, 'tokens'>) {
           )}
         </div>
       ))}
-      <div className="row" style={{ alignItems: 'flex-end' }}>
+      <div className="row">
         <button className="link" onClick={() => setNewKeys((xs) => [...xs, { address: '', weight: '1' }])}>
           + add key
         </button>
         <Field label="threshold">
-          <input value={threshold} onChange={(e) => setThreshold(e.target.value.replace(/[^0-9]/g, ''))} style={{ width: 90 }} />
+          <input className="w-xs" value={threshold} onChange={(e) => setThreshold(e.target.value.replace(/[^0-9]/g, ''))} />
         </Field>
       </div>
       <TxOptionsInput value={txOpts} onChange={setTxOpts} />
-      <div className="row" style={{ alignItems: 'center' }}>
+      <div className="row center">
         <button className="primary" disabled={building || busy} onClick={build}>
           {built ? 'rebuild plan' : 'build plan'}
         </button>
@@ -503,7 +502,7 @@ function Rotate({ from, keys, network, runTx, busy }: Omit<Props, 'tokens'>) {
               </span>
             ))}
           </div>
-          <div className="row" style={{ alignItems: 'center' }}>
+          <div className="row center">
             {plan.needsConfirm && (
               <label className="check">
                 <input type="checkbox" checked={outside} onChange={(e) => setOutside(e.target.checked)} />

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { LedgerAddress, LedgerStatus, MnemonicInfo, PublicKey, VaultStatus } from '../../../shared/types'
-import { Status, Field, short } from '../ui'
+import { Actions, Status, Field, short } from '../ui'
 import { BackupSection } from './VaultBackup'
 import { formatRanges, hdGaps, parseHdIndex } from '../../../shared/hd'
 
@@ -19,8 +19,8 @@ export function Modal({ title, onClose, children, danger, wide }: {
         <div className={`modal-head ${danger ? 'danger-head' : ''}`}>
           <span>{title}</span>
           {onClose && (
-            <button className="close" onClick={onClose} aria-label="Close">
-              esc
+            <button className="close" onClick={onClose} aria-label="close">
+              close
             </button>
           )}
         </div>
@@ -68,10 +68,10 @@ export function PasswordModal({ title, confirmLabel, onClose, action }: {
           <input type="password" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} />
         </Field>
         {err && <div className="error">{err}</div>}
-        <div className="actions">
+        <Actions>
           <button type="button" className="ghost" onClick={onClose}>cancel</button>
-          <button className="primary" disabled={!pw || busy}>{busy ? 'working…' : confirmLabel}</button>
-        </div>
+          <button className="primary" disabled={!pw || busy}>{busy ? `${confirmLabel}…` : confirmLabel}</button>
+        </Actions>
       </form>
     </Modal>
   )
@@ -105,7 +105,7 @@ export function SecretModal({ title, secret, note, onClose }: { title: string; s
           >
             {copied ? 'copied' : 'copy'}
           </button>
-          <button className="primary" onClick={onClose}>done</button>
+          <button className="primary" onClick={onClose}>close</button>
         </div>
       </div>
     </Modal>
@@ -477,11 +477,11 @@ function KeysSection({ onCreated }: { onCreated: (k: PublicKey[]) => void }) {
   return (
     <div className="form wide-form">
       <Field label="label (used for the next key you add)">
-        <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="optional" style={{ maxWidth: 320 }} />
+        <input className="w-l" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="optional" />
       </Field>
 
       <div className="card form">
-        <b>random key</b>
+        <h3 className="sec-title">random key</h3>
         <p className="muted">A fresh private key, not tied to any seed.</p>
         <button className="primary" onClick={() => run(() => window.api.createRandomKey(label), () => setLabel(''))}>
           generate
@@ -489,7 +489,7 @@ function KeysSection({ onCreated }: { onCreated: (k: PublicKey[]) => void }) {
       </div>
 
       <div className="card form">
-        <b>import private key</b>
+        <h3 className="sec-title">import private key</h3>
         <input type="password" className="mono" value={pk} onChange={(e) => setPk(e.target.value)} placeholder="64 hex characters" />
         <button
           className="primary"
@@ -592,13 +592,13 @@ function LedgerSection({ onCreated }: { onCreated: (k: PublicKey[]) => void }) {
 
       {st?.connected && (
         <div className="card form">
-          <b>addresses</b>
+          <h3 className="sec-title">addresses</h3>
           <div className="actions">
             <Field label="from index">
-              <input className="mono" value={from} onChange={(e) => setFrom(e.target.value)} style={{ width: 70 }} />
+              <input className="mono w-xs" value={from} onChange={(e) => setFrom(e.target.value)} />
             </Field>
             <Field label="count (max 20)">
-              <input className="mono" value={count} onChange={(e) => setCount(e.target.value)} style={{ width: 70 }} />
+              <input className="mono w-xs" value={count} onChange={(e) => setCount(e.target.value)} />
             </Field>
             <button className="primary" disabled={!!working} onClick={load}>list</button>
           </div>
@@ -614,11 +614,10 @@ function LedgerSection({ onCreated }: { onCreated: (k: PublicKey[]) => void }) {
                         <span className="muted">added as #{r.keyId}</span>
                       ) : (
                         <span className="actions">
-                          <input
+                          <input className="w-s"
                             placeholder="label"
                             value={labels[r.index] ?? ''}
                             onChange={(e) => setLabels({ ...labels, [r.index]: e.target.value })}
-                            style={{ width: 140 }}
                           />
                           <button className="small-btn" disabled={!!working} onClick={() => add(r)}>add</button>
                         </span>
@@ -656,7 +655,7 @@ function SettingsSection({ status }: { status: VaultStatus }) {
         <div className="kv-row">
           <dt>auto-lock</dt>
           <dd>
-            <label className="row" style={{ gap: 6 }}>
+            <label className="row tight">
               <span>after</span>
               <select
                 aria-label="auto-lock after minutes of inactivity"
@@ -689,7 +688,7 @@ function SettingsSection({ status }: { status: VaultStatus }) {
       </div>
 
       <div className="card form">
-        <b>change password</b>
+        <h3 className="sec-title">change password</h3>
         <div className="row">
           <Field label="current password">
             <input type="password" value={oldPw} onChange={(e) => setOldPw(e.target.value)} />

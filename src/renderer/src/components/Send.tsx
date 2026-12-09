@@ -52,17 +52,17 @@ export function SendTrx({ from, keys, runTx, busy, balances, pay }: Props) {
     <div className="form">
       {pay && <PayRequestBar input={input} />}
       {applied && pay && <RequestBanner request={applied} symbol="TRX" network={pay.network} onClose={() => setApplied(undefined)} />}
-      <Field label="To">
+      <Field label="to">
         <AddressInput value={to} onChange={input.wrapAddress(setTo)} keys={keys} exclude={from.address} />
       </Field>
       {guard.node}
-      <Field label="Amount (TRX)">
+      <Field label="amount (trx)">
         <input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.0" />
       </Field>
       <TxOptionsInput value={opts} onChange={setOpts} />
       <FeeEstimate action="sendTrx" args={[to, Number(amount)]} opts={toOpts(opts)} enabled={valid} />
       <button className="primary" disabled={!valid || busy} onClick={submit}>
-        {busy ? 'Sending…' : 'Send TRX'}
+        {busy ? 'sending…' : 'Send TRX'}
       </button>
     </div>
   )
@@ -132,7 +132,7 @@ export function SendToken({
         <RequestBanner request={applied} symbol={tokens.find((t) => t.address === applied.token)?.symbol ?? applied.token} network={pay.network} onClose={() => setApplied(undefined)} />
       )}
       <div className="row">
-        <Field label="Token">
+        <Field label="token">
           <select value={tokenId} onChange={(e) => setTokenId(e.target.value)}>
             {tokens.map((t) => (
               <option key={t.id} value={t.id}>
@@ -141,15 +141,15 @@ export function SendToken({
             ))}
           </select>
         </Field>
-        <button className="link" style={{ alignSelf: 'flex-end' }} onClick={onManage}>
+        <button className="link align-end" onClick={onManage}>
           manage tokens
         </button>
       </div>
-      <Field label="To">
+      <Field label="to">
         <AddressInput value={to} onChange={input.wrapAddress(setTo)} keys={keys} exclude={from.address} />
       </Field>
       {guard.node}
-      <Field label={`Amount (${token.symbol})`}>
+      <Field label={`amount (${token.symbol})`}>
         <div className="row">
           <input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.0" />
           {balance !== null && (
@@ -169,7 +169,7 @@ export function SendToken({
       </div>
       <FeeEstimate action="sendToken" args={[token.id, to, amount.trim()]} opts={toOpts(opts)} enabled={valid} />
       <button className="primary" disabled={!valid || busy} onClick={submit}>
-        {busy ? 'Sending…' : `Send ${token.symbol}`}
+        {busy ? 'sending…' : `Send ${token.symbol}`}
       </button>
     </div>
   )

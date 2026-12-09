@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { NetworkId } from '../../../shared/types'
 import { parseTxRef, type DecodedParam, type Movement, type PartyLabel, type TxLookup } from '../../../shared/txlookup'
-import { fmt } from '../ui'
+import { fmt, short } from '../ui'
 
 /** a request from outside the tab (history row, palette): the nonce makes the same txid run again */
 export interface LookupRequest {
@@ -115,7 +115,7 @@ export function Lookup({ network, request }: { network: NetworkId; request?: Loo
         Reads any transaction of {network} from the node and explains it: parties, amounts, method, events, fees and
         warnings. Read-only: nothing is signed or sent.
       </div>
-      <div className="row" style={{ alignItems: 'flex-end' }}>
+      <div className="row">
         <label className="field" style={{ flex: 1, minWidth: 260 }}>
           <span>txid or tronscan link</span>
           <input
@@ -140,8 +140,8 @@ export function Lookup({ network, request }: { network: NetworkId; request?: Loo
           {list
             .filter((r) => r.network === network)
             .map((r) => (
-              <button key={r.txid} className="ghost" title={`${r.type} ${r.result.toLowerCase()}`} onClick={() => (setInput(r.txid), run(r.txid))}>
-                {r.txid.slice(0, 8)}
+              <button key={r.txid} className="ghost" title={`${r.type} ${r.result.toLowerCase()} ${r.txid}`} onClick={() => (setInput(r.txid), run(r.txid))}>
+                {short(r.txid)}
               </button>
             ))}
         </div>
@@ -320,7 +320,7 @@ export function Lookup({ network, request }: { network: NetworkId; request?: Loo
             )}
           </dl>
 
-          <div className="row" style={{ alignItems: 'center' }}>
+          <div className="row center">
             <a href={explorer + data.txid} target="_blank" rel="noreferrer">
               open in tronscan
             </a>

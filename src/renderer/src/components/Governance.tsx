@@ -61,7 +61,7 @@ export function Governance({ from, network }: Props) {
 
   return (
     <div className="form">
-      <div className="row" style={{ alignItems: 'center' }}>
+      <div className="row center">
         <button className="ghost" onClick={() => load(true)} disabled={loading}>
           {loading ? 'reading…' : 'refresh'}
         </button>
@@ -77,7 +77,7 @@ export function Governance({ from, network }: Props) {
       {data && (
         <>
           <div className="section-title">chain parameters</div>
-          <div className="row" style={{ alignItems: 'center' }}>
+          <div className="row center">
             <label className="check">
               <input type="checkbox" checked={onlyApp} onChange={(e) => setOnlyApp(e.target.checked)} />
               <span className="muted">only the ones this app uses</span>
@@ -130,7 +130,7 @@ export function Governance({ from, network }: Props) {
             <div className="error">Proposals could not be read: {data.proposalsError}</div>
           ) : (
             <>
-              <div className="row" style={{ alignItems: 'center' }}>
+              <div className="row center">
                 <nav className="seg" aria-label="proposal filter">
                   {FILTERS.map((f) => (
                     <button

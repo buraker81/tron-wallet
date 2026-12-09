@@ -1,6 +1,6 @@
 import type { Balances, PriceResult } from '../../../shared/types'
 import { fmtUsd, valueBalances } from '../../../shared/portfolio'
-import { fmt, short } from '../ui'
+import { fmt, fmtTime, short } from '../ui'
 
 export function BalancesPanel({ id, address, balances: b, prices, error, onRetry, onReceive }: {
   id: number
@@ -75,7 +75,7 @@ export function BalancesPanel({ id, address, balances: b, prices, error, onRetry
             <Row
               k="unstaking"
               v={b.unfreezing
-                .map((u) => `${fmt(u.amount)} trx at ${new Date(u.expireAt).toLocaleString('en-GB')}`)
+                .map((u) => `${fmt(u.amount)} trx at ${fmtTime(u.expireAt)}`)
                 .join(', ')}
             />
           )}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { BackupPreview, MnemonicInfo, PublicKey } from '../../../shared/types'
-import { Field, short } from '../ui'
+import { Addr, Field, fmtTime, short } from '../ui'
 
 const MIN_PW = 12
 
@@ -95,7 +95,7 @@ export function BackupSection() {
   return (
     <div className="form wide-form">
       <div className="card form">
-        <b>back up</b>
+        <h3 className="sec-title">back up</h3>
         <p className="muted">
           One file with seed phrases, private keys, watch-only addresses and labels, encrypted with a separate backup
           password (scrypt + AES-256-GCM). Anyone with the file and that password controls these funds: keep it off this
@@ -129,7 +129,7 @@ export function BackupSection() {
                 <tr key={k.id}>
                   <td><input type="checkbox" checked={pickKeys.has(k.id)} onChange={() => toggle(pickKeys, k.id, setPickKeys)} aria-label={`include key ${k.label ?? k.id}`} /></td>
                   <td>{k.label ?? `#${k.id}`}</td>
-                  <td className="mono">{short(k.address)}</td>
+                  <td><Addr address={k.address} /></td>
                   <td>{k.source === 'watch' ? 'watch-only' : k.source}</td>
                 </tr>
               ))}
@@ -157,7 +157,7 @@ export function BackupSection() {
       </div>
 
       <div className="card form">
-        <b>restore</b>
+        <h3 className="sec-title">restore</h3>
         <p className="muted">
           Choose a backup file, check what it contains, then import. Entries already in the vault are skipped, nothing is
           overwritten. Every key is checked against its address before anything is imported.
@@ -195,7 +195,7 @@ export function BackupSection() {
         )}
         {preview && (
           <>
-            <p className="muted">backup made {new Date(preview.createdAt).toLocaleString()}</p>
+            <p className="muted">backup made {fmtTime(preview.createdAt)}</p>
             <table className="nodes">
               <thead>
                 <tr><th>item</th><th>name</th><th>detail</th><th>status</th></tr>
@@ -213,7 +213,7 @@ export function BackupSection() {
                   <tr key={k.address}>
                     <td>{k.source === 'watch' ? 'watch-only' : 'key'}</td>
                     <td>{k.label || '-'}</td>
-                    <td className="mono">{short(k.address)}</td>
+                    <td><Addr address={k.address} /></td>
                     <td>{k.exists ? <span className="muted">exists, skipped</span> : 'new'}</td>
                   </tr>
                 ))}

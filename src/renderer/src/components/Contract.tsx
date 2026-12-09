@@ -217,11 +217,11 @@ export function Contract({ from, keys, runTx, busy, tokens }: Props) {
   return (
     <div className="form">
       <div className="row">
-        <Field label="Contract">
+        <Field label="contract">
           <div className="addr-input">
             <input value={contract} onChange={(e) => setContract(e.target.value.trim())} placeholder="T..." />
             <select aria-label="pick a saved contract" value="" onChange={(e) => e.target.value && setContract(e.target.value)}>
-              <option value="">Pick a token…</option>
+              <option value="">pick a token…</option>
               {tokens
                 .filter((t) => t.type === 'trc20')
                 .map((t) => (
@@ -246,9 +246,9 @@ export function Contract({ from, keys, runTx, busy, tokens }: Props) {
         )}
         <button onClick={() => setPasteOpen((o) => !o)}>{pasteOpen ? 'Hide paste' : 'Paste abi json'}</button>
         {methods && (
-          <Field label={`Method (${abi!.source})`}>
-            <select value={entry ? entrySignature(entry) : ''} onChange={(e) => pick(e.target.value)} style={{ minWidth: 320 }}>
-              <option value="">Pick a method…</option>
+          <Field label={`method (${abi!.source})`}>
+            <select className="w-l" value={entry ? entrySignature(entry) : ''} onChange={(e) => pick(e.target.value)}>
+              <option value="">pick a method…</option>
               {methods.read.length > 0 && (
                 <optgroup label={`read (${methods.read.length})`}>
                   {methods.read.map((m) => (
@@ -288,7 +288,7 @@ export function Contract({ from, keys, runTx, busy, tokens }: Props) {
         <div className="warn small">
           ! this looks like a proxy ({abi.proxy.reason}): the methods above are the proxy's own, not the implementation's.
           <div className="row">
-            <input value={impl} onChange={(e) => setImpl(e.target.value.trim())} placeholder="implementation address T…" style={{ minWidth: 300 }} />
+            <input className="w-l" value={impl} onChange={(e) => setImpl(e.target.value.trim())} placeholder="implementation address T…" />
             <button disabled={!/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(impl) || abiLoading} onClick={() => loadAbi(impl, false, 'implementation')}>
               Load abi of implementation
             </button>
@@ -298,17 +298,16 @@ export function Contract({ from, keys, runTx, busy, tokens }: Props) {
       )}
       {methods && methods.other > 0 && <div className="muted small">{methods.other} other abi entries (events, errors, constructor, fallback) are not callable here.</div>}
       <div className="row">
-        <Field label="Function signature">
-          <input
+        <Field label="function signature">
+          <input className="w-l"
             value={signature}
             onChange={(e) => setSignature(e.target.value)}
             placeholder="transfer(address,uint256)"
-            style={{ minWidth: 340 }}
           />
         </Field>
-        <Field label="Examples">
+        <Field label="examples">
           <select aria-label="argument preset" value="" onChange={(e) => preset(e.target.value)}>
-            <option value="">Pick…</option>
+            <option value="">pick…</option>
             {PRESETS.map((p) => (
               <option key={p.sig} value={p.sig}>
                 {p.mode} · {p.sig}
@@ -338,7 +337,7 @@ export function Contract({ from, keys, runTx, busy, tokens }: Props) {
                   )}
                   {type === 'address' && (
                     <select aria-label={`pick a value for argument ${i + 1}`} value="" onChange={(ev) => ev.target.value && setValue(i, ev.target.value)}>
-                      <option value="">Keys…</option>
+                      <option value="">keys…</option>
                       {keys.map((k) => (
                         <option key={k.id} value={k.address}>
                           #{k.id} {short(k.address)}
@@ -356,7 +355,7 @@ export function Contract({ from, keys, runTx, busy, tokens }: Props) {
       )}
 
       <div className="row">
-        <Field label="Mode">
+        <Field label="mode">
           <div className="seg">
             {(['read', 'send'] as const).map((m) => (
               <button key={m} className={mode === m ? 'on' : ''} onClick={() => setMode(m)}>
@@ -365,16 +364,16 @@ export function Contract({ from, keys, runTx, busy, tokens }: Props) {
             ))}
           </div>
         </Field>
-        <Field label="Call value (TRX)">
-          <input value={callValue} onChange={(e) => setCallValue(e.target.value)} placeholder="0" style={{ width: 120 }} />
+        <Field label="call value (trx)">
+          <input className="w-s" value={callValue} onChange={(e) => setCallValue(e.target.value)} placeholder="0" />
         </Field>
         {mode === 'send' ? (
-          <Field label="Fee limit (TRX)">
-            <input value={feeLimit} onChange={(e) => setFeeLimit(e.target.value)} placeholder="100" style={{ width: 120 }} />
+          <Field label="fee limit (trx)">
+            <input className="w-s" value={feeLimit} onChange={(e) => setFeeLimit(e.target.value)} placeholder="100" />
           </Field>
         ) : (
-          <Field label="Output types (optional)">
-            <input value={outputs} onChange={(e) => setOutputs(e.target.value)} placeholder="uint256,string" style={{ minWidth: 220 }} />
+          <Field label="output types (optional)">
+            <input className="w-m" value={outputs} onChange={(e) => setOutputs(e.target.value)} placeholder="uint256,string" />
           </Field>
         )}
       </div>
@@ -428,7 +427,7 @@ export function Contract({ from, keys, runTx, busy, tokens }: Props) {
           {recvGuard.node}
           <FeeEstimate action="contractCall" args={[call]} opts={toOpts(opts)} enabled={sendOk} />
           <button className="primary" disabled={!sendOk || busy} onClick={send}>
-            {busy ? 'Sending…' : 'Send call'}
+            {busy ? 'sending…' : 'Send call'}
           </button>
         </>
       )}

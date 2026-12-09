@@ -65,7 +65,7 @@ function Sign({ from, keys }: { from: PublicKey; keys: PublicKey[] }) {
 
   return (
     <section className="form" aria-label="sign a message">
-      <b>sign a message</b>
+      <h3 className="sec-title">sign a message</h3>
       <div className="muted small">
         TIP-191 signature: proves you control an address without sending a transaction. It costs nothing and cannot
         move funds, but anyone who sees it can reuse it where the same text is accepted: sign only text you read, and
@@ -75,7 +75,7 @@ function Sign({ from, keys }: { from: PublicKey; keys: PublicKey[] }) {
         <div className="muted">no key in this wallet can sign (watch-only addresses have no private key)</div>
       ) : (
         <>
-          <Field label="Signing key">
+          <Field label="signing key">
             <select value={chosen?.id} onChange={(e) => setId(Number(e.target.value))}>
               {signable.map((k) => (
                 <option key={k.id} value={k.id}>
@@ -84,13 +84,13 @@ function Sign({ from, keys }: { from: PublicKey; keys: PublicKey[] }) {
               ))}
             </select>
           </Field>
-          <Field label="Message">
+          <Field label="message">
             <textarea rows={4} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="text to sign" />
           </Field>
           {problem && <div className="warn small">{problem}</div>}
           <div className="row">
             <button className="primary" disabled={!message || !!problem || working} onClick={sign}>
-              {working ? 'Signing…' : 'Sign message'}
+              {working ? 'signing…' : 'Sign message'}
             </button>
           </div>
           {error && <div className="warn small">{error}</div>}
@@ -154,24 +154,24 @@ function Verify() {
 
   return (
     <section className="form" aria-label="verify a message">
-      <b>verify a signature</b>
-      <Field label="Signed message json (paste to fill the fields)">
+      <h3 className="sec-title">verify a signature</h3>
+      <Field label="signed message json (paste to fill the fields)">
         <textarea className="mono tx-json" rows={4} value={paste} onChange={(e) => onPaste(e.target.value)} placeholder='{"address": "T...", "message": "...", "signature": "0x...", "standard": "TIP-191"}' />
       </Field>
       {pasteNote && <div className={pasteNote.ok ? 'ok small' : 'warn small'}>{pasteNote.text}</div>}
-      <Field label="Address that signed (optional)">
+      <Field label="address that signed (optional)">
         <AddressInput value={address} onChange={setAddress} keys={keys} />
       </Field>
-      <Field label="Message">
+      <Field label="message">
         <textarea rows={3} value={message} onChange={(e) => setMessage(e.target.value)} />
       </Field>
-      <Field label="Signature (65 bytes hex)">
+      <Field label="signature (65 bytes hex)">
         <input value={signature} onChange={(e) => setSignature(e.target.value.trim())} placeholder="0x..." />
       </Field>
       {signature && !sigOk && <div className="warn small">a signature is 130 hex characters (65 bytes)</div>}
       <div className="row">
         <button className="primary" disabled={!ready || working} onClick={verify}>
-          {working ? 'Verifying…' : 'Verify'}
+          {working ? 'verifying…' : 'Verify'}
         </button>
       </div>
       {result && (
@@ -225,7 +225,7 @@ function AccountName({ from, runTx, busy }: { from: PublicKey; runTx: RunTx; bus
 
   return (
     <section className="form" aria-label="account name">
-      <b>account name</b>
+      <h3 className="sec-title">account name</h3>
       <div className="muted small">
         A public name stored on chain for #{from.id}. TRON accepts it once per account: it cannot be changed or removed later.
       </div>
@@ -238,7 +238,7 @@ function AccountName({ from, runTx, busy }: { from: PublicKey; runTx: RunTx; bus
       )}
       {info && info.activated && !named && <div className="muted small">no name set</div>}
       {!canSign && <div className="warn small">this wallet holds no key that can sign for this account (watch-only)</div>}
-      <Field label="Name">
+      <Field label="name">
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. treasury" disabled={named} />
       </Field>
       {problem && <div className="warn small">{problem}</div>}
@@ -285,13 +285,13 @@ function Activate({ from, keys, runTx, busy }: { from: PublicKey; keys: PublicKe
 
   return (
     <section className="form" aria-label="activate an account">
-      <b>activate an account</b>
+      <h3 className="sec-title">activate an account</h3>
       <div className="muted small">
         Creates a new empty account for an address that has never been used. #{from.id} pays the fee (1 trx plus bandwidth);
         no funds are sent. Sending any trx to the address would activate it as well.
       </div>
       {!canSign && <div className="warn small">this wallet holds no key that can sign for this account (watch-only)</div>}
-      <Field label="Address to activate">
+      <Field label="address to activate">
         <AddressInput value={to} onChange={setTo} keys={keys} exclude={from.address} />
       </Field>
       {guard.node}

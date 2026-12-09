@@ -11,7 +11,7 @@ import {
   type RecurringTemplate,
   type Schedule
 } from '../../../shared/recurring'
-import { AddressInput, Field, Status, EmptyState, short } from '../ui'
+import { Addr, Loading, AddressInput, Field, Status, EmptyState, short } from '../ui'
 import { useRecipientGuard } from './RecipientGuard'
 
 /**
@@ -90,7 +90,7 @@ export function Recurring({ from, keys, tokens, network, onPrepare, onPrepareBat
 
   return (
     <div className="form recurring">
-      <div className="row" style={{ alignItems: 'center' }}>
+      <div className="row center">
         <span className="panel-title">recurring payments</span>
         <span className="muted small">templates and a due list; nothing is signed or sent from here</span>
         <span className="spacer" />
@@ -98,9 +98,9 @@ export function Recurring({ from, keys, tokens, network, onPrepare, onPrepareBat
         <button className="primary" onClick={() => setEditing('new')}>new template</button>
       </div>
       {error && <Status kind="error">{error}</Status>}
-      {all === undefined && !error && <Status kind="loading">loading templates…</Status>}
+      {all === undefined && !error && <Loading what="templates" />}
       {batches.map(([payer, l]) => (
-        <div key={payer} className="row rec-batch" data-testid="rec-batch" style={{ alignItems: 'center' }}>
+        <div key={payer} className="row center rec-batch" data-testid="rec-batch">
           <span>{l.length} payments are due from #{keyOf(payer)?.id}</span>
           <button className="small-btn" onClick={() => onPrepareBatch(l)}>prepare batch ({l.length})</button>
         </div>
@@ -116,7 +116,7 @@ export function Recurring({ from, keys, tokens, network, onPrepare, onPrepareBat
         const prepareOk = !!payer?.canSign
         return (
           <div key={t.id} className="rec-item" data-due={`recurring:${t.id}`} data-testid={`rec-${t.id}`}>
-            <div className="row" style={{ alignItems: 'center' }}>
+            <div className="row center">
               <strong>{t.label}</strong>
               <span className={`due-kind ${p.status === 'overdue' ? 'warn' : p.status === 'none' ? 'muted' : ''}`} data-testid="rec-status">
                 {p.status === 'none' ? 'ok' : p.status}
@@ -142,8 +142,8 @@ export function Recurring({ from, keys, tokens, network, onPrepare, onPrepareBat
                 <button className="small-btn" onClick={() => setConfirmDelete(t.id)}>delete</button>
               )}
             </div>
-            <div className="row small" style={{ gap: 14, flexWrap: 'wrap' }}>
-              <span>{t.amount} {symbolOf(t.token)} to <span className="mono">{short(t.to)}</span></span>
+            <div className="row small">
+              <span>{t.amount} {symbolOf(t.token)} to <Addr address={t.to} /></span>
               <span className="muted">from #{payer?.id ?? '?'}{payer && !payer.canSign ? ' (watch-only)' : ''}{!payer ? ' (key not found)' : ''}</span>
               <span>next due {p.nextDue}{open ? ` (${open.state === 'soon' ? `in ${Math.max(1, daysBetween(localYmd(now), open.date))} d` : open.state})` : ''}</span>
               <span className="muted">last paid {paid ? `${paid.date}${paid.manual ? ' (marked by hand)' : paid.txid ? ` (${short(paid.txid)})` : ''}` : 'never'}</span>
@@ -212,10 +212,10 @@ function TemplateForm({
   return (
     <div className="form">
       <div className="panel-title">{initial ? 'edit template' : 'new template'}</div>
-      <Field label="Label">
+      <Field label="label">
         <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="rent" maxLength={60} />
       </Field>
-      <Field label="From (signing key)">
+      <Field label="from (signing key)">
         <select aria-label="payer" value={payer} onChange={(e) => setPayer(e.target.value)}>
           {payers.length === 0 && <option value="">no key that can sign</option>}
           {payers.map((k) => (
@@ -224,12 +224,12 @@ function TemplateForm({
         </select>
       </Field>
       <div className="muted small">Watch-only accounts can't pay: they are not listed.</div>
-      <Field label="To">
+      <Field label="to">
         <AddressInput value={to} onChange={setTo} keys={keys} exclude={payer} />
       </Field>
       {guard.node}
       <div className="row">
-        <Field label="Token">
+        <Field label="token">
           <select aria-label="token" value={tokenId} onChange={(e) => setTokenId(e.target.value)}>
             <option value="trx">TRX</option>
             {tokens.map((t) => (
@@ -237,15 +237,15 @@ function TemplateForm({
             ))}
           </select>
         </Field>
-        <Field label={`Amount (${token?.symbol ?? 'TRX'})`}>
+        <Field label={`amount (${token?.symbol ?? 'TRX'})`}>
           <input aria-label="amount" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.0" />
         </Field>
       </div>
-      <Field label="Memo (optional, on chain)">
+      <Field label="memo (optional, on chain)">
         <input value={memo} onChange={(e) => setMemo(e.target.value)} />
       </Field>
       <div className="row">
-        <Field label="Repeats">
+        <Field label="repeats">
           <select aria-label="schedule" value={kind} onChange={(e) => setKind(e.target.value as Schedule['type'])}>
             <option value="weekly">every week</option>
             <option value="monthly">monthly on day N</option>
@@ -253,23 +253,23 @@ function TemplateForm({
           </select>
         </Field>
         {kind === 'weekly' && (
-          <Field label="Weekday">
+          <Field label="weekday">
             <select aria-label="weekday" value={weekday} onChange={(e) => setWeekday(Number(e.target.value))}>
               {WEEKDAYS.map((w, i) => <option key={w} value={i}>{w}</option>)}
             </select>
           </Field>
         )}
         {kind === 'monthly' && (
-          <Field label="Day of month (31 = month end)">
+          <Field label="day of month (31 = month end)">
             <input aria-label="day of month" value={day} onChange={(e) => setDay(e.target.value)} inputMode="numeric" />
           </Field>
         )}
         {kind === 'every' && (
-          <Field label="Every N days (counted from the start date)">
+          <Field label="every N days (counted from the start date)">
             <input aria-label="interval days" value={every} onChange={(e) => setEvery(e.target.value)} inputMode="numeric" />
           </Field>
         )}
-        <Field label="Start date (local)">
+        <Field label="start date (local)">
           <input aria-label="start date" type="date" value={start} onChange={(e) => setStart(e.target.value)} />
         </Field>
       </div>

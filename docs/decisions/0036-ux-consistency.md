@@ -52,8 +52,9 @@ grep audit of the renderer for the patterns below.
 
 ### Structure
 - **`Section`** (ui.tsx): `<section class="sec">` with `<h3 class="sec-title">` (ink-2, weight 500, lowercase) and an
-  optional right-aligned `actions` slot. Every titled block inside a tab uses it; `.panel-title`, bare `<b>` titles
-  and muted pseudo-headers become `sec-title`. Settings / modal sections keep their heading level but share the class.
+  optional right-aligned `actions` slot. The class `.sec-title` is the one header style: bare `<b>` titles and muted
+  pseudo-headers became `<h3 class="sec-title">`; `.panel-title` (panel heads that carry inline controls) has the
+  same CSS. Settings / modal sections keep their heading level but share the style.
   Tab-level hierarchy: tab body -> `Section` -> content. No section nests another titled section.
 - **Spacing scale** (CSS variables `--s1..--s6` = 4 / 8 / 12 / 16 / 24 / 32 px). Between sections: `--s5`; between
   fields in a form: `--s4`; between a label and its control: `--s1`; inside tight groups (chips, rows of buttons):
@@ -62,8 +63,9 @@ grep audit of the renderer for the patterns below.
 ### Forms
 - **`Field`** always puts the label above the control (lowercase, muted). Inline label-beside-control is only for
   toolbars and filters (`label.inline`). The vote optimizer inputs and keep-on-source rows become `Field`s in a `FormRow`.
-- **`FormRow`** (= `.row`): wrapping flex, `align-items: flex-end` so controls share a baseline; `align-items: center`
-  only for rows without labels (`FormRow center`). Replaces the inline `alignItems` overrides.
+- **Rows** (`.row`): wrapping flex, `align-items: flex-end` so labelled controls share a baseline; `.row.center` only
+  for rows without labels, `.row.tight` for a small gap. Replaces the 17 inline `alignItems` / `gap` overrides (no
+  `FormRow` component: a class does the job).
 - **Widths**: control width classes instead of inline pixels: `w-xs` 72px (counts, ids), `w-s` 120px (amounts),
   `w-m` 200px, `w-l` 320px; address / text inputs fill the form (max 780). Inline `style` widths are removed.
 - **Units**: in a label, lowercase in parentheses at the end: `amount (trx)`; extra constraints go to a hint
@@ -83,12 +85,14 @@ grep audit of the renderer for the patterns below.
 
 ### Numbers, dates, addresses
 - **One formatter family** in ui.tsx: `fmt(n, maxDecimals)` (en-US grouping, default 6 for trx, 0 for counts, 2 for
-  percentages and usd), `Amount` (`fmt` + unit, lowercase unit), `fmtTime(ms)` (en-GB, `dd/mm/yyyy, hh:mm:ss`),
-  `fmtDate(ms)`. No direct `toLocaleString` / `toFixed` for display.
+  percentages and usd), `fmtTime(ms)` (en-GB, `dd/mm/yyyy, hh:mm:ss`), `fmtTimeShort(ms)` (`dd/mm/yy, hh:mm`, only
+  for the dense history table), `fmtDate(ms)`. No direct `toLocaleString` / `toFixed` for display (`Send.tsx` keeps
+  its ungrouped `plain()` because it fills an input value, not display text). Sidebar balances are compact
+  (2 decimals), the account panel shows up to 6.
 - **Addresses**: full address when the user must verify it (account header, receive, review / confirm, lookup details,
   inputs, contact and node forms); `short()` = 6...6 everywhere else (lists, tables, summaries, selects, signer names).
   The `Addr` component renders short with `title` = full (and `full` for the full form, wrapped with `mono-wrap`).
-  Tx ids: `shortId()` = 8...6 with the full id in `title`.
+  Tx ids use the same `short()` (6...6) with the full id in a `title`; the ad hoc `slice(0, 8)` is gone.
 
 ### States
 - **`Loading`** (`Status kind="loading"`): `loading <thing>…`; **empty**: lowercase fragment saying what is missing and,
@@ -104,15 +108,23 @@ grep audit of the renderer for the patterns below.
 ### Copy
 - Chrome (buttons, labels, tabs, placeholders, select options, table headers) lowercase; content keeps its case.
   Explanatory paragraphs are sentence case with a period; hints / status lines are lowercase fragments. Tooltips
-  (`title`) are sentence case.
+  (`title`) and messages (errors, warnings, validation, log records) are sentence case: they are content.
 - Terms: `tron power` (lowercase), `sr` for super representative in compact text, `claim` for rewards,
   `remove` for taking something out of a list the app keeps (contacts, tokens, nodes) and `delete` only for
   destroying a secret or on-chain-unrelated data (vault key).
 
-## Not done
-- Renaming the log record text (e2e asserts on it), moving the 25 history cells to `Amount`, a visual redesign of the
-  fee-by-cause panel. Mobile widths below 1024px.
+## Applied
+- ui.tsx: `Section`, `Actions`, `Addr`, `Loading`, `fmtTime`, `fmtTimeShort`, `fmtDate` (and `fmt` as the only number
+  formatter); styles.css: spacing variables (every `gap` snapped to the scale), `.sec*`, `.row.center|tight`, `.w-xs|s|m|l`,
+  `.actions.start`, one table look for the policy table.
+- Components: 11 files lose all inline width styles and 15 their inline row overrides; 6 `toLocaleString` / `toFixed`
+  display sites moved to `fmt` / `fmtTime`; txid / address shortening unified; vote optimizer rebuilt from `Field`s;
+  vault modals: header `esc` and `done` became `close`; lowercase labels, table headers, select placeholders;
+  busy labels `sending…` / `signing…` / `verifying…`; `Loading` for loading lines.
+- Not changed on purpose: log record text (e2e asserts "Send 1 TRX"), history cells (kept on `fmt`), the fee-by-cause
+  panel layout, widths below 1024px, dark / light palettes.
 
-## Screens
-Before / after at 1400x900 light and dark are in `docs/screens/` (see the list at the end of this file once
-the pass is applied).
+## Screens (docs/screens, 1400x900, mock data)
+Before: `w38-before-{light,dark}-*.png`; after: `w38-after-{light,dark}-*.png`, for `tab-send-trx`, `tab-delegate`,
+`tab-vote`, `tab-history`, `tab-insights` and `modal-settings`. Compare delegate (amount label, hint line, section
+titles), vote (optimizer as labelled fields, `tron power` / `allocated` row), insights / history (section headers).

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { RewardInfo } from '../../../shared/types'
 import type { Balances, NetworkId, PublicKey, SR } from '../../../shared/types'
 import type { RunTx } from '../App'
-import { Status, TxOptionsInput, EMPTY_TX_OPTS, fmt, short, toOpts, type TxOptsState } from '../ui'
+import { Addr, Field, Loading, TxOptionsInput, EMPTY_TX_OPTS, fmt, fmtTime, short, toOpts, type TxOptsState } from '../ui'
 import { FeeEstimate } from './FeeEstimate'
 import type { TxReview } from './Review'
 import { assessClaim, assessVotes } from '../../../shared/reviewRules'
@@ -66,12 +66,13 @@ export function Vote({ from, balances, network, runTx, busy }: Props) {
   return (
     <div className="form">
       <Rewards from={from} balances={balances} network={network} runTx={runTx} busy={busy} permId={permId} />
-      <div className="row">
+      <div className="row center">
         <span>
-          Tron Power: <b>{fmt(power, 0)}</b> · Allocated: <b className={total > power ? 'error' : ''}>{total}</b>
+          <span className="muted">tron power</span> <b>{fmt(power, 0)}</b> · <span className="muted">allocated</span>{' '}
+          <b className={total > power ? 'error' : ''}>{fmt(total, 0)}</b>
         </span>
         <div className="spacer" />
-        <input aria-label="filter super representatives" placeholder="Filter SRs…" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <input aria-label="filter super representatives" placeholder="filter srs…" value={filter} onChange={(e) => setFilter(e.target.value)} />
       </div>
       <div className="muted small">A vote transaction replaces all your previous votes.</div>
       <Optimizer
@@ -87,20 +88,19 @@ export function Vote({ from, balances, network, runTx, busy }: Props) {
         apr column: <b>estimate</b>, not a guarantee. hover a value for the model.
       </div>
       <div className="sr-list">
-        {shown.length === 0 && !error && <Status kind="loading">loading super representatives…</Status>}
+        {shown.length === 0 && !error && <Loading what="super representatives" />}
         {shown.map((s) => (
           <div key={s.address} className="sr-row">
             <span className="sr-name" title={s.name}>
               {s.name}
             </span>
-            <span className="mono muted">{short(s.address)}</span>
+            <span className="muted"><Addr address={s.address} /></span>
             <span className="muted small">{ranks.has(s.address) ? `#${ranks.get(s.address)} · ` : ''}{fmt(s.votes, 0)} votes</span>
             <span
-              className="small"
+              className="small r"
               title={APR_TIP(rewards)}
-              style={{ textAlign: 'right' }}
             >
-              {aprs.has(s.address) ? `~${(aprs.get(s.address)! * 100).toFixed(2)}%` : rewards ? '—' : '…'}
+              {aprs.has(s.address) ? `~${fmt(aprs.get(s.address)! * 100, 2)}%` : rewards ? '—' : '…'}
             </span>
             <input
               aria-label={`votes for ${s.name || s.address}`}
@@ -164,11 +164,11 @@ function Rewards({ from, balances, network, runTx, busy, permId }: {
   const cooling = !!info && info.nextClaim > Date.now()
   return (
     <div className="rewards">
-      <div className="row" style={{ alignItems: 'center' }}>
+      <div className="row center">
         <span className="muted">voting rewards</span>
         <b>{info ? `${fmt(info.claimable)} trx` : error ? '—' : '…'}</b>
         {info && info.lastClaim > 0 && (
-          <span className="muted small">last claim {new Date(info.lastClaim).toLocaleString('en-GB')}</span>
+          <span className="muted small">last claim {fmtTime(info.lastClaim)}</span>
         )}
         <span className="spacer" />
         <button
@@ -182,7 +182,7 @@ function Rewards({ from, balances, network, runTx, busy, permId }: {
                 action: 'claimRewards', args: [], opts: toOpts(permId),
                 rows: [
                   { label: 'claimable', value: `${fmt(info!.claimable)} trx` },
-                  ...(info!.lastClaim > 0 ? [{ label: 'last claim', value: new Date(info!.lastClaim).toLocaleString('en-GB') }] : [])
+                  ...(info!.lastClaim > 0 ? [{ label: 'last claim', value: fmtTime(info!.lastClaim) }] : [])
                 ],
                 findings: assessClaim(info!.claimable, info!.nextClaim)
               } satisfies TxReview
@@ -193,7 +193,7 @@ function Rewards({ from, balances, network, runTx, busy, permId }: {
         </button>
       </div>
       {cooling && (
-        <div className="muted small">next claim possible after {new Date(info!.nextClaim).toLocaleString('en-GB')}</div>
+        <div className="muted small">next claim possible after {fmtTime(info!.nextClaim)}</div>
       )}
       {error && <div className="error small">{error}</div>}
       {/* slot keeps its height while rewards load, so the estimate does not push the list down */}
@@ -206,7 +206,7 @@ function Rewards({ from, balances, network, runTx, busy, permId }: {
   )
 }
 
-const pct = (n: number) => `${(n * 100).toFixed(2)}%`
+const pct = (n: number) => `${fmt(n * 100, 2)}%`
 
 function APR_TIP(r?: SrRewards): string {
   if (!r) return 'estimated apr: loading chain parameters'
@@ -247,11 +247,15 @@ function Optimizer({ rewards, error, power, current, names, onApply }: {
 
   return (
     <div className="rewards">
-      <div className="row" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
-        <span className="muted">optimizer</span>
-        <label className="small">max SRs <input style={{ width: 48 }} value={n} onChange={(e) => setN(e.target.value.replace(/[^0-9]/g, ''))} /></label>
-        <label className="small">max share per SR % <input style={{ width: 48 }} value={share} onChange={(e) => setShare(e.target.value.replace(/[^0-9.]/g, ''))} /></label>
-        <label className="small">
+      <h3 className="sec-title">vote optimizer</h3>
+      <div className="row">
+        <Field label="max srs">
+          <input className="w-xs" value={n} onChange={(e) => setN(e.target.value.replace(/[^0-9]/g, ''))} />
+        </Field>
+        <Field label="max share per sr (%)">
+          <input className="w-xs" value={share} onChange={(e) => setShare(e.target.value.replace(/[^0-9.]/g, ''))} />
+        </Field>
+        <label className="check align-end">
           <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> keep current votes (place only the unused power)
         </label>
         <span className="spacer" />
@@ -286,7 +290,7 @@ function Optimizer({ rewards, error, power, current, names, onApply }: {
                 </div>
               ))}
           </div>
-          <div className="row" style={{ alignItems: 'center' }}>
+          <div className="row center">
             <span className="muted small">a vote replaces all your votes: applying fills the form with this complete set; nothing is sent until you submit.</span>
             <span className="spacer" />
             <button onClick={() => onApply(res.allocation)}>apply to form</button>
