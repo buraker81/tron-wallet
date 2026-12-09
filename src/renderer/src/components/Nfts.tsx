@@ -6,7 +6,7 @@ import { isTokenId } from '../../../shared/nft'
 import { walletCanSign } from '../../../shared/signers'
 import type { RunTx } from '../App'
 import { useNftSettings } from '../nftSettings'
-import { AddressInput, EMPTY_TX_OPTS, EmptyState, Field, Status, TxContext, TxOptionsInput, short, toOpts } from '../ui'
+import { Loading, AddressInput, EMPTY_TX_OPTS, EmptyState, Field, Status, TxContext, TxOptionsInput, short, toOpts } from '../ui'
 import { FeeEstimate } from './FeeEstimate'
 import { useRecipientGuard } from './RecipientGuard'
 
@@ -75,7 +75,7 @@ export function Nfts({ from, keys, network, runTx, busy }: Props) {
       </div>
       {manage && <Collections collections={collections ?? []} onChange={(c) => { setCollections(c); void reload(true) }} />}
       {error && <Status kind="error">{error}</Status>}
-      {loading && !held && <Status kind="loading">reading nft holdings…</Status>}
+      {loading && !held && <Loading what="nft holdings" />}
       {collections?.length === 0 && !loading && (
         <EmptyState
           title="no nft collections listed"
@@ -98,7 +98,7 @@ export function Nfts({ from, keys, network, runTx, busy }: Props) {
           {h.ids.length === 0 && !h.error && (
             <div className="muted small">{h.balance === 0 ? 'none held' : 'no ids found'}</div>
           )}
-          <div className="row" style={{ flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+          <div className="row tight mt">
             {h.ids.map((id) => (
               <button
                 key={id}
@@ -155,7 +155,7 @@ function Collections({ collections, onChange }: { collections: NftCollection[]; 
   }
   return (
     <div className="card">
-      <Field label="Collection contract (TRC721)">
+      <Field label="collection contract (TRC721)">
         <div className="row">
           <input value={address} spellCheck={false} onChange={(e) => setAddress(e.target.value.trim())} placeholder="T…" />
           <button disabled={working || address.length < 34} onClick={() => void run(() => window.api.nftAddCollection(address))}>
@@ -165,7 +165,7 @@ function Collections({ collections, onChange }: { collections: NftCollection[]; 
       </Field>
       {error && <div className="warn small">! {error}</div>}
       {collections.map((c) => (
-        <div key={c.address} style={{ marginTop: 8 }}>
+        <div key={c.address} className="mt">
           <div className="row">
             <span>
               {c.name} ({c.symbol}) <span className="muted small">{c.address}</span>
@@ -297,7 +297,7 @@ function Detail({
         </div>
       )}
       {m && (
-        <div style={{ marginTop: 6 }}>
+        <div className="mt">
           {m.description && <p className="small">{m.description}</p>}
           {m.attributes.length > 0 && (
             <table className="nodes">
@@ -328,7 +328,7 @@ function Detail({
         </div>
       ) : (
         <div className="form">
-          <Field label="To">
+          <Field label="to">
             <AddressInput value={to} onChange={setTo} keys={keys} exclude={from.address} />
           </Field>
           {guard.node}
@@ -338,7 +338,7 @@ function Detail({
           </div>
           <FeeEstimate action="sendNft" args={[contract, to, tokenId]} opts={toOpts(opts)} enabled={valid} />
           <button className="primary" disabled={!valid || busy} onClick={() => void submit()}>
-            {busy ? 'Sending…' : `Send ${label}`}
+            {busy ? 'sending…' : `Send ${label}`}
           </button>
         </div>
       )}

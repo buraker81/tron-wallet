@@ -10,7 +10,7 @@ import {
   type Policy
 } from '../../../shared/policies'
 import { fromRawUnits } from '../../../shared/units'
-import { Field, Status, short } from '../ui'
+import { Actions, Loading, Field, Status, short } from '../ui'
 
 const when = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ')
 const left = (ms: number) => {
@@ -131,7 +131,7 @@ export function Policies({ from, network, vaultKey }: { from: PublicKey; network
 
   if (!from.canSign) return <Status kind="empty">policies are set for accounts this wallet can sign for, not watch-only ones</Status>
   if (error && !status) return <Status kind="error">{error}</Status>
-  if (!status || !cur) return <Status kind="loading">loading policy…</Status>
+  if (!status || !cur) return <Loading what="policy" />
   if (status.locked) return <Status kind="empty">unlock the vault to see and change spending policies (they are stored encrypted in it)</Status>
   if (!status.vaultExists) return <Status kind="empty">spending policies are stored in the vault: create one first (keys menu)</Status>
 
@@ -192,14 +192,14 @@ export function Policies({ from, network, vaultKey }: { from: PublicKey; network
       )}
 
       {!editing ? (
-        <div className="actions" style={{ justifyContent: 'flex-start' }}>
+        <Actions align="start">
           <button className="primary" onClick={() => setEditing(true)}>
             edit rules
           </button>
-        </div>
+        </Actions>
       ) : (
         <form className="card form" onSubmit={(e) => (e.preventDefault(), void save())}>
-          <b>edit rules</b>
+          <h3 className="sec-title">edit rules</h3>
           <p className="muted small">leave a field empty for no limit. amounts are in the asset itself; assets are never added together or converted.</p>
           <table className="policy-table">
             <thead>
@@ -263,14 +263,14 @@ export function Policies({ from, network, vaultKey }: { from: PublicKey; network
           <Field label="vault password">
             <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} />
           </Field>
-          <div className="actions">
+          <Actions>
             <button type="button" className="ghost" onClick={() => (setEditing(false), setDraft(JSON.parse(JSON.stringify(cur))))}>
               cancel
             </button>
             <button className="primary" disabled={busy || !pw || preview?.kind === 'same' || preview?.kind === 'invalid'}>
               save
             </button>
-          </div>
+          </Actions>
         </form>
       )}
     </div>

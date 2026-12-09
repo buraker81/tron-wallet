@@ -706,7 +706,7 @@ export default function App() {
           onClick={() => setLiveOn((v) => !v)}
         >
           <span key={liveStatus?.block} className="live-dot" />
-          {liveOn ? (liveStatus?.block ? `#${liveStatus.block.toLocaleString('en-US')}` : 'live…') : 'live'}
+          {liveOn ? (liveStatus?.block ? `#${fmt(liveStatus.block)}` : 'live…') : 'live'}
         </button>
         <button className="ghost" onClick={() => setShowTokens(true)} disabled={!tokenState}>
           tokens
@@ -1206,7 +1206,7 @@ function LiveLine({ h, url, keys }: { h: LiveActivity; url?: string; keys: Publi
           </span>
         )}
       </span>
-      <span className="muted">block {h.block.toLocaleString('en-US')}</span>
+      <span className="muted">block {fmt(h.block)}</span>
       {h.result && h.result !== 'SUCCESS' && <span className="error">{h.result.toLowerCase()}</span>}
       {url && (
         <a href={url} target="_blank" rel="noreferrer">

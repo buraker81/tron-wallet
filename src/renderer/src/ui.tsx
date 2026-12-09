@@ -4,6 +4,56 @@ import { pickSigners } from '../../shared/signers'
 
 export const short = (a: string) => (a.length > 14 ? `${a.slice(0, 6)}…${a.slice(-6)}` : a)
 export const fmt = (n: number, d = 6) => n.toLocaleString('en-US', { maximumFractionDigits: d })
+const TIME_FMT: Intl.DateTimeFormatOptions = {
+  day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit'
+}
+const DATE_FMT: Intl.DateTimeFormatOptions = { day: '2-digit', month: '2-digit', year: 'numeric' }
+/** The one date-time format: dd/mm/yyyy, hh:mm:ss (en-GB). */
+export const fmtTime = (ms: number) => new Date(ms).toLocaleString('en-GB', TIME_FMT)
+/** Compact date-time for dense tables: dd/mm/yy, hh:mm. */
+export const fmtTimeShort = (ms: number) =>
+  new Date(ms).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })
+/** The one date format: dd/mm/yyyy. */
+export const fmtDate = (ms: number) => new Date(ms).toLocaleDateString('en-GB', DATE_FMT)
+
+/** An address: shortened (6...6) with the full value in the title, or `full` (wrapped, selectable). */
+export function Addr({ address, full }: { address: string; full?: boolean }) {
+  return full ? (
+    <span className="mono mono-wrap">{address}</span>
+  ) : (
+    <span className="mono" title={address}>
+      {short(address)}
+    </span>
+  )
+}
+
+/** A titled block inside a tab: one header style everywhere (ADR 0036). */
+export function Section({
+  title,
+  actions,
+  children,
+  className
+}: {
+  title: ReactNode
+  actions?: ReactNode
+  children?: ReactNode
+  className?: string
+}) {
+  return (
+    <section className={`sec${className ? ` ${className}` : ''}`}>
+      <div className="sec-head">
+        <h3 className="sec-title">{title}</h3>
+        {actions && <div className="sec-actions">{actions}</div>}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+/** Dialog / form buttons: right-aligned, secondary first, primary / danger last (`start` for left-aligned). */
+export function Actions({ children, align }: { children: ReactNode; align?: 'start' }) {
+  return <div className={`actions${align === 'start' ? ' start' : ''}`}>{children}</div>
+}
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -31,7 +81,7 @@ export function AddressInput({
     <div className="addr-input">
       <input aria-label="address" value={value} onChange={(e) => onChange(e.target.value.trim())} placeholder="T..." />
       <select aria-label="pick from keys or contacts" value="" onChange={(e) => e.target.value && onChange(e.target.value)}>
-        <option value="">Pick from keys / contacts…</option>
+        <option value="">pick from keys / contacts…</option>
         <optgroup label="keys">
           {keys
             .filter((k) => k.address !== exclude)
@@ -167,19 +217,17 @@ export function TxOptionsInput({ value, onChange }: { value: TxOptsState; onChan
         <div className="tx-opts-body">
           <div className="row">
             <Field label="permission id">
-              <input
+              <input className="w-m"
                 value={value.permId}
                 onChange={(e) => set({ permId: e.target.value.replace(/[^0-9]/g, '') })}
                 placeholder="0 owner, 2+ active"
-                style={{ width: 170 }}
               />
             </Field>
             <Field label="valid for (minutes)">
-              <input
+              <input className="w-s"
                 value={value.expireMinutes}
                 onChange={(e) => set({ expireMinutes: e.target.value.replace(/[^0-9]/g, '') })}
                 placeholder={pendingLikely ? '60' : '1'}
-                style={{ width: 140 }}
               />
             </Field>
           </div>
@@ -231,6 +279,11 @@ export function Status({ kind, children }: { kind: 'loading' | 'empty' | 'error'
       {children}
     </div>
   )
+}
+
+/** `loading <what>…` (ADR 0036). */
+export function Loading({ what }: { what?: string }) {
+  return <Status kind="loading">{what ? `loading ${what}…` : 'loading…'}</Status>
 }
 
 /**

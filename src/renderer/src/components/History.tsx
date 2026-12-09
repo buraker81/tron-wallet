@@ -12,7 +12,7 @@ import type {
   NetworkId,
   PublicKey
 } from '../../../shared/types'
-import { Status, TxContext, fmt, short } from '../ui'
+import { Status, TxContext, fmt, fmtTimeShort, short } from '../ui'
 import { Bars, LineChart } from './history/charts'
 import { FEE_PARTS, typeLabel, typeOrder, type FeeSplit } from '../../../shared/txtypes'
 import { buildLabels } from '../../../shared/labels'
@@ -28,8 +28,7 @@ import {
 } from '../../../shared/historyData'
 
 const ARROW: Record<HistoryItem['direction'], string> = { in: '←', out: '→', self: '↺', other: '·' }
-const when = (ms: number) =>
-  new Date(ms).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })
+const when = fmtTimeShort
 
 const PAGE_SIZE = 100
 const EMPTY_TOTALS = totals([])
@@ -258,7 +257,7 @@ export function History({ from, keys, network, balances, onLookup }: {
   return (
     <div className="form history">
       {/* status + range */}
-      <div className="row" style={{ alignItems: 'center' }}>
+      <div className="row center">
         <nav className="seg">
           {RANGES.map((r) => (
             <button key={r.id} className={r.id === range ? 'on' : ''} onClick={() => setRange(r.id)}>
@@ -451,7 +450,7 @@ export function History({ from, keys, network, balances, onLookup }: {
             </button>
           ))}
         </div>
-        <div className="row" style={{ alignItems: 'center' }}>
+        <div className="row center">
           <nav className="seg">
             {(['all', 'in', 'out'] as const).map((d) => (
               <button key={d} className={filters.direction === d ? 'on' : ''} onClick={() => setFilters((f) => ({ ...f, direction: d }))}>
@@ -584,8 +583,8 @@ export function History({ from, keys, network, balances, onLookup }: {
                   </td>
                   <td className={x.result === 'SUCCESS' ? 'ok' : 'error'}>{x.result.toLowerCase()}</td>
                   <td>
-                    <a href={explorer + x.txid} target="_blank" rel="noreferrer" className="mono">
-                      {x.txid.slice(0, 8)}
+                    <a href={explorer + x.txid} target="_blank" rel="noreferrer" className="mono" title={x.txid}>
+                      {short(x.txid)}
                     </a>
                     {onLookup && (
                       <button className="ghost" title="decode this transaction in the lookup tab" onClick={() => onLookup(x.txid)}>

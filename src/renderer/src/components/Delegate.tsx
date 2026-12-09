@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { Balances, Delegation, DelegationInfo, NetworkId, PublicKey, Resource } from '../../../shared/types'
 import type { RunTx } from '../App'
-import { Status, AddressInput, Field, TxOptionsInput, EMPTY_TX_OPTS, fmt, short, toOpts } from '../ui'
+import { Addr, Loading, Status, AddressInput, Field, TxOptionsInput, EMPTY_TX_OPTS, fmt, fmtTime, short, toOpts } from '../ui'
 import { useRecipientGuard } from './RecipientGuard'
 import { FeeEstimate } from './FeeEstimate'
 import type { TxReview } from './Review'
@@ -11,8 +11,8 @@ const BLOCK_SECONDS = 3
 const blocksToText = (blocks: number) => {
   const s = blocks * BLOCK_SECONDS
   if (s < 3600) return `${Math.round(s / 60)} min`
-  if (s < 86400) return `${(s / 3600).toFixed(1).replace(/\.0$/, '')} h`
-  return `${(s / 86400).toFixed(1).replace(/\.0$/, '')} days`
+  if (s < 86400) return `${fmt(s / 3600, 1)} h`
+  return `${fmt(s / 86400, 1)} days`
 }
 
 interface Props {
@@ -89,29 +89,29 @@ export function Delegate({ from, keys, balances, network, runTx, busy }: Props) 
             <option value="BANDWIDTH">bandwidth</option>
           </select>
         </Field>
-        <Field label={`amount (trx staked, min 1, max ${fmt(max)})`}>
-          <div className="row" style={{ gap: 6 }}>
-            <input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" style={{ width: 160 }} />
+        <Field label="amount (trx)">
+          <div className="row tight">
+            <input className="w-s" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" />
             <button className="ghost" disabled={!max} onClick={() => setAmount(String(Math.floor(max * 1e6) / 1e6))}>
               max
             </button>
           </div>
         </Field>
       </div>
-      <div className="row" style={{ alignItems: 'center' }}>
+      <div className="muted small">min 1 · max {fmt(max)} trx staked</div>
+      <div className="row center">
         <label className="check">
           <input type="checkbox" checked={lock} onChange={(e) => setLock(e.target.checked)} />
           lock
         </label>
         {lock && (
           <>
-            <input
+            <input className="w-xs"
               value={lockDays}
               onChange={(e) => setLockDays(e.target.value.replace(/[^0-9.]/g, ''))}
-              style={{ width: 70 }}
             />
             <span className="muted">
-              days = {lockBlocks.toLocaleString('en-US')} blocks
+              days = {fmt(lockBlocks)} blocks
               {info && <> (max {blocksToText(info.maxLockPeriodBlocks)})</>}
             </span>
           </>
@@ -138,7 +138,7 @@ export function Delegate({ from, keys, balances, network, runTx, busy }: Props) 
               action: 'delegate', kind: 'delegate', to, amount: amount.trim(), asset: 'TRX staked', args: [to, n, resource, lockBlocks], opts: toOpts(permId),
               rows: [
                 { label: 'resource', value: resource.toLowerCase() },
-                { label: 'lock', value: lock ? `${lockDays} days (${lockBlocks.toLocaleString('en-US')} blocks)` : 'none' }
+                { label: 'lock', value: lock ? `${lockDays} days (${fmt(lockBlocks)} blocks)` : 'none' }
               ],
               findings: assessDelegate(n, info ? max : null, lock ? Number(lockDays) : 0)
             } satisfies TxReview
@@ -186,9 +186,9 @@ function DelegationTable({ title, empty, rows, keys, onReclaim, busy }: {
   }
   return (
     <div className="deleg-table">
-      <div className="field-label">{title}</div>
+      <h3 className="sec-title">{title}</h3>
       {!rows ? (
-        <Status kind="loading">loading…</Status>
+        <Loading />
       ) : rows.length === 0 ? (
         <Status kind="empty">{empty}</Status>
       ) : (
@@ -210,13 +210,13 @@ function DelegationTable({ title, empty, rows, keys, onReclaim, busy }: {
               return (
                 <tr key={key} data-due={onReclaim ? `reclaim:${d.address}:${d.resource}` : undefined}>
                   <td>
-                    <span className="mono">{short(d.address)}</span> <span className="muted">{name(d.address)}</span>
+                    <Addr address={d.address} /> <span className="muted">{name(d.address)}</span>
                   </td>
                   <td>{d.resource.toLowerCase()}</td>
                   <td>{fmt(d.amount)}</td>
                   <td>
                     {locked ? (
-                      <span className="warn">until {new Date(d.lockedUntil).toLocaleString('en-GB')}</span>
+                      <span className="warn">until {fmtTime(d.lockedUntil)}</span>
                     ) : (
                       <span className="muted">none</span>
                     )}
@@ -225,8 +225,7 @@ function DelegationTable({ title, empty, rows, keys, onReclaim, busy }: {
                     <td className="nowrap">
                       <input
                         aria-label={`amount to reclaim from ${d.address}`}
-                        className="count"
-                        style={{ width: 90 }}
+                        className="count w-xs"
                         value={amounts[key] ?? String(d.amount)}
                         onChange={(e) => setAmounts((a) => ({ ...a, [key]: e.target.value }))}
                         disabled={locked}

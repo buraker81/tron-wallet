@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { NetworkId, PublicKey, TokenConfig, TxSummary } from '../../../shared/types'
 import { envelopeFileName, unwrapTx, wrapTx } from '../../../shared/coldEnvelope'
 import type { RunTx } from '../App'
-import { short } from '../ui'
+import { fmt, fmtTime, short } from '../ui'
 import type { TxReview } from './Review'
 import { ColdBuild } from './ColdBuild'
 import { QrPlayer, QrScanner } from './ColdQr'
@@ -33,13 +33,12 @@ interface Props {
   onInboxCount: (n: number) => void
 }
 
-const fmtTime = (ms: number) => new Date(ms).toLocaleString('en-GB')
 const left = (ms: number) => {
   const s = Math.round((ms - Date.now()) / 1000)
   if (s <= 0) return 'expired'
   if (s < 120) return `${s}s left`
   if (s < 7200) return `${Math.round(s / 60)} min left`
-  return `${(s / 3600).toFixed(1)} h left`
+  return `${fmt(s / 3600, 1)} h left`
 }
 
 export function SignTx({ keys, network, pending, json, setJson, onUpdated, onDone, runTx, busy, tokens, offline, onInboxCount }: Props) {

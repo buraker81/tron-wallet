@@ -12,7 +12,7 @@ import {
 } from '../../../shared/anomaly'
 import { RANGES, type RangeId } from '../../../shared/historyData'
 import { loadAnomalyParams, saveAnomalyParams } from '../anomalyParams'
-import { Status, TxContext, fmt, short } from '../ui'
+import { Loading, Status, TxContext, fmt, short } from '../ui'
 
 const PARAM_INFO: { key: keyof AnomalyParams; label: string }[] = [
   { key: 'poisonPrefix', label: 'lookalike: leading chars' },
@@ -133,7 +133,7 @@ export function Insights({
           {reminders.map((r) => (
             <div key={r.id} className="due-item">
               <span className={`due-kind ${r.due ? 'warn' : 'muted'}`}>{r.due ? 'due' : 'soon'} {r.kind}</span>
-              <span className="mono muted">{labels.get(r.address) ?? r.address.slice(0, 8)}</span>
+              <span className="mono muted">{labels.get(r.address) ?? short(r.address)}</span>
               <span>{r.message}</span>
               <span className="spacer" />
               {onOpenReminder && <button className="small-btn" onClick={() => onOpenReminder(r)}>open</button>}
@@ -141,7 +141,7 @@ export function Insights({
           ))}
         </div>
       )}
-      <div className="row" style={{ alignItems: 'center' }}>
+      <div className="row center">
         <span className="panel-title">insights</span>
         <span className="mono muted">{from.address}</span>
         <span className="spacer" />
@@ -173,7 +173,7 @@ export function Insights({
           <span className="muted small">last {advice?.windowDays ?? 30} days</span>
         </div>
         {adviceError && <div className="error">{adviceError}</div>}
-        {!advice && !adviceError && <Status kind="loading">loading…</Status>}
+        {!advice && !adviceError && <Loading />}
         {advice && advice.suggestions.length === 0 && <Status kind="empty">nothing to optimize right now.</Status>}
         {advice?.suggestions.map((s) => (
           <div key={s.id} className={`suggestion ${s.kind}`}>
@@ -266,7 +266,7 @@ export function Insights({
           </nav>
         </div>
         {error && <div className="error">{error}</div>}
-        {!anoms && !error && <Status kind="loading">loading…</Status>}
+        {!anoms && !error && <Loading />}
         {anoms && shown.length === 0 && <Status kind="empty">no anomalies in this range.</Status>}
         {shown.length > 0 && (
           <div className="table-scroll">
@@ -307,8 +307,8 @@ export function Insights({
                       <span className="muted">{a.counterparty ? labels.get(a.counterparty) : ''}</span>
                     </td>
                     <td>
-                      <a href={explorer + a.txid} target="_blank" rel="noreferrer" className="mono">
-                        {a.txid.slice(0, 8)}
+                      <a href={explorer + a.txid} target="_blank" rel="noreferrer" className="mono" title={a.txid}>
+                        {short(a.txid)}
                       </a>
                     </td>
                   </tr>

@@ -30,10 +30,10 @@ export function Stake({ from, balances, runTx, busy }: Props) {
   return (
     <div className="form">
       <div className="muted small">Stake 2.0: staking gives you resources and Tron Power (1 TRX = 1 vote).</div>
-      <Field label="Amount (TRX)">
+      <Field label="amount (trx)">
         <input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.0" />
       </Field>
-      <Field label="Resource">
+      <Field label="resource">
         <select value={resource} onChange={(e) => setResource(e.target.value as Resource)}>
           <option value="ENERGY">ENERGY</option>
           <option value="BANDWIDTH">BANDWIDTH</option>

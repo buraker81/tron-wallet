@@ -108,9 +108,8 @@ export function PermissionWizard({ from, keys, network, runTx, busy, current }: 
         {template !== 'multisig' && (
           <div className="row">
             <Field label={template === 'hotcold' ? 'cold keys (1-3)' : 'members (2-5)'}>
-              <input
+              <input className="w-xs"
                 value={slots.length}
-                style={{ width: 70 }}
                 onChange={(e) => {
                   const n = Number(e.target.value.replace(/[^0-9]/g, ''))
                   if (n) resize(Math.min(template === 'hotcold' ? 3 : 5, n))
@@ -120,8 +119,7 @@ export function PermissionWizard({ from, keys, network, runTx, busy, current }: 
             <Field label={template === 'hotcold' ? 'owner threshold' : 'required signatures (active)'}>
               <input
                 value={threshold}
-                style={{ width: 70 }}
-                className={threshold > slots.length || threshold < 1 ? 'invalid' : ''}
+                className={`w-xs${threshold > slots.length || threshold < 1 ? ' invalid' : ''}`}
                 onChange={(e) => setThreshold(Number(e.target.value.replace(/[^0-9]/g, '')))}
               />
             </Field>

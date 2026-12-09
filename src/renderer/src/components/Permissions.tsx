@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { AccountPermissions, NetworkId, Permission, PublicKey } from '../../../shared/types'
 import type { RunTx } from '../App'
-import { Status, AddressInput, Field, TxOptionsInput, EMPTY_TX_OPTS, toOpts } from '../ui'
+import { Loading, Status, AddressInput, Field, TxOptionsInput, EMPTY_TX_OPTS, toOpts } from '../ui'
 import { DEFAULT_OPS } from '../../../shared/operations'
 import { OperationsEditor } from './OperationsEditor'
 import { FeeEstimate } from './FeeEstimate'
@@ -106,7 +106,7 @@ export function Permissions({ from, keys, network, runTx, busy }: Props) {
         threshold), the account is locked forever. Updating permissions costs 100 TRX.
       </div>
       {error && <div className="error">{error}</div>}
-      {!current && !error && <Status kind="loading">loading permissions…</Status>}
+      {!current && !error && <Loading what="permissions" />}
       {current && !current.owner && (
         <Status kind="empty">no permissions set on-chain for this account (defaults apply). showing a default template.</Status>
       )}
@@ -183,15 +183,14 @@ function PermEditor({
         )}
       </div>
       <div className="row">
-        <Field label="Name">
+        <Field label="name">
           <input value={perm.permission_name} onChange={(e) => onChange({ ...perm, permission_name: e.target.value })} />
         </Field>
-        <Field label={`Threshold (total weight ${totalWeight})`}>
+        <Field label={`threshold (total weight ${totalWeight})`}>
           <input
             value={perm.threshold}
-            className={Number(perm.threshold) > totalWeight ? 'invalid' : ''}
+            className={`w-s${Number(perm.threshold) > totalWeight ? ' invalid' : ''}`}
             onChange={(e) => onChange({ ...perm, threshold: Number(e.target.value.replace(/[^0-9]/g, '')) })}
-            style={{ width: 120 }}
           />
         </Field>
       </div>
@@ -204,9 +203,8 @@ function PermEditor({
       {perm.keys.map((k, i) => (
         <div key={i} className="row key-row">
           <AddressInput value={k.address} onChange={(v) => setKey(i, { address: v })} keys={keys} />
-          <input
+          <input className="w-xs"
             value={k.weight}
-            style={{ width: 70 }}
             title="Weight"
             onChange={(e) => setKey(i, { weight: Number(e.target.value.replace(/[^0-9]/g, '')) })}
           />

@@ -5,7 +5,7 @@ import { assessAmount } from '../../../shared/review'
 import { CONFIRM_PHRASE } from '../../../shared/policies'
 import { pickSigners } from '../../../shared/signers'
 import { buildLabels } from '../../../shared/labels'
-import { TxContext, fmt, permissionFor, short } from '../ui'
+import { Actions, TxContext, fmt, permissionFor, short } from '../ui'
 
 /** What a form tells the review screen about the tx it is about to send. */
 export interface ReviewRow {
@@ -240,14 +240,14 @@ export function ReviewModal({
               </label>
             )}
           </div>
-          <div className="actions">
+          <Actions>
             <button className="ghost" onClick={() => onDecision(false)}>
               cancel
             </button>
             <button className={mainnet ? 'danger' : 'primary'} disabled={!ok} onClick={() => onDecision(true)}>
               {loading ? 'checking…' : blocked ? 'blocked by policy' : 'confirm and sign'}
             </button>
-          </div>
+          </Actions>
         </div>
       </div>
     </div>

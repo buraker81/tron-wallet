@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Contact, ContactState, NetworkId } from '../../../shared/types'
-import { Field, short } from '../ui'
+import { Addr, Field, short } from '../ui'
 import { countByStatus, defaultTicked, normalizeTags, selectable, type ImportPreview, type ImportRow } from '../../../shared/contactsIo'
 
 interface Draft {
@@ -115,14 +115,13 @@ export function ContactsModal({
         </div>
 
         <div className="form">
-          <div className="row" style={{ alignItems: 'flex-end' }}>
+          <div className="row">
             <Field label="label">
               <input value={draft.label} maxLength={40} onChange={(e) => set({ label: e.target.value })} placeholder="exchange" />
             </Field>
             <Field label="address">
               <input
-                className="mono"
-                style={{ width: 360 }}
+                className="mono w-l"
                 value={draft.address}
                 onChange={(e) => set({ address: e.target.value.trim() })}
                 placeholder="T..."
@@ -137,9 +136,9 @@ export function ContactsModal({
               </select>
             </Field>
           </div>
-          <div className="row" style={{ alignItems: 'flex-end' }}>
+          <div className="row">
             <Field label="note">
-              <input style={{ width: 360 }} value={draft.note} onChange={(e) => set({ note: e.target.value })} />
+              <input className="w-l" value={draft.note} onChange={(e) => set({ note: e.target.value })} />
             </Field>
             <Field label="tags (comma separated)">
               <input value={draft.tags} onChange={(e) => set({ tags: e.target.value })} placeholder="exchange, family" />
@@ -198,7 +197,7 @@ export function ContactsModal({
                     </td>
                     <td className={STATUS_CLASS[r.status]}>{r.status}</td>
                     <td>{r.name}</td>
-                    <td className="mono" title={r.address}>{short(r.address)}</td>
+                    <td><Addr address={r.address} /></td>
                     <td className="muted">{r.note}</td>
                     <td className="muted">{r.tags.join(', ')}</td>
                     <td className="small">
