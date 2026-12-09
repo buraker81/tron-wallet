@@ -4,6 +4,8 @@ import type { Balances, NetworkId, PublicKey, SR } from '../../../shared/types'
 import type { RunTx } from '../App'
 import { TxOptionsInput, EMPTY_TX_OPTS, fmt, short, toOpts, type TxOptsState } from '../ui'
 import { FeeEstimate } from './FeeEstimate'
+import type { TxReview } from './Review'
+import { assessClaim, assessVotes } from '../../../shared/reviewRules'
 
 interface Props {
   from: PublicKey
@@ -87,7 +89,18 @@ export function Vote({ from, balances, network, runTx, busy }: Props) {
         disabled={busy || Object.keys(payload).length === 0 || total > power}
         onClick={() =>
           runTx(`Vote ${total} TP across ${Object.keys(payload).length} SR(s) #${from.id}`, () =>
-            window.api.vote(from.id, payload, toOpts(permId))
+            window.api.vote(from.id, payload, toOpts(permId)),
+            {
+              action: 'vote', args: [payload], opts: toOpts(permId),
+              rows: [
+                ...Object.entries(payload).map(([addr, count]) => ({
+                  label: 'vote',
+                  value: <><b>{fmt(count, 0)}</b> {srs.find((s) => s.address === addr)?.name ?? ''} <span className="mono-wrap muted">{addr}</span></>
+                })),
+                { label: 'total', value: `${fmt(total, 0)} of ${fmt(power, 0)} tron power` }
+              ],
+              findings: assessVotes(total, power)
+            } satisfies TxReview
           )
         }
       >
@@ -128,7 +141,15 @@ function Rewards({ from, balances, network, runTx, busy, permId }: {
           title={cooling ? 'Rewards can be claimed once every 24 hours' : undefined}
           onClick={() =>
             runTx(`Claim ${fmt(info!.claimable)} TRX voting rewards #${from.id}`, () =>
-              window.api.claimRewards(from.id, toOpts(permId))
+              window.api.claimRewards(from.id, toOpts(permId)),
+              {
+                action: 'claimRewards', args: [], opts: toOpts(permId),
+                rows: [
+                  { label: 'claimable', value: `${fmt(info!.claimable)} trx` },
+                  ...(info!.lastClaim > 0 ? [{ label: 'last claim', value: new Date(info!.lastClaim).toLocaleString('en-GB') }] : [])
+                ],
+                findings: assessClaim(info!.claimable, info!.nextClaim)
+              } satisfies TxReview
             )
           }
         >

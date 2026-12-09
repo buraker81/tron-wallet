@@ -4,6 +4,8 @@ import { paramError, parseSignature, parseTypeList, prepareCall, type ContractCa
 import type { RunTx } from '../App'
 import { Field, TxOptionsInput, EMPTY_TX_OPTS, fmt, short, toOpts } from '../ui'
 import { FeeEstimate } from './FeeEstimate'
+import type { TxReview } from './Review'
+import { assessCall } from '../../../shared/reviewRules'
 import { useRecipientGuard } from './RecipientGuard'
 
 interface Props {
@@ -106,9 +108,27 @@ export function Contract({ from, keys, runTx, busy, tokens }: Props) {
     }
   }
 
+  const callValuePrepared = () => {
+    try {
+      return prepareCall(call).callValueSun
+    } catch {
+      return 0
+    }
+  }
+
   const send = () =>
     runTx(`Call ${parseSignature(signature).signature} on ${short(contract)} from #${from.id}`, () =>
-      window.api.contractCall(from.id, call, toOpts(opts))
+      window.api.contractCall(from.id, call, toOpts(opts)),
+      {
+        action: 'contractCall', kind: 'call', to: contract, args: [call], opts: toOpts(opts),
+        rows: [
+          { label: 'function', value: <span className="mono-wrap">{parseSignature(signature).signature}</span> },
+          ...types.map((t, i) => ({ label: `arg ${i + 1}`, value: <><span className="muted">{t}</span> <span className="mono-wrap">{vals[i] || '(empty)'}</span></> })),
+          { label: 'call value', value: `${callValue.trim() || '0'} trx` },
+          { label: 'fee limit', value: `${feeLimit.trim() || '100'} trx` }
+        ],
+        findings: assessCall(signature, vals, callValuePrepared())
+      } satisfies TxReview
     )
 
   return (

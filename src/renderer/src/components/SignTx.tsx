@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { NetworkId, PublicKey, TxSummary } from '../../../shared/types'
 import type { RunTx } from '../App'
 import { short } from '../ui'
+import type { TxReview } from './Review'
 
 export interface PendingEntry {
   txid: string
@@ -232,7 +233,23 @@ export function SignTx({ keys, network, pending, json, setJson, onUpdated, onDon
               onClick={async () => {
                 const txid = summary.txid
                 const r = await runTx(`Broadcast ${summary.contractType} ${short(txid)}`, () =>
-                  window.api.broadcastTx(json)
+                  window.api.broadcastTx(json),
+                  {
+                    action: 'broadcast', broadcast: true,
+                    rows: [
+                      { label: 'type', value: summary.contractType },
+                      { label: 'account', value: <span className="mono-wrap">{summary.owner}</span> },
+                      ...summary.params.map(([k, v]) => ({ label: k, value: <span className="mono-wrap">{v}</span> })),
+                      { label: 'permission', value: `id ${summary.permissionId} (${summary.permissionName})` },
+                      { label: 'weight', value: `${summary.weight} of ${summary.threshold} (${summary.signatures} signature${summary.signatures === 1 ? '' : 's'})` },
+                      { label: 'expires', value: `${fmtTime(summary.expiration)} (${left(summary.expiration)})` },
+                      ...(summary.note ? [{ label: 'note', value: summary.note }] : []),
+                      { label: 'txid', value: <span className="mono-wrap">{txid}</span> }
+                    ],
+                    findings: [
+                      ...(summary.expiration - Date.now() < 120000 ? [{ rule: 'resource' as const, severity: 'medium' as const, message: 'expires in under 2 minutes: it may not confirm in time', needsConfirm: false }] : [])
+                    ]
+                  } satisfies TxReview
                 )
                 if (r?.ok) onDone(txid)
               }}
