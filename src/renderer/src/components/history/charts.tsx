@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { fmt } from '../../ui'
 
 /** Width of a container, kept up to date with a ResizeObserver. */
-function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
+export function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
   const ref = useRef<T>(null)
   const [w, setW] = useState(0)
   useEffect(() => {
@@ -17,7 +17,7 @@ function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] 
 }
 
 /** ~n "nice" ticks covering [min, max] (1, 2, 2.5, 5 × 10^k steps). */
-function niceTicks(min: number, max: number, n = 4): number[] {
+export function niceTicks(min: number, max: number, n = 4): number[] {
   if (!(max > min)) {
     const v = max || 1
     return [0, v]
@@ -32,7 +32,7 @@ function niceTicks(min: number, max: number, n = 4): number[] {
   return out
 }
 
-const short = (n: number) =>
+export const short = (n: number) =>
   Math.abs(n) >= 1e9
     ? `${fmt(n / 1e9, 2)}b`
     : Math.abs(n) >= 1e6
@@ -42,11 +42,11 @@ const short = (n: number) =>
         : fmt(n, 2)
 
 const dayLabel = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`
-const AXIS_W = 56
-const PAD_T = 10
-const PAD_B = 22
+export const AXIS_W = 56
+export const PAD_T = 10
+export const PAD_B = 22
 
-function Tooltip({ x, width, children }: { x: number; width: number; children: ReactNode }) {
+export function Tooltip({ x, width, children }: { x: number; width: number; children: ReactNode }) {
   // keep the box inside the chart: flip to the left of the cursor on the right half
   const left = x > width / 2
   return (

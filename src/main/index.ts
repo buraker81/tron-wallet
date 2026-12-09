@@ -31,6 +31,7 @@ import { lookupTx } from './txlookup'
 import * as contacts from './contacts'
 import * as contactsIo from './contactsIo'
 import * as accounting from './accounting'
+import * as portfolio from './portfolio'
 import * as recurring from './recurring'
 import * as invoices from './invoices'
 import * as nft from './nft'
@@ -264,6 +265,7 @@ app.whenReady().then(() => {
   handle('historyQuery', historyCache.historyQuery)
   handle('historyAnomalies', historyCache.historyAnomalies)
   handle('historyExport', historyCache.historyExport)
+  handle('portfolioHistory', portfolio.portfolioHistory)
   handle('accountingPreview', accounting.accountingPreview)
   handle('accountingExport', accounting.accountingExport)
   handle('advice', insights.advice)

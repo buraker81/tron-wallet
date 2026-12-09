@@ -640,3 +640,5 @@ label.check.align-end { padding-bottom: var(--s2); }
 /* accounting export (ADR 0038) */
 .accounting-preview { display: flex; flex-direction: column; gap: var(--s2); margin-top: var(--s3); }
 .accounting-preview table.nodes th.num, .accounting-preview table.nodes td.num { text-align: right; white-space: nowrap; }
+.chart .line.approx { stroke-dasharray: 5 4; }
+.chart .gap-tick { stroke: var(--muted); stroke-width: 1; }

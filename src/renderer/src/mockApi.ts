@@ -18,6 +18,7 @@ import { addDays, localYmd, recurringReminders, validateInput, type RecurringInp
 import { paramsFromChain, rankSRs, type RankedSr } from '../../shared/voteModel'
 import { historyCsv } from '../../shared/historyCsv'
 import { buildAccounting, neededDays } from '../../shared/accounting'
+import { buildPortfolioSeries, lastDays, type DayPrices } from '../../shared/portfolioHistory'
 import { dayStart } from '../../shared/priceHistory'
 import { assessRecipient, looksLikeAddress } from '../../shared/sendSafety'
 import type { RecipientIntel } from '../../shared/recipientIntel'
@@ -1029,6 +1030,31 @@ export function installMockApi() {
         requests: 3
       }, 700)
     },
+    portfolioHistory: (range: '30d' | '90d' | '1y', includeWatch: boolean) => {
+      if (network !== 'mainnet') return Promise.reject(new Error('The portfolio history needs mainnet: testnet tokens have no market value'))
+      const n = range === '30d' ? 30 : range === '90d' ? 90 : 365
+      const days = lastDays(n)
+      const daily = new Map(mockDaily.map((p) => [p.day, p.trx]))
+      const usdt = USDT_BY_NET.mainnet
+      const trxAmt: Record<string, number> = {}
+      const usdtAmt: Record<string, number> = {}
+      const prices: DayPrices = { trx: {}, [usdt]: {} }
+      days.forEach((d, i) => {
+        const t = daily.get(d)
+        if (t !== undefined) trxAmt[d] = t * (includeWatch ? 1.6 : 1)
+        usdtAmt[d] = 120 + 40 * Math.sin(i / 11) + (includeWatch ? 300 : 0)
+        if (i % 17 !== 9) prices.trx[d] = 0.2 + 0.04 * Math.sin(i / 23)
+        prices[usdt][d] = 0.9995
+      })
+      const series = buildPortfolioSeries(days, [
+        { key: 'trx', unit: 'TRX', amounts: trxAmt },
+        { key: usdt, unit: 'USDT', amounts: usdtAmt, approxUntil: days[Math.floor(n / 5)] }
+      ], prices, { liveDay: days[n - 1] })
+      return wait({
+        range, accounts: includeWatch ? 3 : 2, includeWatch, watchOnlyCount: 1, series, time: Date.now(),
+        warnings: ['TRC20 prices older than 365 days are not available from the public source']
+      }, 700)
+    },
     accountingExport: (_a: string, r: { from: string; to: string }) =>
       wait({ path: `/Users/you/Documents/tron-wallet-accounting-${r.from}-${r.to}.csv`, summaryPath: `/Users/you/Documents/tron-wallet-accounting-${r.from}-${r.to}-summary.csv`, rows: 42 }),
     historySync: () => wait([], 1200),
@@ -1356,7 +1382,7 @@ export function installMockApi() {
   const NEEDS_NETWORK = [
     'balances', 'listSRs', 'getPermissions', 'sendTrx', 'sendToken', 'stake', 'unstake', 'withdrawUnfrozen', 'vote',
     'cancelUnstakes', 'delegate', 'undelegate', 'claimRewards', 'updatePermissions', 'delegationInfo', 'rewardInfo',
-    'getMemoFee', 'estimateTx', 'prices', 'historySync', 'balanceHistory', 'txReceipt', 'approvals', 'governance', 'advice', 'checkup',
+    'getMemoFee', 'estimateTx', 'prices', 'historySync', 'balanceHistory', 'portfolioHistory', 'txReceipt', 'approvals', 'governance', 'advice', 'checkup',
     'checkRecipient', 'historyLabels', 'broadcastTx', 'testNode', 'checkNode', 'contractRead', 'contractCall', 'liveSet', 'setAccountName', 'activateAccount', 'accountInfo',
     'sendNft', 'rentEnergy', 'returnEnergy', 'rentalInfo', 'nftHoldings', 'nftAddCollection', 'nftMetadata', 'nftImage', 'lookupTx'
   ]

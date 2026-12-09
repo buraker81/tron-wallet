@@ -13,6 +13,7 @@ import {
 import { RANGES, type RangeId } from '../../../shared/historyData'
 import { loadAnomalyParams, saveAnomalyParams } from '../anomalyParams'
 import { Loading, Status, TxContext, fmt, short } from '../ui'
+import { PortfolioHistory } from './PortfolioHistory'
 
 const PARAM_INFO: { key: keyof AnomalyParams; label: string }[] = [
   { key: 'poisonPrefix', label: 'lookalike: leading chars' },
@@ -152,6 +153,8 @@ export function Insights({
       <div className="muted small">
         Computed locally from the cached history (history tab) and the account state. Sync first for a new address.
       </div>
+
+      <PortfolioHistory network={network} />
 
       {watching && (
         <div className="warn">

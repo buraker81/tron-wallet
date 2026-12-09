@@ -44,6 +44,7 @@ const VALID: Record<string, unknown[][]> = {
   nftConfigure: [[{ loadImages: false, indexer: true, ipfsGateway: 'https://ipfs.io/ipfs/' }]],
   historyQuery: [[A, { days: 30, filters, page: 0, pageSize: 50, tokens: [{ contract: B, balance: null }, { contract: '1000655', balance: 12.5 }], anomaly }]],
   historyAnomalies: [[A, 30], [A, 30, anomaly]], historyExport: [[A, { days: 30, filters, anomaly }], [A, { days: 30, filters }]],
+  portfolioHistory: [['90d', true]],
   accountingPreview: [[A, { from: '2025-01-01', to: '2025-12-31' }]], accountingExport: [[A, { from: '2025-01-01', to: '2025-12-31' }]],
   historySync: [[A]], historyStop: [[A]], historyClear: [[A]], balanceHistory: [[A, 30]], historyLabels: [[[A, B]]],
   liveSet: [[true, [A, B]], [false, []]], alertsConfigure: [[{ rules: { dust: false, sweep: true }, quiet: false }]],

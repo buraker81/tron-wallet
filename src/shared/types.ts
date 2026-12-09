@@ -15,6 +15,7 @@ import type { CheckupResult } from './checkup'
 import type { YearSummary } from './accounting'
 import type { Policy, PolicyReason, PolicyState } from './policies'
 import type { RentalInfo } from './rental'
+import type { PortfolioSeries } from './portfolioHistory'
 
 /** W32: an asset a policy limit can be set for */
 export interface PolicyUnit {
@@ -395,6 +396,20 @@ export interface BalancePoint {
 export interface BalanceHistory {
   points: BalancePoint[]
   source: string
+}
+
+/** W44: portfolio over time (ADR 0041) */
+export type PortfolioRange = '30d' | '90d' | '1y'
+export interface PortfolioHistory {
+  range: PortfolioRange
+  /** accounts that loaded */
+  accounts: number
+  includeWatch: boolean
+  /** watch-only entries in the wallet (excluded unless includeWatch) */
+  watchOnlyCount: number
+  series: PortfolioSeries
+  warnings: string[]
+  time: number
 }
 
 /** Accounting export range: inclusive UTC days, YYYY-MM-DD */
@@ -862,6 +877,8 @@ export interface Api {
   historyAnomalies(address: string, days: number, params?: Partial<AnomalyParams>): Promise<AnomalyResult>
   /** rows of the range + filters as CSV (accounting export) */
   historyExport(address: string, q: { days: number; filters: Filters; anomaly?: Partial<AnomalyParams> }): Promise<string>
+  /** W44: USD value per day of the signable accounts (mainnet), ADR 0041; sends addresses to Tronscan (daily TRX balance) */
+  portfolioHistory(range: PortfolioRange, includeWatch: boolean): Promise<PortfolioHistory>
   /** W40: accounting export of one range (mainnet): FIFO cost basis + daily USD closes, ADR 0038; preview fetches the prices */
   accountingPreview(address: string, range: AccountingRange): Promise<AccountingPreview>
   /** W40: asks for a file name in the main process, writes `<name>.csv` and `<name>-summary.csv` */
