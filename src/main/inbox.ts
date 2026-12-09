@@ -123,6 +123,16 @@ export async function inboxUpdateIfPresent(tx: any, summary: TxSummary): Promise
   if (get(getNetwork(), tx.txID)) await inboxRecord(tx, 'import', undefined, summary)
 }
 
+/** True when the node knows the tx (in a block). Lookup errors count as "not known". */
+async function onChain(txid: string): Promise<boolean> {
+  try {
+    const info: any = await tw().trx.getTransactionInfo(txid)
+    return !!info && typeof info === 'object' && !!info.id
+  } catch {
+    return false
+  }
+}
+
 export function inboxRemove(txid: string): void {
   open().prepare('DELETE FROM inbox WHERE network=? AND txid=?').run(getNetwork(), txid)
 }
@@ -136,6 +146,11 @@ export async function inboxList(refresh = false): Promise<InboxItem[]> {
   const rows = open().prepare('SELECT * FROM inbox WHERE network=? ORDER BY updated DESC').all(network).map(toItem)
   if (refresh && !isOffline()) {
     for (const it of rows) {
+      // broadcast elsewhere (another co-signer, another wallet): it is on chain, so it leaves the inbox
+      if (await onChain(it.txid)) {
+        inboxRemove(it.txid)
+        continue
+      }
       if (it.state === 'expired') continue
       try {
         await inboxRecord(JSON.parse(it.json), it.source)
