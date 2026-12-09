@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { NetworkCheck, NetworkId, NodeConfig, NodeState, NodeTestResult } from '../../../shared/types'
 import { Field } from '../ui'
+import { insecureHttp } from '../../../shared/redact'
 
 export const NETWORK_LABELS: Record<NetworkId, string> = { shasta: 'Shasta', nile: 'Nile', mainnet: 'Mainnet' }
 
@@ -200,6 +201,9 @@ export function NodesModal({
                 </Field>
               )}
             </div>
+            {insecureHttp(editing.fullHost) && (
+              <div className="warn">Plain http: on a non-local host. Requests and the API key travel unencrypted.</div>
+            )}
             <div className="muted small">
               {(editing.apiKeyIn ?? 'header') === 'header'
                 ? `Sent as the ${editing.apiKeyHeader || 'TRON-PRO-API-KEY'} header on every request (TronGrid style).`

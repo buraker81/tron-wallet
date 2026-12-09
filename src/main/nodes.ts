@@ -1,10 +1,12 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { writePrivate } from './files'
 import { dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { keysPath } from './key'
 import { NETWORKS, genesisCheck } from './networks'
 import type { NetworkCheck, NetworkId, NodeConfig, NodeState, NodeTestResult } from '../shared/types'
 import { checkedFetch, throttled, type Policy } from './ratelimit'
+import { insecureHttp, redactSecrets } from '../shared/redact'
 
 const DEFAULT_HEADER = 'TRON-PRO-API-KEY'
 
@@ -51,7 +53,7 @@ function load(): Pick<NodeState, 'nodes' | 'selected'> {
 }
 
 function persist(): NodeState {
-  writeFileSync(nodesPath(), JSON.stringify(state, null, 2))
+  writePrivate(nodesPath(), JSON.stringify(state, null, 2))
   return listNodes()
 }
 
@@ -64,6 +66,9 @@ export function activeNode(network: NetworkId): NodeConfig {
 
 /** Saved key, or for built-in TronGrid nodes the TRONGRID_API_KEY env var. */
 const effectiveKey = (node: NodeConfig): string => node.apiKey || (node.builtin ? process.env.TRONGRID_API_KEY ?? '' : '')
+
+/** Every configured API key (saved ones and the env key), used to redact error text before it reaches the UI. */
+export const secrets = (): (string | undefined)[] => [...load().nodes.map((n) => n.apiKey), process.env.TRONGRID_API_KEY ?? '']
 
 export function nodeHeaders(node: NodeConfig): Record<string, string> {
   const key = effectiveKey(node)
@@ -132,11 +137,15 @@ export async function saveNode(input: NodeConfig): Promise<NodeState> {
   const prevNode = s.nodes.find((n) => n.id === node.id)
   // built-ins keep their URL and network; only the key may change, so only custom nodes are checked
   let warning: string | undefined
+  if (insecureHttp(node.fullHost)) {
+    warning = 'This node uses plain http: on a non-local host. Requests and the API key travel unencrypted.'
+  }
   if (!prevNode?.builtin) {
     const check = await genesisOf(node)
     if (check.status === 'mismatch') throw new Error(mismatchMessage(node.network, check))
     if (check.status === 'unknown') {
-      warning = `Saved, but the network could not be verified: ${check.error ?? 'unknown genesis block'}`
+      const w = `Saved, but the network could not be verified: ${check.error ?? 'unknown genesis block'}`
+      warning = warning ? `${w}. ${warning}` : w
     }
   }
   const i = s.nodes.findIndex((n) => n.id === node.id)
@@ -182,7 +191,8 @@ export function mismatchMessage(network: NetworkId, check: NetworkCheck): string
 
 function errorText(e: any): string {
   const cause = e?.cause?.code || e?.cause?.message
-  return e?.name === 'TimeoutError' ? 'Timeout (8s)' : cause ? `${e.message} (${cause})` : e?.message
+  const text = e?.name === 'TimeoutError' ? 'Timeout (8s)' : cause ? `${e.message} (${cause})` : e?.message
+  return redactSecrets(String(text ?? ''), secrets())
 }
 
 /** POST to the node through its rate-limit queue (same headers / key placement / pacing as TronWeb). */

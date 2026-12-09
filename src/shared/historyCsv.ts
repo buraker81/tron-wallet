@@ -1,13 +1,7 @@
 // History → CSV (accounting export). Pure; one row per history item, amounts signed relative to the address.
 import type { HistoryItem } from './types'
 import { FEE_PARTS } from './txtypes'
-
-const cell = (v: unknown): string => {
-  const s = v === undefined || v === null ? '' : String(v)
-  // quote when needed; neutralise spreadsheet formulas (=, +, -, @ at the start of text cells)
-  const safe = /^[=+\-@]/.test(s) && !/^-?\d/.test(s) ? `'${s}` : s
-  return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe
-}
+import { csvCell as cell } from './csvGuard'
 
 export const CSV_HEADER = [
   'time_utc',

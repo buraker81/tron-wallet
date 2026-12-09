@@ -56,7 +56,7 @@ interface VaultData {
 }
 
 interface VaultFile {
-  version: 1
+  version: 1 | 2
   kdf: { name: 'scrypt'; N: number; r: number; p: number; salt: string }
   cipher: 'aes-256-gcm'
   iv: string
@@ -99,12 +99,44 @@ function requireUnlocked(): { key: Buffer; file: VaultFile; data: VaultData } {
 const deriveKey = (password: string, salt: Buffer, k = KDF) =>
   scrypt(password, salt, 32, { N: k.N, r: k.r, p: k.p, maxmem: MAXMEM })
 
+/** v2: version, cipher and KDF header are authenticated (AES-GCM AAD) so they cannot be swapped without detection. */
+function headerAad(version: number, kdf: VaultFile['kdf']): Buffer {
+  return Buffer.from(
+    JSON.stringify({ version, cipher: 'aes-256-gcm', kdf: { name: kdf.name, N: kdf.N, r: kdf.r, p: kdf.p, salt: kdf.salt } })
+  )
+}
+
+// ---------- failed password attempts ----------
+
+let failures = 0
+let blockedUntil = 0
+
+/** Delay after the n-th consecutive failed check: 0.5 s, doubling, capped at 30 s. */
+export const failDelayMs = (n: number): number => (n <= 0 ? 0 : Math.min(500 * 2 ** (n - 1), 30_000))
+
+function checkNotBlocked(): void {
+  const wait = blockedUntil - Date.now()
+  if (wait > 0) throw new Error(`Too many failed attempts. Try again in ${Math.ceil(wait / 1000)} s`)
+}
+function failed(): never {
+  failures++
+  blockedUntil = Date.now() + failDelayMs(failures)
+  throw new Error('Wrong password')
+}
+function succeeded(): void {
+  failures = 0
+  blockedUntil = 0
+}
+/** Test hook. */
+export const _resetFailures = succeeded
+
 function encrypt(key: Buffer, kdf: VaultFile['kdf'], data: VaultData): VaultFile {
   const iv = randomBytes(12)
   const c = createCipheriv('aes-256-gcm', key, iv)
+  c.setAAD(headerAad(2, kdf))
   const ct = Buffer.concat([c.update(JSON.stringify(data), 'utf8'), c.final()])
   return {
-    version: 1,
+    version: 2,
     kdf,
     cipher: 'aes-256-gcm',
     iv: iv.toString('hex'),
@@ -116,6 +148,7 @@ function encrypt(key: Buffer, kdf: VaultFile['kdf'], data: VaultData): VaultFile
 function decrypt(key: Buffer, f: VaultFile): VaultData {
   const d = createDecipheriv('aes-256-gcm', key, Buffer.from(f.iv, 'hex'))
   d.setAuthTag(Buffer.from(f.tag, 'hex'))
+  if (f.version === 2) d.setAAD(headerAad(2, f.kdf)) // v1 files carry no AAD
   const pt = Buffer.concat([d.update(Buffer.from(f.data, 'base64')), d.final()])
   return JSON.parse(pt.toString('utf8'))
 }
@@ -136,7 +169,7 @@ function save(): void {
 
 const readFile = (): VaultFile => {
   const f = JSON.parse(readFileSync(pathFn(), 'utf8'))
-  if (f?.version !== 1 || f?.kdf?.name !== 'scrypt') throw new Error('Unsupported vault file format')
+  if ((f?.version !== 1 && f?.version !== 2) || f?.kdf?.name !== 'scrypt') throw new Error('Unsupported vault file format')
   return f
 }
 
@@ -146,9 +179,11 @@ function checkPassword(password: string): void {
 
 /** Re-derive from a typed password and compare to the session key (for reveal / change password). */
 async function verifyPassword(password: string): Promise<void> {
+  checkNotBlocked()
   const s = requireUnlocked()
   const k = await deriveKey(password, Buffer.from(s.file.kdf.salt, 'hex'), s.file.kdf)
-  if (!timingSafeEqual(k, s.key)) throw new Error('Wrong password')
+  if (!timingSafeEqual(k, s.key)) failed()
+  succeeded()
 }
 
 // ---------- lifecycle ----------
@@ -178,14 +213,16 @@ export async function create(password: string): Promise<VaultStatus> {
 }
 
 export async function unlock(password: string): Promise<VaultStatus> {
+  checkNotBlocked()
   const file = readFile()
   const key = await deriveKey(password, Buffer.from(file.kdf.salt, 'hex'), file.kdf)
   let data: VaultData
   try {
     data = decrypt(key, file)
   } catch {
-    throw new Error('Wrong password')
+    failed()
   }
+  succeeded()
   session = { key, file, data }
   touch()
   onChange()

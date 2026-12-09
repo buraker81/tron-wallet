@@ -4,6 +4,7 @@
  */
 import { fromRawUnits, toRawUnits } from './units'
 import { looksLikeAddress } from './sendSafety'
+import { csvCell } from './csvGuard'
 
 export const MAX_ROWS = 500
 export const MAX_TEXT_BYTES = 256 * 1024
@@ -220,11 +221,6 @@ export interface RowResult {
   message?: string
 }
 
-const formulaGuard = (s: string) => (/^[=+\-@]/.test(s) ? `'${s}` : s)
-const csvCell = (s: string) => {
-  const g = formulaGuard(s)
-  return /[",\r\n]/.test(g) ? `"${g.replace(/"/g, '""')}"` : g
-}
 
 /** result file: one line per input row with its status and txid */
 export function toResultCsv(rows: BatchRow[], results: Record<number, RowResult | undefined>): string {

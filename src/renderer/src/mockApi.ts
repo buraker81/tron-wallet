@@ -613,9 +613,9 @@ function pqMock() {
     pqPickBackup: () => wait({ path: '/Users/you/Downloads/tron-wallet-2026-12-09.tronpq.json', info: info(true) }),
     pqTestBackup: (_p: string, secret: string) =>
       secret.startsWith('tronpq-sk1:') ? wait({ mnemonics: 1, keys: 3 }, 400) : Promise.reject(new Error('Not a recipient secret key (expected "tronpq-sk1:...")')),
-    pqRestoreBackup: (_p: string, secret: string) =>
+    pqRestoreBackup: (_p: string, secret: string, pw: string) =>
       secret.startsWith('tronpq-sk1:')
-        ? wait({ info: info(true), mnemonicsAdded: 0, mnemonicsSkipped: 1, keysAdded: 0, keysSkipped: 3 }, 600)
+        ? pw === 'wrong' ? Promise.reject(new Error('Wrong password')) : wait({ info: info(true), mnemonicsAdded: 0, mnemonicsSkipped: 1, keysAdded: 0, keysSkipped: 3 }, 600)
         : Promise.reject(new Error('Not a recipient secret key (expected "tronpq-sk1:...")')),
     pqCreateCommitment: (id: number) => {
       const k = keys().find((x) => x.id === id)!

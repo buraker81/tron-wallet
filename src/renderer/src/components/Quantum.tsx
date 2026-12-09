@@ -246,6 +246,7 @@ function Restore({ refresh }: { refresh: () => void }) {
   const [res, setRes] = useState<string>()
   const [err, setErr] = useState<string>()
   const [working, setWorking] = useState(false)
+  const [askPw, setAskPw] = useState(false)
   const run = async (f: () => Promise<string>) => {
     setWorking(true)
     setErr(undefined)
@@ -305,19 +306,26 @@ function Restore({ refresh }: { refresh: () => void }) {
             <button
               className="primary"
               disabled={!secret.trim() || working}
-              onClick={() =>
-                run(async () => {
-                  const r = await window.api.pqRestoreBackup(picked.path, secret)
-                  refresh()
-                  setSecret('')
-                  return restoreText(r)
-                })
-              }
+              onClick={() => setAskPw(true)}
             >
               restore into vault
             </button>
           </div>
         </>
+      )}
+      {askPw && picked && (
+        <PasswordModal
+          title="restore pq backup"
+          confirmLabel="restore"
+          onClose={() => setAskPw(false)}
+          action={async (pw) => {
+            const r = await window.api.pqRestoreBackup(picked.path, secret, pw)
+            setAskPw(false)
+            refresh()
+            setSecret('')
+            setRes(restoreText(r))
+          }}
+        />
       )}
       {res && <div className="ok">{res}</div>}
       {err && <div className="warn">! {err}</div>}
@@ -336,6 +344,7 @@ function Commitments({ status, from, keys, runTx, busy, refresh }: { status?: Pq
   const [working, setWorking] = useState(false)
   const unlocked = !!status?.unlocked
   const has = status?.commitments.find((x) => x.address === from.address)
+  const [pwFor, setPwFor] = useState<'renew' | 'delete'>()
 
   useEffect(() => {
     setC(undefined)
@@ -378,9 +387,9 @@ function Commitments({ status, from, keys, runTx, busy, refresh }: { status?: Pq
             </button>
             {has && (
               <>
-                <button disabled={working} onClick={() => guard(async () => { setC(await window.api.pqCreateCommitment(from.id, true)); refresh(); setMsg('New ML-DSA key and statement created (the old ones are replaced)') })}>renew</button>
+                <button disabled={working} onClick={() => setPwFor('renew')}>renew</button>
                 <button disabled={working} onClick={() => guard(async () => { const p = await window.api.pqExportCommitment(from.address); setMsg(p ? `Saved to ${p}` : 'Cancelled') })}>export</button>
-                <button disabled={working} onClick={() => guard(async () => { await window.api.pqDeleteCommitment(from.address); setC(undefined); refresh() })}>delete</button>
+                <button disabled={working} onClick={() => setPwFor('delete')}>delete</button>
               </>
             )}
           </div>
@@ -437,6 +446,24 @@ function Commitments({ status, from, keys, runTx, busy, refresh }: { status?: Pq
       )}
       {msg && <div className="ok">{msg}</div>}
       {err && <div className="warn">! {err}</div>}
+      {pwFor && (
+        <PasswordModal
+          title={pwFor === 'renew' ? 'renew pq commitment' : 'delete pq commitment'}
+          confirmLabel={pwFor}
+          onClose={() => setPwFor(undefined)}
+          action={async (pw) => {
+            if (pwFor === 'renew') {
+              setC(await window.api.pqCreateCommitment(from.id, true, pw))
+              setMsg('New ML-DSA key and statement created (the old ones are replaced)')
+            } else {
+              await window.api.pqDeleteCommitment(from.address, pw)
+              setC(undefined)
+            }
+            setPwFor(undefined)
+            refresh()
+          }}
+        />
+      )}
     </div>
   )
 }

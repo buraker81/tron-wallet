@@ -1,5 +1,15 @@
 import type { NetworkCheck, NetworkId } from '../shared/types'
 
+/** Only https links to a known explorer host may leave the app (explorer links are `explorer + txid`). */
+export function externalUrlAllowed(url: string, explorers: string[] = Object.values(NETWORKS).map((n) => n.explorer)): boolean {
+  try {
+    const u = new URL(url)
+    return u.protocol === 'https:' && explorers.some((e) => new URL(e).hostname === u.hostname)
+  } catch {
+    return false
+  }
+}
+
 export interface Network {
   id: NetworkId
   label: string

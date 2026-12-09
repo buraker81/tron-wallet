@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, session, shell } from 'electron'
 import { dirname, join } from 'node:path'
 import { existsSync, mkdirSync } from 'node:fs'
 import { listKeys, keysPath, loadFileKeys } from './key'
@@ -19,6 +19,8 @@ import { approvals } from './approvals'
 import * as contacts from './contacts'
 import { checkRecipient } from './safety'
 import * as pqc from './pqc'
+import { externalUrlAllowed } from './networks'
+import { redactSecrets } from '../shared/redact'
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -28,15 +30,39 @@ function createWindow(): void {
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
-      sandbox: false
+      sandbox: true
     }
   })
+  const appUrl = process.env.ELECTRON_RENDERER_URL
   win.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url)
+    if (externalUrlAllowed(url)) shell.openExternal(url)
     return { action: 'deny' }
   })
-  if (process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL)
+  // the window never navigates away from the app (dev server origin, or the packaged file)
+  const sameApp = (url: string): boolean => {
+    try {
+      return appUrl ? new URL(url).origin === new URL(appUrl).origin : url.startsWith('file://')
+    } catch {
+      return false
+    }
+  }
+  const block = (e: { preventDefault: () => void }, url: string): void => {
+    if (!sameApp(url)) {
+      e.preventDefault()
+      if (externalUrlAllowed(url)) shell.openExternal(url)
+    }
+  }
+  win.webContents.on('will-navigate', (e, url) => block(e, url))
+  win.webContents.on('will-redirect', (e, url) => block(e, url))
+  if (appUrl) win.loadURL(appUrl)
   else win.loadFile(join(__dirname, '../renderer/index.html'))
+}
+
+/** No camera, microphone, notifications, ... for any page. (Camera comes back with the QR scanner workstream.) */
+function denyPermissions(): void {
+  const s = session.defaultSession
+  s.setPermissionRequestHandler((_wc, _perm, cb) => cb(false))
+  s.setPermissionCheckHandler(() => false)
 }
 
 /** Folder holding keys.json, nodes.json, tokens.json, contacts.json, vault.json, cache.sqlite (userData when packaged). */
@@ -72,12 +98,19 @@ function handle(channel: string, fn: (...args: any[]) => any): void {
     try {
       return { ok: true, data: await fn(...args) }
     } catch (err: any) {
-      return { ok: false, error: err?.message ?? String(err) }
+      let error = err?.message ?? String(err)
+      try {
+        error = redactSecrets(error, nodes.secrets()) // API keys can sit in request URLs inside error text
+      } catch {
+        /* nodes.json unreadable: nothing to redact with */
+      }
+      return { ok: false, error }
     }
   })
 }
 
 app.whenReady().then(() => {
+  denyPermissions()
   vault.initVault(
     () => vault.vaultPath(keysPath()),
     () => BrowserWindow.getAllWindows().forEach((w) => w.webContents.send('vault-changed'))

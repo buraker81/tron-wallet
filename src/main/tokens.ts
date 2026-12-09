@@ -4,7 +4,8 @@
  * built-in USDT always comes from networks.ts (so SHASTA_USDT / NILE_USDT overrides apply).
  * Metadata (symbol, name, decimals) is read on chain once, when the token is added.
  */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { writePrivate } from './files'
 import { dirname, join } from 'node:path'
 import { TronWeb } from 'tronweb'
 import { keysPath } from './key'
@@ -45,7 +46,7 @@ function load(): TokenConfig[] {
 }
 
 function persist(): TokenState {
-  writeFileSync(tokensPath(), JSON.stringify({ tokens: saved }, null, 2))
+  writePrivate(tokensPath(), JSON.stringify({ tokens: saved }, null, 2))
   return listTokens()
 }
 

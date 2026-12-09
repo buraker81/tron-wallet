@@ -5,6 +5,7 @@
  */
 import { dialog } from 'electron'
 import { readFileSync, writeFileSync } from 'node:fs'
+import { writePrivate } from './files'
 import * as vault from './vault'
 import { getKey, listKeys } from './key'
 import { balances } from './tron'
@@ -147,25 +148,49 @@ function info(f: pq.BackupFile): PqBackupInfo {
   }
 }
 
+/** Paths returned by the open dialog this session: restore / test only read these, never a renderer-supplied path. */
+const pickedBackups = new Set<string>()
+const pickedPath = (path: string): string => {
+  if (!pickedBackups.has(path)) throw new Error('Choose the backup file again (restore only reads a file picked in this session)')
+  return path
+}
+
 /** Pick a backup file and verify its signature (no secret needed). Undefined when cancelled. */
 export async function pqPickBackup(): Promise<{ path: string; info: PqBackupInfo } | undefined> {
   const r = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: 'PQ backup', extensions: ['json'] }] })
   if (r.canceled || !r.filePaths[0]) return undefined
   const path = r.filePaths[0]
+  pickedBackups.add(path)
   return { path, info: info(pq.parseBackup(readFileSync(path, 'utf8'))) }
 }
 
 /** Decrypt a picked backup with the recipient secret key text and import it into the unlocked vault. */
-export async function pqRestoreBackup(path: string, secretText: string): Promise<PqRestoreResult> {
-  const f = pq.parseBackup(readFileSync(path, 'utf8'))
+export async function pqRestoreBackup(path: string, secretText: string, password: string): Promise<PqRestoreResult> {
+  await vault.confirmPassword(password)
+  const f = pq.parseBackup(readFileSync(pickedPath(path), 'utf8'))
+  const meta = info(f)
+  if (!meta.signatureValid) throw new Error('The backup signature is invalid')
+  if (!meta.signerIsThisVault) {
+    const r = await dialog.showMessageBox({
+      type: 'warning',
+      title: 'Restore backup',
+      message: 'This backup was not signed by this vault',
+      detail: `Signer fingerprint: ${meta.signerFingerprint}\nRestoring imports the seeds and keys inside it. Continue only if you made this file.`,
+      buttons: ['Cancel', 'Restore'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true
+    })
+    if (r.response !== 1) throw new Error('Cancelled in the confirmation dialog')
+  }
   const payload = pq.decryptBackup<any>(f, secretText)
   const res = vault.restoreBackupSecrets(payload)
-  return { info: info(f), ...res }
+  return { info: meta, ...res }
 }
 
 /** Decrypt only to check that the secret key opens the file; returns counts, imports nothing. */
 export function pqTestBackup(path: string, secretText: string): { mnemonics: number; keys: number } {
-  const payload = pq.decryptBackup<any>(pq.parseBackup(readFileSync(path, 'utf8')), secretText)
+  const payload = pq.decryptBackup<any>(pq.parseBackup(readFileSync(pickedPath(path), 'utf8')), secretText)
   return { mnemonics: payload.mnemonics?.length ?? 0, keys: payload.keys?.length ?? 0 }
 }
 
@@ -175,7 +200,8 @@ const tronSigner = (privateKey: string) => async (message: string) => tw().trx.s
 const tronRecover = async (message: string, signature: string) => tw().trx.verifyMessageV2(message, signature)
 
 /** New ML-DSA-65 keypair + statement for a key id, signed by the TRON key and the ML-DSA key. Kept in the vault. */
-export async function pqCreateCommitment(id: number, renew = false): Promise<PqCommitment> {
+export async function pqCreateCommitment(id: number, renew = false, password?: string): Promise<PqCommitment> {
+  if (renew) await vault.confirmPassword(password ?? '')
   const key = getKey(id) // throws for watch-only
   const st = vault.pqState()
   if (st.commitments[key.address] && !renew) throw new Error('A commitment for this address already exists')
@@ -190,7 +216,8 @@ export function pqGetCommitment(address: string): PqCommitment | undefined {
   return vault.pqState().commitments[address]?.commitment as PqCommitment | undefined
 }
 
-export async function pqDeleteCommitment(address: string): Promise<void> {
+export async function pqDeleteCommitment(address: string, password: string): Promise<void> {
+  await vault.confirmPassword(password)
   delete vault.pqState().commitments[address]
   vault.pqSave()
 }
@@ -200,7 +227,7 @@ export async function pqExportCommitment(address: string): Promise<string | unde
   if (!c) throw new Error('No commitment for this address')
   const r = await dialog.showSaveDialog({ defaultPath: `commitment-${address}.json`, filters: [{ name: 'Commitment', extensions: ['json'] }] })
   if (r.canceled || !r.filePath) return undefined
-  writeFileSync(r.filePath, JSON.stringify(c, null, 2))
+  writePrivate(r.filePath, JSON.stringify(c, null, 2))
   return r.filePath
 }
 

@@ -8,6 +8,7 @@
  * signed elsewhere (TronWeb, wallet-cli) and brought back.
  */
 import { markSent } from './sentTxs'
+import { confirmSigning } from './confirm'
 import { TronWeb, utils } from 'tronweb'
 import { getAddress, getKey, listKeys } from './key'
 import { pickSigners } from '../shared/signers'
@@ -116,6 +117,7 @@ export async function execute(
   const owner = getAddress(id)
   let tx = await build(t, owner)
   tx = await prepare(t, tx, opts)
+  await confirmSigning(tx, getNetwork())
   // one permission lookup serves signer choice, signer checks and the weight
   const w = await signWeight(t, tx).catch((e: Error) => {
     if (/does not exist/i.test(e.message)) {
@@ -165,6 +167,7 @@ function parseTx(json: string): any {
   if (!tx?.raw_data?.contract?.[0] || !tx.txID || !tx.raw_data_hex) {
     throw new Error('Not a TRON transaction (needs txID, raw_data and raw_data_hex)')
   }
+  if (tx.raw_data.contract.length !== 1) throw new Error(`Transactions with ${tx.raw_data.contract.length} contracts are not supported (exactly 1 expected)`)
   if (!txCheck(tx)) throw new Error('raw_data does not match raw_data_hex / txID (tampered or corrupted transaction)')
   return tx
 }
@@ -255,6 +258,7 @@ export async function signTx(json: string, signerIds: number[]): Promise<{ json:
   const t = tw()
   let tx = parseTx(json)
   if (tx.raw_data.expiration <= Date.now()) throw new Error('Transaction has expired')
+  await confirmSigning(tx, getNetwork())
   tx = (await signWith(t, tx, signerIds)).tx
   return { json: JSON.stringify(tx), summary: await summarize(t, tx) }
 }

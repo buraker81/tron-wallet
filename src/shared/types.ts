@@ -567,10 +567,10 @@ export interface Api {
   /** pick a backup file and verify its signature; undefined when cancelled */
   pqPickBackup(): Promise<{ path: string; info: PqBackupInfo } | undefined>
   pqTestBackup(path: string, secretText: string): Promise<{ mnemonics: number; keys: number }>
-  pqRestoreBackup(path: string, secretText: string): Promise<PqRestoreResult>
-  pqCreateCommitment(id: number, renew?: boolean): Promise<PqCommitment>
+  pqRestoreBackup(path: string, secretText: string, password: string): Promise<PqRestoreResult>
+  pqCreateCommitment(id: number, renew?: boolean, password?: string): Promise<PqCommitment>
   pqGetCommitment(address: string): Promise<PqCommitment | undefined>
-  pqDeleteCommitment(address: string): Promise<void>
+  pqDeleteCommitment(address: string, password: string): Promise<void>
   pqExportCommitment(address: string): Promise<string | undefined>
   pqVerifyCommitment(json: string): Promise<PqCommitmentCheck>
   pqVerifyCommitmentFile(): Promise<PqCommitmentCheck | undefined>

@@ -2,7 +2,8 @@
  * Address book: contacts.json next to keys.json (override with CONTACTS_FILE), git-ignored.
  * { "contacts": [ { id, label, address, network: 'shasta' | 'nile' | 'mainnet' | 'any', note } ] }
  */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { writePrivate } from './files'
 import { dirname, join } from 'node:path'
 import { TronWeb } from 'tronweb'
 import { keysPath } from './key'
@@ -42,7 +43,7 @@ function state(): ContactState {
 }
 
 function persist(): ContactState {
-  writeFileSync(contactsPath(), JSON.stringify({ contacts: saved }, null, 2))
+  writePrivate(contactsPath(), JSON.stringify({ contacts: saved }, null, 2))
   return state()
 }
 
