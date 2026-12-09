@@ -159,7 +159,9 @@ governance tab (read-only proposals / chain parameters, `src/shared/governance.t
 empty states, dialog a11y via `modalA11y.ts`; mock `?mock=empty` starts with no keys), NFTs (`nft.ts`,
 `nfts.json`), tx lookup (`txlookup.ts`), security checkup (`checkup.ts`, `backup-meta.json`), spending policies (`policies.ts`, enforced in main
 before signing / broadcast; `policies-hint.json`), recurring payments (`recurring.ts`), contacts import / export
-(`contactsIo.ts`, one label precedence in `shared/labels.ts`).
+(`contactsIo.ts`, one label precedence in `shared/labels.ts`), energy rental (`rental.ts`, JustLend contract pinned
+per network in `shared/rental.ts`), UI primitives `Section` / `Actions` / `Addr` / `Loading` and spacing vars
+`--s1..--s6` (ADR 0036: use them in new UI).
 
 ## Goals / open items
 

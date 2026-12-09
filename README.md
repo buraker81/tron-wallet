@@ -342,6 +342,16 @@ arrow keys move through tab groups and tabs, Up/Down through addresses, Escape c
 dialogs keep focus inside. Errors of a failed action show at the top of the tab, not only in the log. In offline mode
 only sign-tx and messages are available.
 
+## Energy rental
+
+Stake → **rent**: compares covering your energy (default: your real use of the last 30 days) by burning TRX, renting
+from JustLend DAO, or staking (4 % yearly yield on locked TRX is an assumption, labelled). On mainnet you can rent
+energy for yourself or another address through JustLend's energy rental contract
+(`TU2MJ5Veik1LRAgjeSzEdvmDYx7mefJZvd`, pinned, verified on Tronscan and in JustLend's developer docs), see your orders
+and return them. Rent accrues per second until returned; you prepay a deposit and get the rest back. The 20 TRX
+minimum fee is counted as spent. Testnets have no rental contract: comparison only. Rent goes through review and
+spending policies like any other tx. Not broadcast-tested yet.
+
 ## Spending policies
 
 Security → **policies**, per account (stored in the encrypted vault, changes need the vault password): max per tx
