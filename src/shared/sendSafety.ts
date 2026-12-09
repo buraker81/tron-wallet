@@ -4,6 +4,7 @@
  * send: `needsConfirm` findings make the UI ask for an extra tick box.
  */
 import { DEFAULT_ANOMALY_PARAMS, isLookalike } from './anomaly'
+import { intelFindings, type RecipientIntel } from './recipientIntel'
 import type { RecipientFacts, SafetyFinding, SafetySeverity } from './types'
 
 /** What is being sent: decides how a contract recipient is judged. */
@@ -30,6 +31,8 @@ export interface SafetyInput {
   checksumOk?: boolean
   /** TRX burned to activate a new account (1 TRX + 0.1 TRX bandwidth by default) */
   activationFeeTrx?: number
+  /** on-chain blacklist status / public tags / contract facts (docs/decisions/0015) */
+  intel?: RecipientIntel
 }
 
 export const SEVERITY_RANK: Record<SafetySeverity, number> = { high: 0, medium: 1, low: 2, info: 3 }
@@ -112,6 +115,8 @@ export function assessRecipient(i: SafetyInput): SafetyFinding[] {
       i.historyKnown ? 'first time you send to this address' : 'not in your contacts; no synced history to check earlier sends'
     )
   }
+
+  out.push(...intelFindings(i.intel, i.kind))
 
   return out.sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity])
 }

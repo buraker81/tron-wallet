@@ -627,7 +627,9 @@ export interface Api {
   saveContact(c: ContactInput): Promise<ContactState>
   deleteContact(id: string): Promise<ContactState>
   /** on-chain + local checks of a typed recipient (never blocks, the UI decides) */
-  checkRecipient(from: string, to: string, kind: 'trx' | 'token' | 'call' | 'delegate'): Promise<RecipientCheck>
+  checkRecipient(from: string, to: string, kind: 'trx' | 'token' | 'call' | 'delegate', token?: string): Promise<RecipientCheck>
+  /** W15: allow third-party label lookups (tronscan, mainnet only; sends the recipient address there). Default off. */
+  intelConfigure(settings: { publicLabels: boolean }): Promise<void>
   // ---- W3 post-quantum readiness (docs/decisions/0003-pqc.md) ----
   pqStatus(): Promise<PqStatus>
   /** per key: is the public key exposed on chain (it ever sent a tx) and how much value sits on it */
@@ -679,6 +681,8 @@ export type SafetyRule =
   | 'permission'
   | 'approval'
   | 'resource'
+  | 'blacklist'
+  | 'tag'
 export interface SafetyFinding {
   rule: SafetyRule
   severity: SafetySeverity
@@ -699,8 +703,11 @@ export interface RecipientCheck {
   findings: SafetyFinding[]
   /** true when the sender's history was in the local cache (first-time / lookalike-of-past are reliable) */
   historyKnown: boolean
+  /** W15: what the lookups said (blacklist status, public tags, contract facts) */
+  intel?: RecipientIntel
 }
 
+import type { RecipientIntel } from './recipientIntel'
 import type {
   ExposureRow,
   PqBackupInfo,

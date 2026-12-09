@@ -115,7 +115,7 @@ export function Contract({ from, keys, runTx, busy, tokens }: Props) {
   const recvIndex = /^transferFrom$/i.test(sigName) ? 1 : /^(transfer|approve|safeTransfer|increaseAllowance)$/i.test(sigName) ? 0 : -1
   const recvAddr = recvIndex >= 0 && types[recvIndex] === 'address' ? (vals[recvIndex] ?? '').trim() : ''
   const contractGuard = useRecipientGuard(from.address, sendMode ? contract : '', 'call')
-  const recvGuard = useRecipientGuard(from.address, sendMode ? recvAddr : '', /^transfer/i.test(sigName) ? 'token' : 'call')
+  const recvGuard = useRecipientGuard(from.address, sendMode ? recvAddr : '', /^transfer/i.test(sigName) ? 'token' : 'call', contract)
   const valid = !!contract && !!signature.trim() && !callError && !outputsError
   const sendOk = valid && contractGuard.ok && recvGuard.ok
 

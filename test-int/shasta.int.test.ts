@@ -137,6 +137,16 @@ describe('shasta: recipient checks, advice, prices', () => {
     expect(JSON.stringify(c)).toMatch(/contract/i)
   })
 
+  it('USDT blacklist check returns a boolean or unsupported (read-only)', async () => {
+    const { blacklistStatus, resetIntelCache } = await import('../src/main/intel')
+    resetIntelCache()
+    const r = await blacklistStatus(SHASTA_USDT, GENESIS, GENESIS)
+    expect([true, false, 'unsupported']).toContain(r)
+    // no third-party lookups unless enabled, and never on a testnet
+    const { publicTags } = await import('../src/main/intel')
+    expect(await publicTags(GENESIS)).toBeUndefined()
+  })
+
   it('advice computes resource prices and suggestions', async () => {
     const { advice } = await import('../src/main/insights')
     const r = await advice(GENESIS)

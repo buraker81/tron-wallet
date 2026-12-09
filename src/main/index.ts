@@ -20,6 +20,7 @@ import { contractAbi, contractRead } from './contract'
 import { approvals } from './approvals'
 import * as contacts from './contacts'
 import { checkRecipient } from './safety'
+import { configureIntel } from './intel'
 import * as pqc from './pqc'
 import { externalUrlAllowed } from './networks'
 import { redactSecrets } from '../shared/redact'
@@ -218,6 +219,7 @@ app.whenReady().then(() => {
   handle('saveContact', contacts.saveContact)
   handle('deleteContact', contacts.deleteContact)
   handle('checkRecipient', checkRecipient)
+  handle('intelConfigure', configureIntel)
   handle('pqStatus', pqc.pqStatus)
   handle('pqAudit', pqc.pqAudit)
   handle('pqGenerateRecipient', pqc.pqGenerateRecipient)

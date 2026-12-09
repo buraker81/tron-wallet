@@ -17,6 +17,8 @@ export interface TxReview {
   action: TxAction | 'broadcast'
   /** how a contract recipient is judged; omit when there is no recipient */
   kind?: SendKind
+  /** token config id (or TRC20 contract) of a token send: enables the blacklist check */
+  tokenId?: string
   to?: string
   /** decimal string as typed */
   amount?: string
@@ -86,7 +88,7 @@ export function ReviewModal({
   useEffect(() => {
     if (!from) return
     if (review.to && review.kind) {
-      window.api.checkRecipient(from.address, review.to, review.kind).then(setCheck, (e) => setCheckErr(e.message))
+      window.api.checkRecipient(from.address, review.to, review.kind, review.tokenId).then(setCheck, (e) => setCheckErr(e.message))
     }
     if (review.args && !review.broadcast) {
       window.api.estimateTx(review.action as TxAction, from.id, review.args, review.opts).then(setEst, (e) => setEstErr(e.message))

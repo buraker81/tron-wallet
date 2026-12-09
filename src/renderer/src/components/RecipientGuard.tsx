@@ -2,6 +2,7 @@ import { useContext, useEffect, useState, type ReactNode } from 'react'
 import type { RecipientCheck } from '../../../shared/types'
 import { needsConfirm, type SendKind } from '../../../shared/sendSafety'
 import { TxContext } from '../ui'
+import { setPublicLabels, usePublicLabels } from '../intelSettings'
 
 interface Result {
   to: string
@@ -15,8 +16,15 @@ interface Result {
  * activated / contract) and renders them under the field. `ok` is false while the check runs and while a
  * high-risk finding is not confirmed with the tick box; forms AND it into their send button.
  */
-export function useRecipientGuard(fromAddress: string | undefined, to: string, kind: SendKind): { node: ReactNode; ok: boolean } {
+export function useRecipientGuard(
+  fromAddress: string | undefined,
+  to: string,
+  kind: SendKind,
+  /** token config id / TRC20 contract of a token send (enables the issuer blacklist check) */
+  token?: string
+): { node: ReactNode; ok: boolean } {
   const { contacts = [], keys, addContact } = useContext(TxContext)
+  const labelsOn = usePublicLabels()
   const [res, setRes] = useState<Result>()
   const [confirmed, setConfirmed] = useState(false)
   // contacts / keys changing (saved from this very panel) must re-run the check
@@ -31,7 +39,7 @@ export function useRecipientGuard(fromAddress: string | undefined, to: string, k
     let stale = false
     const t = setTimeout(() => {
       window.api
-        .checkRecipient(fromAddress, to, kind)
+        .checkRecipient(fromAddress, to, kind, token)
         .then((check) => !stale && setRes({ to, from: fromAddress, check }))
         .catch((e) => !stale && setRes({ to, from: fromAddress, failed: e.message }))
     }, 400)
@@ -39,7 +47,7 @@ export function useRecipientGuard(fromAddress: string | undefined, to: string, k
       stale = true
       clearTimeout(t)
     }
-  }, [fromAddress, to, kind, sig])
+  }, [fromAddress, to, kind, token, sig, labelsOn])
 
   const current = !!res && res.to === to && res.from === fromAddress
   const checking = !!fromAddress && to.length >= 34 && !current
@@ -64,6 +72,12 @@ export function useRecipientGuard(fromAddress: string | undefined, to: string, k
         <label className="guard-confirm">
           <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
           <span>i checked the full address and want to send anyway</span>
+        </label>
+      )}
+      {check && (
+        <label className="check small muted" title="sends the recipient address to tronscan (apilist.tronscanapi.com); mainnet only">
+          <input type="checkbox" checked={labelsOn} onChange={(e) => setPublicLabels(e.target.checked)} />
+          <span>look up public labels and scam tags on tronscan (sends the address there)</span>
         </label>
       )}
       {canSave && (
