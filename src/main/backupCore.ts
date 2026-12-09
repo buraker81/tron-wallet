@@ -8,6 +8,7 @@ import { promisify } from 'node:util'
 import * as vault from './vault'
 import { exportContacts, importContacts } from './contacts'
 import { exportRecurring, importRecurring } from './recurring'
+import { exportGroups, importGroups } from './groups'
 import { exportInvoices, importInvoices } from './invoices'
 import { exportCollections, importCollections } from './nft'
 import { exportTokens, importTokens } from './tokens'
@@ -119,6 +120,7 @@ export async function buildBackup(
   put('tokens', sel.tokens, exportTokens)
   put('nodes', sel.nodes, () => exportNodes(sel.nodeKeys === true))
   put('policies', sel.policies, exportPolicies)
+  put('groups', sel.groups, exportGroups)
   if (!mnemonics.length && !keys.length && !contacts?.length && !Object.keys(sections).length) throw new Error('Nothing selected to back up')
   return {
     text: await seal(data, backupPassword),
@@ -141,6 +143,7 @@ function runSections(data: BackupData, sel: RestoreSelection | undefined, apply:
     const r = importNodes(data.nodes!, apply, sel?.nodeKeys === true)
     out.nodes = { total: r.total, existing: r.existing, secrets: r.secrets }
   }
+  if (on('groups')) out.groups = importGroups(data.groups!, apply)
   if (on('policies')) {
     const r = importPolicies(data.policies!, apply)
     out.policies = { total: r.total, existing: r.existing, scheduled: r.scheduled }
@@ -206,6 +209,13 @@ export function backupCounts(): Record<BackupSectionId, number> & { nodeKeys: nu
     tokens: exportTokens().length,
     nodes: exportNodes(false).length,
     nodeKeys: exportNodes(true).filter((n) => n.apiKey).length,
-    policies
+    policies,
+    groups: (() => {
+      try {
+        return exportGroups().length
+      } catch {
+        return 0 // vault locked
+      }
+    })()
   }
 }

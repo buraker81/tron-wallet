@@ -309,7 +309,8 @@ const backupSelection = obj({
   tokens: optional(bool),
   nodes: optional(bool),
   nodeKeys: optional(bool),
-  policies: optional(bool)
+  policies: optional(bool),
+  groups: optional(bool)
 })
 
 const restoreSelection = optional(
@@ -322,7 +323,8 @@ const restoreSelection = optional(
     tokens: optional(bool),
     nodes: optional(bool),
     nodeKeys: optional(bool),
-    policies: optional(bool)
+    policies: optional(bool),
+    groups: optional(bool)
   })
 )
 

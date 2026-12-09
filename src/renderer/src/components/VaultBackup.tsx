@@ -10,7 +10,8 @@ const SECTION_LABEL: Record<BackupSectionId, string> = {
   nfts: 'nft collections',
   tokens: 'token list',
   nodes: 'custom nodes',
-  policies: 'spending policies'
+  policies: 'spending policies',
+  groups: 'account groups'
 }
 type Counts = Record<BackupSectionId, number> & { nodeKeys: number }
 
@@ -98,7 +99,7 @@ export function BackupSection() {
   const [preview, setPreview] = useState<BackupPreview>()
   const [rout, setRout] = useState<{ ok?: string; err?: string }>({})
   const [rbusy, setRbusy] = useState(false)
-  const [rsel, setRsel] = useState<Required<RestoreSelection>>({ wallet: true, contacts: true, recurring: true, invoices: true, nfts: true, tokens: true, nodes: true, nodeKeys: false, policies: true })
+  const [rsel, setRsel] = useState<Required<RestoreSelection>>({ wallet: true, contacts: true, recurring: true, invoices: true, nfts: true, tokens: true, nodes: true, nodeKeys: false, policies: true, groups: true })
   const flip = (k: keyof RestoreSelection) => setRsel((x) => ({ ...x, [k]: !x[k] }))
 
   const guard = async (fn: () => Promise<void>) => {

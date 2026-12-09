@@ -271,6 +271,6 @@ describe('backup sections', { timeout: 120_000 }, () => {
     const b = await m.core.buildBackup({ ...ALL, keyIds: m.vault.listVaultKeys().map((k) => k.id) }, VPW, BPW)
     expect(b.sections).toEqual({})
     await expect(m.core.buildBackup(ALL, VPW, BPW)).rejects.toThrow(/Nothing selected/)
-    expect(m.core.backupCounts()).toEqual({ recurring: 0, invoices: 0, nfts: 0, tokens: 0, nodes: 0, nodeKeys: 0, policies: 0 })
+    expect(m.core.backupCounts()).toEqual({ recurring: 0, invoices: 0, nfts: 0, tokens: 0, nodes: 0, nodeKeys: 0, policies: 0, groups: 0 })
   })
 })

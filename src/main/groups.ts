@@ -63,3 +63,52 @@ function moveGroup(a: string, b: string): void {
     writeGroupFile(path, data)
   }
 }
+
+/** Backup section (ADR 0046 + 0023): every key's group by address. */
+export function exportGroups(): { address: string; group: string }[] {
+  requireComplete()
+  return listKeys()
+    .filter((k) => k.group)
+    .map((k) => ({ address: k.address, group: k.group! }))
+}
+
+/**
+ * Restore groups: a key (present after the wallet part of the restore) that has no group yet gets the backup's.
+ * Keys that already have a group keep it; addresses with no key here are skipped. Invalid entries reject everything.
+ */
+export function importGroups(incoming: unknown[], apply: boolean): { total: number; existing: number } {
+  const clean: { address: string; group: string }[] = []
+  for (const raw of incoming) {
+    const r = raw as { address?: unknown; group?: unknown }
+    const g = typeof r?.group === 'string' ? normalizeGroup(r.group) : ''
+    if (typeof r?.address !== 'string' || !/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(r.address) || !g) throw new Error('Backup contains an invalid account group')
+    clean.push({ address: r.address, group: g })
+  }
+  if (apply) requireComplete()
+  const keys = listKeys()
+  let existing = 0
+  const vaultChanges: { id: number; group: string }[] = []
+  const fileChanges: { address: string; group: string }[] = []
+  for (const c of clean) {
+    const ks = keys.filter((k) => k.address === c.address)
+    // dry run: a key the wallet part will restore isn't listed yet; count it as new
+    if (ks.some((k) => k.group) || (apply && !ks.length)) {
+      existing++
+      continue
+    }
+    for (const k of ks) {
+      if (inVault(k)) vaultChanges.push({ id: k.id, group: c.group })
+      else fileChanges.push({ address: k.address, group: c.group })
+    }
+  }
+  if (apply) {
+    if (vaultChanges.length) vault.setKeyGroups(vaultChanges)
+    if (fileChanges.length) {
+      const path = groupsPath(keysPath())
+      const data = { ...readGroupFile(path) }
+      for (const c of fileChanges) data[c.address] = c.group
+      writeGroupFile(path, data)
+    }
+  }
+  return { total: clean.length, existing }
+}

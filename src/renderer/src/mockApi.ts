@@ -78,7 +78,7 @@ const manyKeys = (): PublicKey[] =>
     }
   })
 let vaultKeys: PublicKey[] = EMPTY ? [] : MANY ? [...SEED_VAULT_KEYS, ...manyKeys()] : SEED_VAULT_KEYS
-const MOCK_BACKUP_COUNTS: Record<BackupSectionId, number> = { recurring: 2, invoices: 3, nfts: 1, tokens: 2, nodes: 2, policies: 2 }
+const MOCK_BACKUP_COUNTS: Record<BackupSectionId, number> = { recurring: 2, invoices: 3, nfts: 1, tokens: 2, nodes: 2, policies: 2, groups: 3 }
 /** time of the last backup export in this mock session (null = never), read by the checkup */
 let mockLastBackup: number | null = null
 let vault: VaultStatus = { exists: !EMPTY, unlocked: MANY, path: '/Users/you/projects/tron_wallet/vault.json', autoLockMinutes: 90 }
@@ -804,12 +804,13 @@ export function installMockApi() {
               nfts: { total: 1, existing: 0 },
               tokens: { total: 2, existing: 2 },
               nodes: { total: 2, existing: 0, secrets: 1 },
-              policies: { total: 2, existing: 0, scheduled: 1 }
+              policies: { total: 2, existing: 0, scheduled: 1 },
+              groups: { total: 3, existing: 1 }
             }
           }, 400),
     backupRestore: (_b: string, _v: string, sel?: RestoreSelection) => {
       const sections: Partial<Record<BackupSectionId, number>> = {}
-      const left: Record<BackupSectionId, number> = { recurring: 1, invoices: 3, nfts: 1, tokens: 0, nodes: 2, policies: 2 }
+      const left: Record<BackupSectionId, number> = { recurring: 1, invoices: 3, nfts: 1, tokens: 0, nodes: 2, policies: 2, groups: 3 }
       for (const id of BACKUP_SECTIONS) if (sel?.[id] ?? true) sections[id] = left[id]
       return wait({ seeds: sel?.wallet === false ? 0 : 1, keys: sel?.wallet === false ? 0 : 2, contacts: sel?.contacts === false ? 0 : 2, skipped: 3, sections }, 600)
     },

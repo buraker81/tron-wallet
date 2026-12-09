@@ -738,7 +738,7 @@ export interface NodeTestResult {
 }
 
 /** Wallet backup file (ADR 0023, W41 sections). */
-export const BACKUP_SECTIONS = ['recurring', 'invoices', 'nfts', 'tokens', 'nodes', 'policies'] as const
+export const BACKUP_SECTIONS = ['recurring', 'invoices', 'nfts', 'tokens', 'nodes', 'policies', 'groups'] as const
 export type BackupSectionId = (typeof BACKUP_SECTIONS)[number]
 export interface BackupSelection {
   mnemonicIds: string[]
@@ -754,6 +754,8 @@ export interface BackupSelection {
   /** put node API keys into the file (secrets) */
   nodeKeys?: boolean
   policies?: boolean
+  /** account groups (ADR 0046) */
+  groups?: boolean
 }
 /** Which parts of a backup to apply on restore. Unset = everything the file has, except node API keys. */
 export interface RestoreSelection {
@@ -767,6 +769,7 @@ export interface RestoreSelection {
   nodes?: boolean
   nodeKeys?: boolean
   policies?: boolean
+  groups?: boolean
 }
 export interface BackupKeyEntry {
   label: string
@@ -797,6 +800,8 @@ export interface BackupData {
   tokens?: TokenConfig[]
   nodes?: BackupNode[]
   policies?: Record<string, PolicyState>
+  /** account groups by address (ADR 0046) */
+  groups?: { address: string; group: string }[]
 }
 export interface BackupSectionPreview {
   total: number
