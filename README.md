@@ -139,6 +139,51 @@ The `insights` tab works on the cached history (sync it in `history` first) and 
   that burned fees, permission changes, token approvals (unlimited = high). Thresholds are editable under
   "detection parameters" (stored locally). History rows show the flags too.
 
+## Key migration
+
+The `migrate` tab moves an account to new keys in one of two ways:
+
+- **Sweep** to another address: an ordered plan (claim rewards → withdraw expired unstakes → undelegate unlocked
+  delegations → every token with a balance → TRX last, minus the fees of the remaining steps and an optional reserve).
+  Locked delegations and the 14-day unstake wait are shown as blocked steps. "build plan" estimates every step first;
+  steps then run one by one (or "run all remaining") through the normal signing pipeline.
+- **Rotate** keeping the address: owner + active permissions are set to new key(s) (100 TRX). Warns when the old key
+  would remain in any permission or when no key in the app could sign for the new owner.
+
+## Contacts, recipient checks, QR, command palette
+
+- `contacts.json` (git-ignored) holds labelled addresses; contacts appear in address pickers and history.
+- Every send form checks the recipient: lookalike of a contact / own key / past recipient (high: needs a confirm
+  tick), contract address, not activated (1.1 TRX activation), self, first-time recipient.
+- "receive (qr)" shows the address as a QR code (generated locally). Cmd/Ctrl+K opens the command palette.
+
+## Batch payouts and review
+
+- The `batch` tab sends many payouts from a CSV `address,amount[,token][,note]` (paste or load a file): every row is
+  validated and checked like a single send, totals per asset are compared with the balance, fees are estimated per
+  shape, rows run sequentially (stop / resume / retry failed) and the results export as CSV (txid per row).
+- Before signing, a review modal shows the decoded tx (action, from, to, amount, permission, signers, note, fee,
+  risk findings) and needs a confirm. Always on for mainnet; a header toggle turns it off for testnets.
+
+## Live alerts and portfolio
+
+- With live mode on, each new tx touching a watched address is checked: poisoning, zero-value transfers, dust, large
+  outflows, sweeper pattern and txs sent from your address that this app did not broadcast. Alerts go to the log and
+  to desktop notifications (per-rule toggles and quiet mode under "alerts").
+- Mainnet balances show USD values from Tronscan's public price list (cached 5 min); missing prices are never guessed.
+  Testnets show no market value.
+
+## Post-quantum readiness
+
+The `quantum` tab (background and sources: `docs/pqc.md`):
+
+- **Exposure audit**: an address that has sent a tx revealed its secp256k1 public key, which a future quantum
+  computer could attack; never-used addresses only expose a hash. Shows exposure and value at risk per key.
+- **PQ backup**: vault secrets encrypted with hybrid X25519 + ML-KEM-768 (FIPS 203) → AES-256-GCM and signed with
+  ML-DSA-65 (FIPS 204), restorable into a vault. The recipient secret key is shown once and never stored.
+- **PQ commitments**: an ML-DSA-65 key per address and a statement signed by both the TRON key and the ML-DSA key,
+  optionally anchored on chain as a memo hash.
+
 ## Live mode
 
 The **live** button in the header follows new blocks (~every 3 s; the dot pulses on each block and the block number
@@ -295,4 +340,10 @@ and the checkboxes update. Bit `N % 8` of byte `N / 8` enables contract type id 
 - `src/shared/abi.ts`: signature / parameter parsing and validation for contract calls
 - `src/shared/units.ts`: token amount ↔ raw units (bigint, no float rounding), TRC10 id decoding
 - `src/shared/operations.ts`: operations bitmask encode/decode + contract type list
+- `src/main/insights.ts`, `src/shared/advisor.ts`, `src/shared/anomaly.ts`: insights tab (suggestions, anomalies)
+- `src/shared/migration.ts`: migrate plans; `src/shared/batch.ts`: batch CSV; `src/shared/sendSafety.ts`: recipient checks
+- `src/main/contacts.ts`, `src/main/safety.ts`: address book, on-chain recipient facts
+- `src/main/alerts.ts`, `src/shared/liveAlerts.ts`: live alerts; `src/main/prices.ts`, `src/shared/portfolio.ts`: USD values
+- `src/main/pqc.ts`, `src/main/pqcrypto.ts`, `src/shared/pqc.ts`: post-quantum tab
+- `docs/decisions/`: design decisions (ADRs)
 - `src/renderer/src/`: React UI
