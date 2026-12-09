@@ -49,7 +49,7 @@ plain CSS (`src/renderer/src/styles.css`, CSS variables, light/dark themes). No 
   `TxOptionsInput` = note + signing options under every form), `components/*` one per tab, `mockApi.ts`
 - `scripts/rescue/` standalone script (not part of the app) for moving permissions of a key leaked to a sweeper bot
 
-Local, git-ignored files next to `keys.json`: `nodes.json`, `tokens.json`, `contacts.json`, `vault.json`, `offline.json`, `nfts.json`, `backup-meta.json`, `recurring.json`, `cache.sqlite*`.
+Local, git-ignored files next to `keys.json`: `nodes.json`, `tokens.json`, `contacts.json`, `vault.json`, `offline.json`, `nfts.json`, `backup-meta.json`, `recurring.json`, `policies-hint.json`, `cache.sqlite*`.
 `docs/decisions/` holds the ADRs (decide first, then build); `docs/log/` is git-ignored (conversation notes, never commit). Env overrides:
 `KEYS_FILE`, `NODES_FILE`, `TOKENS_FILE`, `VAULT_FILE`, `OFFLINE_FILE`, `TRONGRID_API_KEY`, `SHASTA_USDT`, `NILE_USDT`.
 
@@ -154,7 +154,9 @@ Tronscan tags), settings modal, reminders (due list, in-app only), Playwright e2
 activation), Ledger (vault key source `ledger`, `src/main/ledger.ts`, node-hid native dependency; offline + message signing),
 governance tab (read-only proposals / chain parameters, `src/shared/governance.ts`), UX pass (onboarding,
 empty states, dialog a11y via `modalA11y.ts`; mock `?mock=empty` starts with no keys), NFTs (`nft.ts`,
-`nfts.json`), tx lookup (`txlookup.ts`), security checkup (`checkup.ts`, `backup-meta.json`).
+`nfts.json`), tx lookup (`txlookup.ts`), security checkup (`checkup.ts`, `backup-meta.json`), spending policies (`policies.ts`, enforced in main
+before signing / broadcast; `policies-hint.json`), recurring payments (`recurring.ts`), contacts import / export
+(`contactsIo.ts`, one label precedence in `shared/labels.ts`).
 
 ## Goals / open items
 

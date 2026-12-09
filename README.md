@@ -342,6 +342,16 @@ arrow keys move through tab groups and tabs, Up/Down through addresses, Escape c
 dialogs keep focus inside. Errors of a failed action show at the top of the tab, not only in the log. In offline mode
 only sign-tx and messages are available.
 
+## Spending policies
+
+Security → **policies**, per account (stored in the encrypted vault, changes need the vault password): max per tx
+and per rolling 24 h (per asset, never converted), allowlist-only (contacts and own keys), cool-down for new
+contacts, typed confirm above an amount. Tightening applies at once; loosening waits the policy's cool-down
+(default 24 h). Main checks every tx it signs or broadcasts (forms, batch rows, contract tab, sign-tx, offline
+signing); confirm reasons raise a native dialog. A contact's age comes from the vault, not from contacts.json. Not
+covered: stake / vote / delegate, contract calls other than transfers or calls with TRX attached, txs signed in
+other tools. A local safety net, not protection against someone who has the vault password.
+
 ## Recurring payments
 
 Send → **recurring**: templates (payer, recipient, token, amount, memo; weekly, monthly on day N clipped to the month
