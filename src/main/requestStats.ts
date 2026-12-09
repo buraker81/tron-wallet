@@ -35,8 +35,18 @@ function bump(map: Record<string, number>, key: string): void {
   else map[OTHER] = (map[OTHER] ?? 0) + 1
 }
 
+/** Well-known public hosts keep their name; any other host (custom node: may carry an API key or the user's own
+ * server name in a subdomain) is reported as `custom-host`. */
+const PUBLIC_HOST = /^(?:[a-z0-9-]+\.)*(?:trongrid\.io|tronscan\.org|tronscanapi\.com|tronstack\.io|binance\.com|binance\.vision|coingecko\.com|justlend\.org)$/i
+export function hostName(host: string): string {
+  const h = host.toLowerCase().replace(/:\d+$/, '')
+  if (!PUBLIC_HOST.test(h)) return 'custom-host'
+  // a subdomain that looks like a key / id is still masked
+  return h.split('.').map((p) => (/^[0-9a-f-]{16,}$/.test(p) || (p.length >= 20 && (p.match(/\d/g)?.length ?? 0) >= 3) ? ':x' : p)).join('.')
+}
+
 export function recordRequest(host: string, path: string): void {
-  bump(stats.counts, `${host} ${endpointName(path)}`)
+  bump(stats.counts, `${hostName(host)} ${endpointName(path)}`)
 }
 
 export function recordSaved(path: string): void {

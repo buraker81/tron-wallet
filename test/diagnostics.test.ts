@@ -53,20 +53,20 @@ describe('sanitising', () => {
   })
   it('request names never carry addresses, ids or query strings', () => {
     resetDiagnostics()
-    recordRequest('api.test', `/v1/accounts/${ADDR_A}/transactions?limit=200&fingerprint=abc`)
-    recordRequest('api.test', `/v1/transactions/${TXID}`)
-    recordRequest('api.test', '/wallet/getaccount')
+    recordRequest('api.trongrid.io', `/v1/accounts/${ADDR_A}/transactions?limit=200&fingerprint=abc`)
+    recordRequest('api.trongrid.io', `/v1/transactions/${TXID}`)
+    recordRequest('api.trongrid.io', '/wallet/getaccount')
     const names = Object.keys(requestSnapshot().counts)
-    expect(names.sort()).toEqual(['api.test v1/accounts/:x/transactions', 'api.test v1/transactions/:x', 'api.test wallet/getaccount'])
+    expect(names.sort()).toEqual(['api.trongrid.io v1/accounts/:x/transactions', 'api.trongrid.io v1/transactions/:x', 'api.trongrid.io wallet/getaccount'])
   })
   it('request counters are bounded', () => {
     resetDiagnostics()
-    for (let i = 0; i < MAX_NAMES + 50; i++) recordRequest(`h${i}`, '/x')
-    recordRequest('h0', '/x')
+    for (let i = 0; i < MAX_NAMES + 50; i++) recordRequest('api.trongrid.io', `/x${i}`)
+    recordRequest('api.trongrid.io', '/x0')
     const c = requestSnapshot().counts
     expect(Object.keys(c).length).toBe(MAX_NAMES + 1)
     expect(c[OTHER]).toBe(50)
-    expect(c['h0 x']).toBe(2)
+    expect(c['api.trongrid.io x0']).toBe(2)
   })
 })
 
@@ -121,5 +121,18 @@ describe('report', () => {
     expect(text).toContain('#1: 100000 rows')
     expect(text).toContain('win32 10.0.19045 x64, 8 cpus')
     expect(text).toContain('max ')
+  })
+})
+
+import { hostName } from '../src/main/requestStats'
+describe('hostName', () => {
+  it('keeps well-known public hosts', () => {
+    expect(hostName('api.trongrid.io')).toBe('api.trongrid.io')
+    expect(hostName('api.shasta.trongrid.io:443')).toBe('api.shasta.trongrid.io')
+  })
+  it('masks custom hosts and key-like subdomains', () => {
+    expect(hostName('my-node.example.net')).toBe('custom-host')
+    expect(hostName('3f2b8c1e-aaaa-bbbb-cccc-1234567890ab.example.net')).toBe('custom-host')
+    expect(hostName('3f2b8c1eaaaabbbbcccc1234567890ab.trongrid.io')).toBe(':x.trongrid.io')
   })
 })
