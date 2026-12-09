@@ -317,3 +317,23 @@ export function severityCounts(list: Anomaly[]): Record<Severity, number> {
   for (const a of list) c[a.severity]++
   return c
 }
+
+/** What the renderer gets for a range: capped items, counts and total over the whole range. */
+export interface AnomalyResult {
+  /** the newest `cap` anomalies of each severity, newest first (the UI filters by severity and shows at most 300) */
+  items: Anomaly[]
+  counts: Record<Severity, number>
+  total: number
+}
+
+/** rows per severity the Insights table can show */
+export const ANOMALY_CAP = 300
+
+/** Newest `cap` per severity (so any severity filter still has `cap` rows), merged newest first; counts cover all. */
+export function capAnomalies(list: Anomaly[], cap = ANOMALY_CAP): AnomalyResult {
+  const bySev: Record<Severity, Anomaly[]> = { high: [], medium: [], low: [] }
+  for (const a of list) bySev[a.severity].push(a)
+  const newest = (a: Anomaly, b: Anomaly) => b.time - a.time
+  const items = (['high', 'medium', 'low'] as const).flatMap((s) => bySev[s].sort(newest).slice(0, cap)).sort(newest)
+  return { items, counts: severityCounts(list), total: list.length }
+}

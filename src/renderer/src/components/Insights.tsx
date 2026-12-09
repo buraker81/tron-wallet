@@ -6,8 +6,7 @@ import { planCost, type PlanInput } from '../../../shared/planner'
 import {
   ANOMALY_RULES,
   DEFAULT_ANOMALY_PARAMS,
-  severityCounts,
-  type Anomaly,
+  type AnomalyResult,
   type AnomalyParams,
   type Severity
 } from '../../../shared/anomaly'
@@ -64,7 +63,7 @@ export function Insights({
     const t = setTimeout(() => setApplied(params), 400)
     return () => clearTimeout(t)
   }, [params])
-  const [anoms, setAnoms] = useState<Anomaly[]>()
+  const [anoms, setAnoms] = useState<AnomalyResult>()
   const [advice, setAdvice] = useState<AdviceResult>()
   const [error, setError] = useState<string>()
   const [adviceError, setAdviceError] = useState<string>()
@@ -121,8 +120,8 @@ export function Insights({
 
   if (!from) return <div className="muted">Select an address.</div>
 
-  const counts = severityCounts(anoms ?? [])
-  const shown = (anoms ?? []).filter((a) => sev === 'all' || a.severity === sev)
+  const counts = anoms?.counts ?? { high: 0, medium: 0, low: 0 }
+  const shown = (anoms?.items ?? []).filter((a) => sev === 'all' || a.severity === sev)
   const ruleLabel = (r: string) => ANOMALY_RULES.find((x) => x.rule === r)?.label ?? r
   const inc = advice?.window.incoming
 

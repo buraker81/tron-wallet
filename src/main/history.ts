@@ -3,12 +3,13 @@
  * Plain java-tron nodes don't serve these endpoints, so a non-TronGrid active node falls back to the
  * built-in TronGrid host of the same network.
  */
+import { createHash } from 'node:crypto'
 import { TronWeb } from 'tronweb'
 import { activeNode, builtinNode, nodeHeaders, nodePolicy, nodeQueueKey, nodeUrl } from './nodes'
 import { checkedFetch, throttled } from './ratelimit'
 import { SUN, getNetwork, toBase58, tw } from './client'
 import { NETWORKS } from './networks'
-import { findTrc10, findTrc20 } from './tokens'
+import { findTrc10, findTrc20, tokensFor } from './tokens'
 import { fromRawUnits, trc10Id } from '../shared/units'
 import { ZERO_FEES, typeKey, type FeeSplit } from '../shared/txtypes'
 import type {
@@ -72,6 +73,8 @@ async function feeParams(): Promise<FeeParams> {
     permission: v('getUpdateAccountPermissionFee', 100_000_000)
   }
   if (list.length) paramCache.set(net, { at: Date.now(), p })
+  // fetch failed: keep using the last live values (stale) rather than the defaults
+  else if (hit) return hit.p
   return p
 }
 
@@ -278,6 +281,28 @@ export async function processRows(address: string, feed: Feed, rows: any[]): Pro
   if (feed !== 'all') return rows.map((d) => fromTrc20(address, d))
   const params = await feeParams()
   return rows.map((d) => fromTx(address, d, params))
+}
+
+/**
+ * Hash of every external input of `processRows` for a feed (ADR 0026): network, USDT contract, the listed tokens the
+ * feed looks up (TRC10 for `all`, TRC20 otherwise) and, for `all`, the chain fee parameters. Stored items are valid
+ * while it is unchanged. undefined = fee parameters unknown (offline and nothing cached): nothing may be stored.
+ */
+export async function processContext(feed: Feed): Promise<string | undefined> {
+  const net = getNetwork()
+  let fees: FeeParams | null = null
+  if (feed === 'all') {
+    await feeParams()
+    const hit = paramCache.get(net)
+    if (!hit) return undefined
+    fees = hit.p
+  }
+  const type = feed === 'all' ? 'trc10' : 'trc20'
+  const tokens = tokensFor(net)
+    .filter((t) => t.type === type)
+    .map((t) => [t.address, t.symbol, t.decimals])
+    .sort()
+  return createHash('sha1').update(JSON.stringify([net, NETWORKS[net].usdt, tokens, fees])).digest('hex')
 }
 
 /**

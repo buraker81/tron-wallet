@@ -3,7 +3,7 @@ import { permissionHealth } from '../../shared/permissionHealth'
 import { normalizeAbi } from '../../shared/abi'
 import type { Balances, BackupPreview, BackupSelection, MnemonicInfo, NetworkCheck, NetworkId, NodeConfig, NodeState, PublicKey, TokenConfig, TokenState, VaultStatus } from '../../shared/types'
 import { DEFAULT_OPS } from '../../shared/operations'
-import { DEFAULT_ANOMALY_PARAMS, detectAnomalies, severityCounts } from '../../shared/anomaly'
+import { DEFAULT_ANOMALY_PARAMS, capAnomalies, detectAnomalies, severityCounts } from '../../shared/anomaly'
 import { advise } from '../../shared/advisor'
 import { computeReminders } from '../../shared/reminders'
 import { paramsFromChain, rankSRs, type RankedSr } from '../../shared/voteModel'
@@ -664,7 +664,7 @@ export function installMockApi() {
       }, 80)
     },
     historyAnomalies: (_a: string, days: number, params: any) =>
-      wait(mockAnomalies(params).filter((a) => a.time >= Date.now() - days * 864e5), 120),
+      wait(capAnomalies(mockAnomalies(params).filter((a) => a.time >= Date.now() - days * 864e5)), 120),
     advice: (a: string) => {
       const b: Balances = balances[a] ?? bal(a, 0, 0, false)
       const window = totals(inRange(mergeFeeds(mockAll, mockTrc20), 30))

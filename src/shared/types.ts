@@ -1,7 +1,7 @@
 import type { FeeSplit } from './txtypes'
 import type { FeeBucket, Filters, Totals } from './historyData'
 import type { AbiEntry, AbiParam, ContractCallInput } from './abi'
-import type { Anomaly, AnomalyParams, AnomalyRule, Severity } from './anomaly'
+import type { Anomaly, AnomalyParams, AnomalyResult, AnomalyRule, Severity } from './anomaly'
 import type { ResourcePrices, Suggestion } from './advisor'
 import type { SrRewards } from './voteModel'
 import type { Reminder } from './reminders'
@@ -668,8 +668,8 @@ export interface Api {
   prices(): Promise<PriceResult>
   balanceHistory(address: string, days: number): Promise<BalanceHistory>
   txReceipt(txid: string): Promise<TxReceipt>
-  /** anomalies over the cached history in the last `days` days, newest first */
-  historyAnomalies(address: string, days: number, params?: Partial<AnomalyParams>): Promise<Anomaly[]>
+  /** anomalies over the cached history in the last `days` days: newest 300 per severity + counts / total of the range */
+  historyAnomalies(address: string, days: number, params?: Partial<AnomalyParams>): Promise<AnomalyResult>
   /** rows of the range + filters as CSV (accounting export) */
   historyExport(address: string, q: { days: number; filters: Filters; anomaly?: Partial<AnomalyParams> }): Promise<string>
   /** optimization suggestions (account state + last 30 days of cached history + resource prices) */

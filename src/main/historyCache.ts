@@ -15,7 +15,8 @@ import { BrowserWindow } from 'electron'
 import { dirname, join } from 'node:path'
 import { keysPath } from './key'
 import { getNetwork, tw } from './client'
-import { balanceHistory as fetchBalanceHistory, fetchRaw, processRows, rowTime, rowUid, type Feed } from './history'
+import { balanceHistory as fetchBalanceHistory, fetchRaw, processContext, processRows, rowTime, rowUid, type Feed } from './history'
+import { clearItems, createItemTables, loadFeedItems, storeItems } from './historyStore'
 import { listKeys, signableKeys } from './key'
 import { NETWORKS } from './networks'
 import { tokensFor } from './tokens'
@@ -36,7 +37,7 @@ import { ZERO_FEES } from '../shared/txtypes'
 import { CSV_HEADER, historyCsvLine } from '../shared/historyCsv'
 import { runYielding, sortStable, type Steps } from '../shared/chunked'
 import { checkSenders, knownBlacklisted } from './intel'
-import { DEFAULT_ANOMALY_PARAMS, detectAnomaliesSteps, severityCounts, type Anomaly, type AnomalyParams } from '../shared/anomaly'
+import { ANOMALY_CAP, DEFAULT_ANOMALY_PARAMS, capAnomalies, detectAnomaliesSteps, severityCounts, type Anomaly, type AnomalyParams, type AnomalyResult } from '../shared/anomaly'
 import type {
   BalanceHistory,
   HistoryFeedStatus,
@@ -86,6 +87,7 @@ function open(): DatabaseSync {
       PRIMARY KEY (network, address)
     );
   `)
+  createItemTables(db)
   return db
 }
 
@@ -263,10 +265,10 @@ interface Account {
   senders?: { version: number; list: string[] }
   /** senders of incoming USDT found blacklisted (W18), from the intel cache */
   blacklisted?: string[]
+  /** per feed: the processing context the stored items are valid for (absent = do not write new items) */
+  storeCtx: Partial<Record<Feed, string>>
 }
 const MAX_ACCOUNTS = 3
-/** rows parsed per step of a cold load; between steps the event loop runs (window messages, IPC) */
-const LOAD_BATCH = 250
 /** let pending events run (keeps the window responsive during long work in the main process) */
 const yieldNow = () => new Promise<void>((r) => setImmediate(r))
 const accounts = new Map<string, Account>()
@@ -284,24 +286,15 @@ async function account(network: string, address: string): Promise<Account> {
   if (pending) return pending
   const p = (async () => {
     const d = open()
-    const acc: Account = { version: 0, all: new Map(), tokens: new Map() }
-    // keyset pages of LOAD_BATCH rows, yielding between pages: a 100k-row account used to block the main process
-    // for seconds (Windows then marks the window "Not Responding")
-    const page = d.prepare(
-      'SELECT uid, raw FROM rows WHERE network=? AND address=? AND feed=? AND uid > ? ORDER BY uid LIMIT ' + LOAD_BATCH
-    )
+    const acc: Account = { version: 0, all: new Map(), tokens: new Map(), storeCtx: {} }
+    // processed items come from the `items` table (ADR 0026); only rows without a stored item are parsed and processed.
+    // Everything runs in slices with the event loop free in between (a 100k-row account used to block the main
+    // process for seconds and Windows then marked the window "Not Responding")
     for (const feed of ['all', 'trc20', 'usdt'] as Feed[]) {
       const target = feed === 'all' ? acc.all : acc.tokens
-      let after = ''
-      for (;;) {
-        const rows = page.all(network, address, feed, after) as any[]
-        if (!rows.length) break
-        const items = await processRows(address, feed, rows.map((r) => JSON.parse(r.raw)))
-        rows.forEach((r, i) => target.set(r.uid, items[i]))
-        after = rows[rows.length - 1].uid
-        await yieldNow()
-        if (rows.length < LOAD_BATCH) break
-      }
+      const ctx = await processContext(feed)
+      const r = await loadFeedItems(d, network, address, feed, ctx, (rows) => processRows(address, feed, rows), target, yieldNow)
+      if (r.writable) acc.storeCtx[feed] = ctx
     }
     // receipts: one query (the table stays small: at most RECEIPT_BUDGET new rows per sync)
     const rec = new Map((d.prepare('SELECT * FROM receipts WHERE network=?').all(network) as any[]).map((r) => [String(r.txid), r]))
@@ -330,6 +323,16 @@ async function addToAccount(network: string, address: string, feed: Feed, rows: 
   const items = await processRows(address, feed, rows)
   const target = feed === 'all' ? acc.all : acc.tokens
   rows.forEach((r, i) => target.set(rowUid(feed, r), items[i]))
+  // persist while the processing context is still the one the account was loaded with; otherwise the next cold load
+  // finds the rows without items and processes them
+  const want = acc.storeCtx[feed]
+  if (want && (await processContext(feed)) === want) {
+    try {
+      storeItems(open(), network, address, feed, rows.map((r) => rowUid(feed, r)), items)
+    } catch {
+      // the store is only a cache: raw rows stay the source of truth
+    }
+  }
   acc.version++
   acc.merged = undefined
   // anomalies are recomputed lazily; while a sync runs the previous result is kept (see accountAnomalies)
@@ -550,12 +553,13 @@ async function accountAnomalies(network: string, address: string, acc: Account, 
   return promise
 }
 
-/** Anomalies in the last `days` days, newest first. */
-export async function historyAnomalies(address: string, days: number, params?: Partial<AnomalyParams>): Promise<Anomaly[]> {
+/** Anomalies in the last `days` days: the newest ANOMALY_CAP per severity, plus counts over the whole range. */
+export async function historyAnomalies(address: string, days: number, params?: Partial<AnomalyParams>): Promise<AnomalyResult> {
   const network = getNetwork()
   const acc = await account(network, address)
   const from = Date.now() - days * 86_400_000
-  return (await accountAnomalies(network, address, acc, { ...DEFAULT_ANOMALY_PARAMS, ...params })).filter((a) => a.time >= from)
+  const list = (await accountAnomalies(network, address, acc, { ...DEFAULT_ANOMALY_PARAMS, ...params })).filter((a) => a.time >= from)
+  return capAnomalies(list, ANOMALY_CAP)
 }
 
 function keyLabels(): Map<string, string> {
@@ -644,6 +648,7 @@ export function clearHistory(address: string): void {
   for (const t of ['rows', 'sync', 'balance_days', 'balance_sync']) {
     d.prepare(`DELETE FROM ${t} WHERE network=? AND address=?`).run(network, address)
   }
+  clearItems(d, network, address)
 }
 
 // ---------- daily balances ----------
