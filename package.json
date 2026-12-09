@@ -19,7 +19,8 @@
     "dist:linux": "npm run build && electron-builder --linux",
     "test:shasta": "vitest run -c vitest.int.config.ts",
     "test:e2e": "playwright test",
-    "bench": "tsx bench/run.mts"
+    "bench": "tsx bench/run.mts",
+    "test:electron": "node e2e/electron-smoke.mjs"
   },
   "dependencies": {
     "@ledgerhq/hw-app-trx": "^6.38.0",

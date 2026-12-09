@@ -42,6 +42,7 @@ merge. Agents working in parallel do **not** edit this file (they report back; t
 | W22 message signing / verify, account name, explicit activation | 3bece03 |
 | W21 Ledger (vault key source, device signing, hash fallback) | merged |
 | W24 Ledger offline signing + message signing | e03455b |
+| W35 IPC hardening (schemas for 121 channels, sender check, pinned webPreferences) · W36 test reliability (electron stub, `npm run check`) · real-Electron IPC smoke | merged |
 | W32 spending policies (+ contact age from the vault) | merged |
 | W33 recurring payments (templates, due list, prepare send / batch, paid matching) | merged |
 | W34 contacts import / export, notes + tags, shared label precedence | 7b5b5c5 |

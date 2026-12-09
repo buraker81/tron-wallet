@@ -78,6 +78,9 @@ Local, git-ignored files next to `keys.json`: `nodes.json`, `tokens.json`, `cont
   Chrome). Run it after UI changes.
 - Main-process blocking: `npm run bench` (`bench/`, synthetic 100k-row account in git-ignored `bench/.data/`,
   longest event-loop block per IPC call; target < 100 ms). Long pure work runs sliced via `src/shared/chunked.ts`.
+- `npm run check` = build + unit + e2e. `npm run test:electron` drives the real Electron app (after a build) through
+  every tab and fails on any IPC call rejected by `src/main/ipcSchema.ts`: run it after adding / changing an IPC
+  channel (every channel needs a schema; dev startup throws without one).
 - Backend: `npm run test:shasta` (vitest, `test-int/`, network, read-only: builds and estimates txs, never broadcasts;
   scratch data files via env in `test-int/setup.ts`). Ad-hoc: small `npx tsx` scripts importing `src/main/*.ts` against Shasta (genesis account
   `TXyZjVcYurrbE43b2MfMtN34uA3tJL85zy` has resources and history; build txs without broadcasting). No funded key is
