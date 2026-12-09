@@ -339,7 +339,8 @@ Vault → **ledger**: connect a Ledger with the TRON app open, list addresses (`
 device shows it). Ledger keys store only address + path; they sign like any key (automatic signer pick, multisig),
 on the device: a bar asks you to confirm there. The signature is checked against the address (wrong device / seed is
 rejected). Memos need "allow data", contract calls "allow contract data" in the TRON app, otherwise hash signing is
-used when enabled. Not supported yet: offline (cold) signing and message signing with a Ledger. Linux needs the
+used when enabled. Offline (cold) signing and message signing (TIP-191) also work with a Ledger key; a device
+signature is verified against the address before it is returned. Linux needs the
 Ledger udev rules. Ledger keys are skipped in backups (nothing secret to back up).
 
 ## Messages and account extras
