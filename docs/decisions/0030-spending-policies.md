@@ -58,8 +58,7 @@ spend log. Equal to the limit is allowed.
 
 Table `spend_log(txid, network, owner, unit, raw, at)` in `cache.sqlite`, written when this app **broadcasts** (the shared
 `broadcast()`), one row per moved unit. The window is the last 24 h rolling. Pending partially signed txs count when they are
-finally broadcast. If the database is unavailable, an in-memory list is used (policy then resets on restart: fail open on that
-one point, noted in the UI is not needed, the file is always creatable next to the vault).
+finally broadcast. If the database cannot be opened, an in-memory list is used (the limit then forgets the past on restart).
 
 ### Enforcement points (main, before any signature)
 
@@ -82,8 +81,15 @@ loosening delay) it is stored as `pending` with `effectiveAt = now + coolDownHou
 **current** policy). A later tightening also tightens the pending target. Pending applies lazily at the next read. Cancelling a
 pending change needs no password. The loosening delay is itself protected by the same rule (lowering it is a loosening).
 
-Contact age for `newRecipientHours` comes from the contact id (`c_<base36 time>...`); ids that do not parse use a first-seen
-record in `spend_log`'s sibling table `recipient_seen`, written the first time the recipient is evaluated.
+Contact age for `newRecipientHours` comes from the contact id (`c_<base36 time>...`); ids that do not parse (imports) use a
+first-seen record (table `recipient_seen`, written the first time the recipient is evaluated), so such a contact waits the
+cool-down after its first payment attempt. The rule only concerns contacts: an address that is no contact is not delayed by it
+(combine with allowlist-only to cover those).
+
+### UI
+
+A `policies` tab in the security group (next to permissions: both decide what the account can do). It works in offline mode
+(local only). Editing happens in a form that starts from the current rules and shows whether the change tightens or loosens.
 
 ### Not decided here
 

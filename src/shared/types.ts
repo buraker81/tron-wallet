@@ -11,6 +11,38 @@ import type { LedgerConfig } from './ledger'
 import type { TxLookup } from './txlookup'
 import type { ImportPreview, ImportResult } from './contactsIo'
 import type { CheckupResult } from './checkup'
+import type { Policy, PolicyReason, PolicyState } from './policies'
+
+/** W32: an asset a policy limit can be set for */
+export interface PolicyUnit {
+  unit: string
+  symbol: string
+  decimals: number
+}
+
+/** W32: policy of one account on the current network, as the policies tab shows it */
+export interface PolicyStatus {
+  address: string
+  network: NetworkId
+  /** vault locked: policies cannot be read or changed */
+  locked: boolean
+  vaultExists: boolean
+  state: PolicyState
+  /** what this app broadcast from the account in the last 24 h, per asset (raw units) */
+  spent24h: { unit: string; symbol: string; decimals: number; raw: string }[]
+  /** assets a limit can be set for (TRX and the listed tokens) */
+  units: PolicyUnit[]
+}
+
+/** W32: verdict for a tx that has not been signed yet */
+export interface PolicyCheck {
+  /** the account has an active policy and the tx moves value */
+  active: boolean
+  block: PolicyReason[]
+  confirm: PolicyReason[]
+}
+
+export type { Policy, PolicyReason, PolicyState }
 
 export interface AdviceResult {
   suggestions: Suggestion[]
@@ -747,6 +779,14 @@ export interface Api {
   advice(address: string): Promise<AdviceResult>
   /** W31: security checkup over every signable account (cached 10 min; `fresh` re-reads), ADR 0029 */
   checkup(fresh?: boolean): Promise<CheckupResult>
+  /** W32: spending policy of an account on the current network (ADR 0030) */
+  policyStatus(address: string): Promise<PolicyStatus>
+  /** W32: set the policy; needs the vault password. Tightening applies now, loosening after the cool-down */
+  policySave(address: string, policy: Policy, password: string): Promise<PolicyStatus>
+  /** W32: drop a scheduled loosening */
+  policyCancelPending(address: string): Promise<PolicyStatus>
+  /** W32: what the policy says about an action (same builder and rules main applies before signing) */
+  policyCheck(action: TxAction, id: number, args: unknown[], opts?: TxOptions): Promise<PolicyCheck>
   inspectTx(json: string): Promise<TxSummary>
   /** W11: offline mode (no node / price / history requests while on), persisted */
   getOffline(): Promise<OfflineStatus>

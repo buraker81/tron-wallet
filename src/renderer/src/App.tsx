@@ -43,6 +43,7 @@ import { Lookup, type LookupRequest } from './components/Lookup'
 import { parseTxRef } from '../../shared/txlookup'
 import { Checkup } from './components/Checkup'
 import type { CheckupFix } from '../../shared/checkup'
+import { Policies } from './components/Policies'
 
 // tab groups (ADR 0014): the single source of truth for the tab bar, Cmd/Ctrl+1..9 and the palette
 const GROUPS = [
@@ -50,7 +51,7 @@ const GROUPS = [
   { id: 'stake', tabs: ['stake', 'delegate', 'vote'] },
   { id: 'tools', tabs: ['contract', 'approvals', 'governance', 'sign-tx', 'lookup', 'messages'] },
   { id: 'records', tabs: ['history', 'insights'] },
-  { id: 'security', tabs: ['checkup', 'permissions', 'migrate'] }
+  { id: 'security', tabs: ['checkup', 'permissions', 'policies', 'migrate'] }
 ] as const
 type Tab = (typeof GROUPS)[number]['tabs'][number]
 const TABS: Tab[] = GROUPS.flatMap((g) => [...g.tabs])
@@ -616,7 +617,7 @@ export default function App() {
   const showOnboarding = !!vault && ((keys.length === 0 && !onboardingDismissed) || onboardingOpen)
   const steps = onboardingSteps({ vault, keys, network, mainnetKey, openVault: setVaultModal, openNodes: () => setShowNodes(true) })
   /** tabs that work without a node (cold signing); every other tab is replaced by an offline empty state */
-  const offlineBlocked = !!offline && tab !== 'sign-tx' && tab !== 'messages'
+  const offlineBlocked = !!offline && tab !== 'sign-tx' && tab !== 'messages' && tab !== 'policies'
 
   const activeNode = nodes?.nodes.find((n) => n.id === nodes.selected[network])
   const activeCheck = activeNode ? checks[activeNode.id] : undefined
@@ -916,6 +917,7 @@ export default function App() {
                   <Insights from={selected} keys={keys} network={network} onTab={(t) => setTab(t as Tab)} balances={bal} reminders={reminders} onOpenReminder={openReminder} />
                 )}
                 {!offlineBlocked && tab === 'checkup' && <Checkup network={network} vaultKey={checkupKey} onFix={openFix} />}
+                {!offlineBlocked && tab === 'policies' && <Policies from={selected} network={network} vaultKey={checkupKey} />}
                 {!offlineBlocked && tab === 'permissions' && <Permissions from={selected} network={network} {...common} />}
                 {!offlineBlocked && tab === 'governance' && <Governance from={selected} network={network} />}
                 {!offlineBlocked && tab === 'approvals' && <Approvals from={selected} tokens={tokens} network={network} {...common} />}

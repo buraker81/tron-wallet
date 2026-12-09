@@ -588,3 +588,10 @@ hr.rule { border: 0; border-top: 1px solid var(--line); width: 100%; margin: 12p
 .rec-item { border: 1px solid var(--line); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
 .rec-item .row { flex-wrap: wrap; }
 .rec-batch { border: 1px solid var(--line); padding: 6px 10px; gap: 10px; }
+/* spending policies (W32) */
+.policy-lines { margin: 4px 0; padding-left: 18px; }
+.policy-table { border-collapse: collapse; width: 100%; }
+.policy-table th, .policy-table td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; font-weight: normal; }
+.policy-table th { color: var(--muted); font-size: 11.5px; }
+.policy-table input { width: 100%; box-sizing: border-box; }
+.guard-confirm input[type="text"], .guard-confirm input:not([type]) { margin-left: 8px; }

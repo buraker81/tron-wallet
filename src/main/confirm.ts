@@ -23,3 +23,20 @@ export async function confirmSigning(tx: any, network: NetworkId): Promise<void>
   const r = win ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts)
   if (r.response !== 1) throw new Error('Cancelled in the confirmation dialog')
 }
+
+/** Native confirmation for a spending-policy "confirm above" rule (W32). Runs on every network. */
+export async function confirmPolicy(reasons: string[]): Promise<void> {
+  const opts = {
+    type: 'warning' as const,
+    title: 'Spending policy',
+    message: 'This transaction needs your confirmation',
+    detail: reasons.join('\n'),
+    buttons: ['Cancel', 'Confirm'],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true
+  }
+  const win = BrowserWindow.getFocusedWindow()
+  const r = win ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts)
+  if (r.response !== 1) throw new Error('Cancelled in the spending policy dialog')
+}

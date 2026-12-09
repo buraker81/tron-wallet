@@ -1,7 +1,8 @@
 import { Fragment, useContext, useEffect, useState, type ReactNode } from 'react'
-import type { FeeEstimate, NetworkId, RecipientCheck, SafetyFinding, TxAction, TxOptions } from '../../../shared/types'
+import type { FeeEstimate, NetworkId, PolicyCheck, RecipientCheck, SafetyFinding, TxAction, TxOptions } from '../../../shared/types'
 import { needsConfirm, SEVERITY_RANK, type SendKind } from '../../../shared/sendSafety'
 import { assessAmount } from '../../../shared/review'
+import { CONFIRM_PHRASE } from '../../../shared/policies'
 import { pickSigners } from '../../../shared/signers'
 import { buildLabels } from '../../../shared/labels'
 import { TxContext, fmt, permissionFor, short } from '../ui'
@@ -86,8 +87,12 @@ export function ReviewModal({
   const [est, setEst] = useState<FeeEstimate>()
   const [estErr, setEstErr] = useState<string>()
   const [ticked, setTicked] = useState(false)
+  const [policy, setPolicy] = useState<PolicyCheck>()
+  const [policyErr, setPolicyErr] = useState<string>()
+  const [typed, setTyped] = useState('')
   const needsCheck = !!(review.to && review.kind && from)
   const needsEst = !!(review.args && from && !review.broadcast)
+  const needsPolicy = needsEst
 
   useEffect(() => {
     if (!from) return
@@ -95,6 +100,7 @@ export function ReviewModal({
       window.api.checkRecipient(from.address, review.to, review.kind, review.tokenId).then(setCheck, (e) => setCheckErr(e.message))
     }
     if (review.args && !review.broadcast) {
+      window.api.policyCheck(review.action as TxAction, from.id, review.args, review.opts).then(setPolicy, (e) => setPolicyErr(e.message))
       window.api.estimateTx(review.action as TxAction, from.id, review.args, review.opts).then(setEst, (e) => setEstErr(e.message))
     }
   }, [])
@@ -104,10 +110,12 @@ export function ReviewModal({
     ...(review.findings ?? []),
     ...(review.amount && review.asset ? assessAmount(Number(review.amount), review.balance ?? null, review.asset) : [])
   ].sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity])
-  const loading = (needsCheck && !check && !checkErr) || (needsEst && !est && !estErr)
+  const loading = (needsCheck && !check && !checkErr) || (needsEst && !est && !estErr) || (needsPolicy && !policy && !policyErr)
   const needs = needsConfirm(findings)
   const addressConfirm = findings.some((f) => f.needsConfirm && ADDRESS_RULES.has(f.rule))
-  const ok = !loading && (!needs || ticked)
+  const blocked = (policy?.block.length ?? 0) > 0
+  const needsPhrase = !blocked && (policy?.confirm.length ?? 0) > 0
+  const ok = !loading && !blocked && (!needs || ticked) && (!needsPhrase || typed.trim().toLowerCase() === CONFIRM_PHRASE)
 
   // one precedence for every label (shared/labels.ts): own key > contact > watch-only
   const toKey = review.to ? keys.find((k) => k.address === review.to) : undefined
@@ -204,6 +212,25 @@ export function ReviewModal({
                 <span>{f.message}</span>
               </div>
             ))}
+            {policyErr && <div className="muted small">spending policy not checked here ({policyErr}); it is still enforced before signing</div>}
+            {policy?.block.map((r, i) => (
+              <div key={`pb${i}`} className="guard-item high" data-testid="policy-block">
+                <span className="guard-tag">policy</span>
+                <span>blocked: {r.message}</span>
+              </div>
+            ))}
+            {policy?.confirm.map((r, i) => (
+              <div key={`pc${i}`} className="guard-item medium" data-testid="policy-confirm">
+                <span className="guard-tag">policy</span>
+                <span>{r.message}</span>
+              </div>
+            ))}
+            {needsPhrase && (
+              <label className="guard-confirm">
+                <span>type "{CONFIRM_PHRASE}" to continue</span>
+                <input aria-label="policy confirmation phrase" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
+              </label>
+            )}
             {needs && (
               <label className="guard-confirm">
                 <input type="checkbox" checked={ticked} onChange={(e) => setTicked(e.target.checked)} />
@@ -216,7 +243,7 @@ export function ReviewModal({
               cancel
             </button>
             <button className={mainnet ? 'danger' : 'primary'} disabled={!ok} onClick={() => onDecision(true)}>
-              {loading ? 'checking…' : 'confirm and sign'}
+              {loading ? 'checking…' : blocked ? 'blocked by policy' : 'confirm and sign'}
             </button>
           </div>
         </div>

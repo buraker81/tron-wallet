@@ -5,6 +5,11 @@ import type { Balances, BackupPreview, BackupSelection, MnemonicInfo, NetworkChe
 import { DEFAULT_OPS } from '../../shared/operations'
 import { DEFAULT_ANOMALY_PARAMS, capAnomalies, detectAnomalies, severityCounts } from '../../shared/anomaly'
 import { advise } from '../../shared/advisor'
+import {
+  DAY_MS, emptyPolicy, evaluate, requestChange, sanitizePolicy, settle,
+  type Intent, type Policy, type PolicyState, type SpendRecord
+} from '../../shared/policies'
+import { toRawUnits } from '../../shared/units'
 import { runCheckup, type AccountFacts, type CheckupResult } from '../../shared/checkup'
 import { computeReminders, sortReminders } from '../../shared/reminders'
 import { addDays, localYmd, recurringReminders, validateInput, type RecurringInput, type RecurringTemplate } from '../../shared/recurring'
@@ -240,6 +245,54 @@ const tx = async (...args: any[]) => {
 }
 const plainTx = () => wait({ txid: Math.random().toString(16).slice(2).padEnd(64, 'a'), ok: Math.random() > 0.3, message: 'CONTRACT_VALIDATE_ERROR: balance is not sufficient' }, 400)
 
+
+// ---- W32: spending policies (same pure rules as main; account #1 has a 100 TRX per day limit) ----
+const mockPolicies: Record<string, PolicyState> = {
+  [fileKeys[0].address]: { current: { ...emptyPolicy(), dailyMax: { TRX: '100' }, confirmAbove: { TRX: '50' } } }
+}
+const mockSpent: Record<string, SpendRecord[]> = {}
+const mockPolicyUnits = () => [
+  { unit: 'TRX', symbol: 'TRX', decimals: 6 },
+  ...tokenState.tokens.filter((t) => t.network === network).map((t) => ({ unit: `${t.type}:${t.address}`, symbol: t.symbol, decimals: t.decimals }))
+]
+const mockPolicyIntent = (action: string, args: any[]): Intent => {
+  if (action === 'sendTrx') return { moves: [{ kind: 'trx', unit: 'TRX', symbol: 'TRX', decimals: 6, raw: toRawUnits(args[1], 6), to: args[0] }] }
+  if (action === 'sendToken') {
+    const t = tokenState.tokens.find((x) => x.id === args[0])
+    if (t) return { moves: [{ kind: t.type, unit: `${t.type}:${t.address}`, symbol: t.symbol, decimals: t.decimals, raw: toRawUnits(args[2], t.decimals), to: args[1] }] }
+  }
+  return { moves: [] }
+}
+const mockPolicyVerdict = (id: number, action: string, args: any[]) => {
+  const owner = [...fileKeys, ...vaultKeys].find((k) => k.id === id)?.address ?? ''
+  const intent = mockPolicyIntent(action, args)
+  const st = mockPolicies[owner] && settle(mockPolicies[owner], Date.now())
+  if (st) mockPolicies[owner] = st
+  if (!st || !intent.moves.length) return { owner, intent, active: false, block: [], confirm: [] }
+  const own = [...fileKeys, ...vaultKeys].filter((k) => k.canSign).map((k) => k.address)
+  const contacts = mockContactsFor().map((c) => ({ address: c.address, addedAt: Date.now() - 1000 * 3_600_000 }))
+  const v = evaluate(st.current, intent, { now: Date.now(), spent: mockSpent[owner] ?? [], own, contacts })
+  return { owner, intent, active: true, ...v }
+}
+/** reject like main does, record the spend when the tx went through */
+const policyGated = <T extends { ok?: boolean }>(action: string, id: number, args: any[], run: () => Promise<T>): Promise<T> => {
+  const v = mockPolicyVerdict(id, action, args)
+  if (v.block.length) return Promise.reject(new Error(`Spending policy blocks this transaction: ${v.block.map((r) => r.message).join('; ')}`))
+  return run().then((r) => {
+    if (r.ok) {
+      for (const m of v.intent.moves) if (m.raw !== null) (mockSpent[v.owner] ??= []).push({ unit: m.unit, raw: m.raw.toString(), at: Date.now() })
+    }
+    return r
+  })
+}
+const mockPolicyStatus = (address: string) => {
+  const units = mockPolicyUnits()
+  const state = (mockPolicies[address] = settle(mockPolicies[address] ?? { current: emptyPolicy() }, Date.now()))
+  const totals = new Map<string, bigint>()
+  for (const r of mockSpent[address] ?? []) if (r.at > Date.now() - DAY_MS) totals.set(r.unit, (totals.get(r.unit) ?? 0n) + BigInt(r.raw))
+  const spent24h = [...totals].map(([unit, raw]) => ({ unit, symbol: units.find((u) => u.unit === unit)?.symbol ?? unit, decimals: units.find((u) => u.unit === unit)?.decimals ?? 0, raw: raw.toString() }))
+  return { address, network, locked: !vault.unlocked, vaultExists: vault.exists, state, spent24h, units }
+}
 
 // ---- mock history: ~140 txs over ~100 days, deterministic ----
 const ME = 'TXyZjVcYurrbE43b2MfMtN34uA3tJL85zy'
@@ -1134,7 +1187,24 @@ export function installMockApi() {
       return wait(undefined, 0)
     },
     sendNft: tx,
-    sendTrx: tx, sendToken: tx, stake: tx, unstake: tx, withdrawUnfrozen: tx, vote: tx, updatePermissions: tx,
+    sendTrx: (id: number, to: string, amount: number, opts?: any) => policyGated('sendTrx', id, [to, amount], () => tx(id, to, amount, opts)),
+    sendToken: (id: number, tokenId: string, to: string, amount: string, opts?: any) => policyGated('sendToken', id, [tokenId, to, amount], () => tx(id, tokenId, to, amount, opts)),
+    policyStatus: (address: string) => wait(mockPolicyStatus(address)),
+    policySave: (address: string, desired: Policy, password: string) => {
+      if (password === 'wrong') return Promise.reject(new Error('Wrong password'))
+      const policy = sanitizePolicy(desired)
+      mockPolicies[address] = requestChange(settle(mockPolicies[address] ?? { current: emptyPolicy() }, Date.now()), policy, Date.now())
+      return wait(mockPolicyStatus(address), 300)
+    },
+    policyCancelPending: (address: string) => {
+      if (mockPolicies[address]) mockPolicies[address] = { current: mockPolicies[address].current }
+      return wait(mockPolicyStatus(address))
+    },
+    policyCheck: (action: string, id: number, args: any[]) => {
+      const { active, block, confirm } = mockPolicyVerdict(id, action, args)
+      return wait({ active, block, confirm }, 100)
+    },
+    stake: tx, unstake: tx, withdrawUnfrozen: tx, vote: tx, updatePermissions: tx,
     explorerUrl: (id: string) => wait(`https://shasta.tronscan.org/#/transaction/${id}`)
   }
   // offline mode: everything that would reach a node fails like in main (ADR 0011)

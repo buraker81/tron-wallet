@@ -8,6 +8,7 @@
  * signed elsewhere (TronWeb, wallet-cli) and brought back.
  */
 import { markSent } from './sentTxs'
+import { enforceTx, recordTxSpend } from './policies'
 import { confirmSigning } from './confirm'
 import { TronWeb, utils } from 'tronweb'
 import { getAddress, getKey, listKeys } from './key'
@@ -96,6 +97,7 @@ async function broadcast(t: TronWeb, tx: any): Promise<TxResult> {
   markSent(tx.txID) // live alerts: a tx this app sends is not "sent outside this app"
   const res: any = await t.trx.sendRawTransaction(tx)
   const txid = res?.txid ?? res?.transaction?.txID ?? tx.txID
+  if (res?.result) recordTxSpend(tx) // daily spending limit (W32)
   return res?.result ? { txid, ok: true } : { txid, ok: false, message: nodeMessage(res, 'Broadcast failed') }
 }
 
@@ -124,6 +126,7 @@ export async function execute(
   const owner = getAddress(id)
   let tx = await build(t, owner)
   tx = await prepare(t, tx, opts)
+  await enforceTx(tx) // spending policy (W32): before the native dialog and any signature
   await confirmSigning(tx, getNetwork())
   // one permission lookup serves signer choice, signer checks and the weight
   const w = await signWeight(t, tx).catch((e: Error) => {
@@ -312,6 +315,7 @@ async function signLocal(json: string, signerIds: number[]): Promise<{ json: str
   if (signerIds.length === 0) throw new Error('Pick at least one signer')
   const tx = parseTx(json)
   if (tx.raw_data.expiration <= Date.now()) throw new Error('Transaction has expired')
+  await enforceTx(tx) // enforced offline too: the policy store, contacts and spend log are local (ADR 0030)
   const signed = new Set(recoverSigners(tx))
   for (const id of new Set(signerIds)) {
     const ledger = listKeys().find((k) => k.id === id && k.source === 'ledger' && k.ledger)
@@ -337,6 +341,7 @@ export async function signTx(json: string, signerIds: number[]): Promise<{ json:
   const t = tw()
   let tx = parseTx(json)
   if (tx.raw_data.expiration <= Date.now()) throw new Error('Transaction has expired')
+  await enforceTx(tx)
   await confirmSigning(tx, getNetwork())
   tx = (await signWith(t, tx, signerIds)).tx
   const summary = await summarize(t, tx)
@@ -348,6 +353,7 @@ export async function broadcastTx(json: string): Promise<TxResult> {
   const t = tw()
   const tx = parseTx(json)
   if (tx.raw_data.expiration <= Date.now()) throw new Error('Transaction has expired')
+  await enforceTx(tx) // a tx signed elsewhere is checked before this app sends it
   const r = await broadcast(t, tx)
   if (r.ok) inboxRemove(tx.txID)
   return r

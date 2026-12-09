@@ -13,6 +13,7 @@ import { promisify } from 'node:util'
 import { TronWeb, utils } from 'tronweb'
 import type { BackupData, BackupKeyEntry, BackupPreview, KeySource, MnemonicInfo, VaultStatus } from '../shared/types'
 import { parseHdIndex } from '../shared/hd'
+import type { PolicyState } from '../shared/policies'
 
 const scrypt = promisify(scryptCb) as (pw: string, salt: Buffer, len: number, opts: object) => Promise<Buffer>
 const ethers: any = (utils as any).ethersUtils
@@ -52,6 +53,8 @@ interface VaultData {
   pq?: unknown
   /** minutes of inactivity before the vault locks (stored encrypted: a file edit can't stretch it) */
   autoLockMinutes?: number
+  /** W32 spending policies by `<network>:<address>` (ADR 0030), encrypted so a file edit can't loosen them */
+  policies?: Record<string, PolicyState>
 }
 
 interface VaultFile {
@@ -101,6 +104,23 @@ export function setAutoLock(minutes: number): VaultStatus {
   touch()
   onChange()
   return status()
+}
+
+/** Where vault.json lives (the policy hint file sits next to it). */
+export const currentVaultPath = (): string => pathFn()
+
+/** Spending policies (W32). undefined while the vault is locked. */
+export function readPolicies(): Record<string, PolicyState> | undefined {
+  if (!session) return undefined
+  touch()
+  return session.data.policies ?? {}
+}
+
+/** Replace the stored policies (vault must be unlocked). */
+export function writePolicies(p: Record<string, PolicyState>): void {
+  const s = requireUnlocked()
+  s.data.policies = p
+  save()
 }
 
 function requireUnlocked(): { key: Buffer; file: VaultFile; data: VaultData } {

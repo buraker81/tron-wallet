@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain, Menu, session, shell } from 'electron'
 import { dirname, join } from 'node:path'
 import { existsSync, mkdirSync } from 'node:fs'
-import { listKeys, keysPath, loadFileKeys } from './key'
+import { getAddress, listKeys, keysPath, loadFileKeys } from './key'
 import * as vault from './vault'
 import * as backup from './backup'
 import * as tron from './tron'
@@ -22,6 +22,8 @@ import * as tokens from './tokens'
 import { contractAbi, contractRead } from './contract'
 import { approvals } from './approvals'
 import { checkup } from './checkup'
+import * as policies from './policies'
+import { tw } from './client'
 import { governance } from './governance'
 import * as messages from './messages'
 import { lookupTx } from './txlookup'
@@ -211,6 +213,13 @@ app.whenReady().then(() => {
   handle('historyExport', historyCache.historyExport)
   handle('advice', insights.advice)
   handle('checkup', checkup)
+  handle('policyStatus', policies.policyStatus)
+  handle('policySave', policies.policySave)
+  handle('policyCancelPending', policies.policyCancelPending)
+  handle('policyCheck', async (action: any, id: number, args: any[], opts: any) => {
+    if (!tron.BUILDERS[action as keyof typeof tron.BUILDERS]) throw new Error(`Unknown action: ${action}`)
+    return policies.checkTx(await tron.BUILDERS[action as keyof typeof tron.BUILDERS](tw(), getAddress(id), args ?? [], opts))
+  })
   handle('historySync', historyCache.syncHistory)
   handle('historyStop', historyCache.stopHistorySync)
   handle('historyClear', historyCache.clearHistory)
