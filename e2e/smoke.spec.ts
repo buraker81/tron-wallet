@@ -52,11 +52,15 @@ test('command palette opens, filters and navigates', async ({ page }) => {
   await expect(input).toBeHidden()
 })
 
-test('theme toggle flips the theme', async ({ page }) => {
+test('theme switch in settings flips the theme', async ({ page }) => {
   await open(page)
   const read = () => page.evaluate(() => document.documentElement.outerHTML.slice(0, 200) + document.body.className)
   const before = await read()
-  await page.getByTitle('Toggle light / dark theme').click()
+  // the theme switch lives in the settings modal (W18)
+  await page.getByRole('button', { name: 'settings', exact: true }).click()
+  const appearance = page.locator('.set-sec', { has: page.getByRole('heading', { name: 'appearance' }) })
+  const off = appearance.locator('button:not(.on)')
+  await off.click()
   expect(await read()).not.toBe(before)
 })
 
