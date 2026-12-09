@@ -32,7 +32,6 @@ Electron dev start clean.
 
 - Review modal for the other forms (stake, delegate, vote, contract, permissions); today send-trx / send-token / batch.
 
-- Portfolio: optionally count staked / unstaking TRX.
 
 - Contract tab extras: tuples / nested arrays, ABI fetch from chain, raw tx JSON builder.
 
