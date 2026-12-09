@@ -8,6 +8,8 @@ import { estimateTx } from '../src/main/estimate'
 import { contractRead } from '../src/main/contract'
 import { approvals } from '../src/main/approvals'
 import { checkNode } from '../src/main/nodes'
+import { srRewards } from '../src/main/srRewards'
+import { aprFor, optimize } from '../src/shared/voteModel'
 import { fetchRaw, processRows } from '../src/main/history'
 import { detectAnomalies } from '../src/shared/anomaly'
 import { mergeFeeds, totals } from '../src/shared/historyData'
@@ -33,6 +35,23 @@ describe('shasta reads', () => {
   it('an unused address is not activated', async () => {
     const b = await balances(fresh())
     expect(b.activated).toBe(false)
+  })
+
+  it('srRewards: SRs with rank, brokerage, params and finite APR numbers (W12)', async () => {
+    const r = await srRewards(true)
+    expect(r.srs.length).toBeGreaterThan(0)
+    expect(r.srs[0].rank).toBe(1)
+    expect(r.params.voteRewardTrx).toBeGreaterThan(0)
+    expect(r.params.blocksPerDay).toBeGreaterThan(0)
+    const withB = r.srs.filter((s) => s.brokerage !== undefined)
+    expect(withB.length).toBeGreaterThan(0)
+    for (const s of withB.slice(0, 5)) {
+      const apr = aprFor(r.params, r.srs, s.address)!
+      expect(Number.isFinite(apr)).toBe(true)
+      expect(apr).toBeGreaterThanOrEqual(0)
+    }
+    const o = optimize(r.params, r.srs, { power: 10_000, maxSRs: 5, maxShare: 0.5, keepCurrent: false, current: {} })
+    expect(Number.isFinite(o.suggestedDaily)).toBe(true)
   })
 
   it('SRs, permissions, delegations, rewards', async () => {

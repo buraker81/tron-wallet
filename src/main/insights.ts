@@ -10,6 +10,9 @@ import type { AdviceResult } from '../shared/types'
 import { getPermissions } from './tron'
 import { listKeys } from './key'
 import { permissionHealth } from '../shared/permissionHealth'
+import { srRewards } from './srRewards'
+import { voteAdvice } from '../shared/voteModel'
+import type { Balances } from '../shared/types'
 
 const WINDOW_DAYS = 30
 
@@ -40,6 +43,7 @@ export async function advice(address: string): Promise<AdviceResult> {
   ])
   const suggestions = advise({ balances: b, rewards, delegation, window, windowDays: WINDOW_DAYS, prices: pr })
   suggestions.push(...(await permissionSuggestions(address)))
+  suggestions.push(...(await voteSuggestions(b)))
   return {
     suggestions,
     windowDays: WINDOW_DAYS,
@@ -61,6 +65,33 @@ async function permissionSuggestions(address: string): Promise<Suggestion[]> {
         detail: f.detail,
         tab: 'permissions' as const
       }))
+  } catch {
+    return []
+  }
+}
+
+/** W12: the current vote split earns notably less than the optimizer's default split (an estimate, ADR 0012). */
+async function voteSuggestions(b: Balances): Promise<Suggestion[]> {
+  try {
+    if (b.votes.length === 0 || b.tronPower < 1) return []
+    const a = voteAdvice({
+      power: b.tronPower,
+      current: Object.fromEntries(b.votes.map((v) => [v.address, v.count])),
+      rewards: await srRewards()
+    })
+    if (!a) return []
+    const f = (n: number) => (Math.round(n * 100) / 100).toLocaleString('en-US')
+    return [
+      {
+        id: 'vote-split',
+        kind: 'action',
+        title: 'vote split earns less than the optimum',
+        detail:
+          `estimated ${f(a.currentDaily)} trx/day now vs ${f(a.suggestedDaily)} trx/day with the optimizer's split ` +
+          `(10 SRs, max 25 % each). an estimate from chain parameters and brokerage, not a guarantee; a vote replaces all votes.`,
+        tab: 'vote'
+      }
+    ]
   } catch {
     return []
   }

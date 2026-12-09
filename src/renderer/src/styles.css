@@ -191,7 +191,7 @@ div.warn { color: var(--warn); background: var(--warn-bg); border-left: 2px soli
 
 /* ---------- vote list ---------- */
 .sr-list { max-height: 340px; overflow-y: auto; border: 1px solid var(--line); background: var(--field); }
-.sr-row { display: grid; grid-template-columns: 1fr 140px 150px 90px; gap: 12px; align-items: center; padding: 4px 12px; border-bottom: 1px solid var(--line-soft); }
+.sr-row { display: grid; grid-template-columns: 1fr 140px 190px 70px 90px; gap: 12px; align-items: center; padding: 4px 12px; border-bottom: 1px solid var(--line-soft); }
 .sr-row:hover { background: var(--bg); }
 .sr-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vote-input { width: 90px; text-align: right; }

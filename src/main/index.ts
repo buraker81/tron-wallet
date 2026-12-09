@@ -10,6 +10,7 @@ import { estimateTx } from './estimate'
 import * as hist from './history'
 import * as historyCache from './historyCache'
 import * as insights from './insights'
+import { srRewards } from './srRewards'
 import * as live from './live'
 import * as alerts from './alerts'
 import * as prices from './prices'
@@ -154,6 +155,7 @@ app.whenReady().then(() => {
   handle('setNetwork', tron.setNetwork)
   handle('balances', tron.balances)
   handle('listSRs', tron.listSRs)
+  handle('srRewards', (force?: boolean) => srRewards(force))
   handle('getPermissions', tron.getPermissions)
   handle('sendTrx', tron.sendTrx)
   handle('sendToken', tron.sendToken)

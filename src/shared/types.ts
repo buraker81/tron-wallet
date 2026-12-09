@@ -3,6 +3,7 @@ import type { FeeBucket, Filters, Totals } from './historyData'
 import type { ContractCallInput } from './abi'
 import type { Anomaly, AnomalyParams, AnomalyRule, Severity } from './anomaly'
 import type { ResourcePrices, Suggestion } from './advisor'
+import type { SrRewards } from './voteModel'
 import type { LiveAlert, LiveAlertSettings } from './liveAlerts'
 
 export interface AdviceResult {
@@ -479,6 +480,8 @@ export interface Api {
   setNetwork(n: NetworkId): Promise<NetworkId>
   balances(address: string): Promise<Balances>
   listSRs(): Promise<SR[]>
+  /** SRs with rank, brokerage (top ranks) and reward parameters for the vote optimizer; cached ~10 min */
+  srRewards(): Promise<SrRewards>
   getPermissions(address: string): Promise<AccountPermissions>
   sendTrx(id: number, to: string, amount: number, opts?: TxOptions): Promise<TxResult>
   /** amount as a decimal string in token units (converted with the token's decimals, no float rounding) */
