@@ -150,6 +150,7 @@ app.whenReady().then(() => {
   handle('vaultCreate', vault.create)
   handle('vaultUnlock', vault.unlock)
   handle('vaultLock', vault.lock)
+  handle('vaultSetAutoLock', vault.setAutoLock)
   handle('vaultChangePassword', vault.changePassword)
   handle('listMnemonics', vault.listMnemonics)
   handle('createMnemonic', vault.createMnemonic)

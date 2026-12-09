@@ -235,7 +235,7 @@ export function walletFindings(w: WalletFacts, accounts: AccountFacts[], p: Chec
     f('plaintext-keys', 'medium', `${w.plaintextKeys} private key(s) in plain text in keys.json`, 'any program that can read the file can read the keys. import them into the encrypted vault and delete the file', { tab: 'vault', form: 'import', label: 'move to vault' })
   }
   if (v.exists && v.autoLockMinutes > p.autoLockMaxMinutes) {
-    f('autolock-long', v.autoLockMinutes > 240 ? 'medium' : 'low', `vault auto-locks after ${v.autoLockMinutes} min`, `longer than ${p.autoLockMaxMinutes} min: an unattended unlocked vault stays open that long`)
+    f('autolock-long', v.autoLockMinutes > 240 ? 'medium' : 'low', `vault auto-locks after ${v.autoLockMinutes} min`, `longer than ${p.autoLockMaxMinutes} min: an unattended unlocked vault stays open that long`, { tab: 'vault', form: 'settings', label: 'change auto-lock' })
   }
   if (w.network === 'mainnet' && !w.node.hasApiKey) {
     f('mainnet-no-key', 'info', 'mainnet node without an API key', 'not a security issue: keyless TronGrid is slow and rate limited, so checks and history take longer', { tab: 'nodes', label: 'edit node' })

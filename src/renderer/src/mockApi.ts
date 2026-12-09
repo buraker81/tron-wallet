@@ -525,6 +525,7 @@ export function installMockApi() {
     vaultUnlock: (pw: string) =>
       pw === 'wrong' ? Promise.reject(new Error('Wrong password')) : wait((vault = { ...vault, unlocked: true }), 300).then((v) => (changed(), v)),
     vaultLock: () => wait((vault = { ...vault, unlocked: false })).then((v) => (changed(), v)),
+    vaultSetAutoLock: (minutes: number) => wait((vault = { ...vault, autoLockMinutes: minutes })).then((v) => (changed(), v)),
     vaultChangePassword: () => wait(vault),
     listMnemonics: () => wait(seedView()),
     createMnemonic: (name: string, words: number) => {

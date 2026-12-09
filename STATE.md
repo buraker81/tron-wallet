@@ -42,6 +42,7 @@ merge. Agents working in parallel do **not** edit this file (they report back; t
 | W22 message signing / verify, account name, explicit activation | 3bece03 |
 | W21 Ledger (vault key source, device signing, hash fallback) | merged |
 | W24 Ledger offline signing + message signing | e03455b |
+| Vault auto-lock configurable (5-240 min, stored encrypted; checkup fix opens it) | next |
 | W29 NFTs (TRC721 view / send, privacy guards) · W30 tx lookup · W31 security checkup | b262a34 |
 | W28 history store (processed items persisted, fee params saved, anomalies capped) | 2dbf1ee |
 | W26 UX pass: onboarding, empty states, in-place errors, a11y (dialogs, labels, focus, live log) | merged |

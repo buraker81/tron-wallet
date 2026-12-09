@@ -653,7 +653,24 @@ function SettingsSection({ status }: { status: VaultStatus }) {
       <dl className="kv single">
         <div className="kv-row"><dt>file</dt><dd className="mono">{status.path}</dd></div>
         <div className="kv-row"><dt>encryption</dt><dd>scrypt (N=2^17) + AES-256-GCM</dd></div>
-        <div className="kv-row"><dt>auto-lock</dt><dd>after {status.autoLockMinutes} min of inactivity</dd></div>
+        <div className="kv-row">
+          <dt>auto-lock</dt>
+          <dd>
+            <label className="row" style={{ gap: 6 }}>
+              <span>after</span>
+              <select
+                aria-label="auto-lock after minutes of inactivity"
+                value={status.autoLockMinutes}
+                onChange={(e) => run(async () => `auto-lock after ${(await window.api.vaultSetAutoLock(Number(e.target.value))).autoLockMinutes} min`)}
+              >
+                {[5, 15, 30, 60, 90, 120, 240].map((m) => (
+                  <option key={m} value={m}>{m} min</option>
+                ))}
+              </select>
+              <span>of inactivity{status.autoLockMinutes > 120 ? ' (long: the security checkup flags it)' : ''}</span>
+            </label>
+          </dd>
+        </div>
       </dl>
 
       <div className="card form">

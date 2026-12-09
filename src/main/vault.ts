@@ -19,7 +19,9 @@ const ethers: any = (utils as any).ethersUtils
 
 const KDF = { N: 2 ** 17, r: 8, p: 1 }
 const MAXMEM = 256 * 1024 * 1024
-const AUTO_LOCK_MS = 90 * 60 * 1000
+const DEFAULT_AUTO_LOCK_MIN = 90
+/** choices offered in the UI; anything else is rejected */
+export const AUTO_LOCK_CHOICES = [5, 15, 30, 60, 90, 120, 240] as const
 export const TRON_PATH = (index: number) => `m/44'/195'/0'/0/${index}`
 
 interface StoredMnemonic {
@@ -48,6 +50,8 @@ interface VaultData {
   keys: VaultKey[]
   /** left over from the removed post-quantum feature; kept opaque so a save doesn't drop it */
   pq?: unknown
+  /** minutes of inactivity before the vault locks (stored encrypted: a file edit can't stretch it) */
+  autoLockMinutes?: number
 }
 
 interface VaultFile {
@@ -80,7 +84,23 @@ export function initVault(getPath: () => string, changed: () => void): void {
 
 function touch(): void {
   clearTimeout(lockTimer)
-  lockTimer = setTimeout(lock, AUTO_LOCK_MS)
+  lockTimer = setTimeout(lock, autoLockMinutes() * 60_000)
+}
+
+function autoLockMinutes(): number {
+  const m = session?.data.autoLockMinutes
+  return typeof m === 'number' && (AUTO_LOCK_CHOICES as readonly number[]).includes(m) ? m : DEFAULT_AUTO_LOCK_MIN
+}
+
+/** Change the auto-lock delay (vault must be unlocked; the timer restarts with the new value). */
+export function setAutoLock(minutes: number): VaultStatus {
+  if (!(AUTO_LOCK_CHOICES as readonly number[]).includes(minutes)) throw new Error(`Auto-lock must be one of ${AUTO_LOCK_CHOICES.join(', ')} minutes`)
+  const s = requireUnlocked()
+  s.data.autoLockMinutes = minutes
+  save()
+  touch()
+  onChange()
+  return status()
 }
 
 function requireUnlocked(): { key: Buffer; file: VaultFile; data: VaultData } {
@@ -188,7 +208,8 @@ export function status(): VaultStatus {
     exists: existsSync(pathFn()),
     unlocked: !!session,
     path: pathFn(),
-    autoLockMinutes: AUTO_LOCK_MS / 60000
+    // the stored value is only readable while unlocked; locked shows the default
+    autoLockMinutes: autoLockMinutes()
   }
 }
 

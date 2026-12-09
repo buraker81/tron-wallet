@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 
 const channels = [
-  'listKeys', 'vaultStatus', 'vaultCreate', 'vaultUnlock', 'vaultLock', 'vaultChangePassword',
+  'listKeys', 'vaultStatus', 'vaultCreate', 'vaultUnlock', 'vaultLock', 'vaultSetAutoLock', 'vaultChangePassword',
   'listMnemonics', 'createMnemonic', 'importMnemonic', 'deriveNext', 'deriveAt', 'createRandomKey',
   'importPrivateKey', 'addWatchOnly', 'ledgerStatus', 'ledgerList', 'ledgerAdd', 'importKeysFile', 'renameKey', 'deleteKey',
   'revealPrivateKey', 'revealMnemonic', 'backupExport', 'backupPick', 'backupPreview', 'backupRestore',

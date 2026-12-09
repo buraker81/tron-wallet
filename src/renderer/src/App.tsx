@@ -185,7 +185,7 @@ export default function App() {
   const openFix = (fix: CheckupFix, account?: number) => {
     if (account !== undefined && keys.some((k) => k.id === account)) setSelectedId(account)
     if (fix.tab === 'vault') {
-      setVaultSection(fix.form === 'backup' ? 'backup' : fix.form === 'import' ? 'keys' : undefined)
+      setVaultSection(fix.form === 'backup' ? 'backup' : fix.form === 'import' ? 'keys' : fix.form === 'settings' ? 'settings' : undefined)
       setVaultModal(!vault?.exists ? 'create' : fix.form === 'unlock' || !vault.unlocked ? 'unlock' : 'manage')
     } else if (fix.tab === 'nodes') setShowNodes(true)
     else if (fix.tab === 'settings') setShowSettings(true)

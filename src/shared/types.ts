@@ -658,6 +658,8 @@ export interface Api {
   vaultCreate(password: string): Promise<VaultStatus>
   vaultUnlock(password: string): Promise<VaultStatus>
   vaultLock(): Promise<VaultStatus>
+  /** minutes: 5, 15, 30, 60, 90, 120 or 240; vault must be unlocked */
+  vaultSetAutoLock(minutes: number): Promise<VaultStatus>
   vaultChangePassword(oldPw: string, newPw: string): Promise<VaultStatus>
   listMnemonics(): Promise<MnemonicInfo[]>
   createMnemonic(name: string, words: 12 | 24, passphrase?: string): Promise<{ id: string; phrase: string }>
