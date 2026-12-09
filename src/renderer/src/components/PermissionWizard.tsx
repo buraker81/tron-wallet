@@ -39,8 +39,10 @@ export function PermissionWizard({ from, keys, network, runTx, busy, current }: 
 
   const signable = keys.filter((k) => k.canSign)
   // prefill: the account's own key first, then other keys of this wallet
-  const defaults = (n: number) =>
-    [from.address, ...signable.map((k) => k.address).filter((a) => a !== from.address)].slice(0, n)
+  const defaults = (n: number) => {
+    const have = [from.address, ...signable.map((k) => k.address).filter((a) => a !== from.address)].slice(0, n)
+    return [...have, ...Array(n - have.length).fill('')]
+  }
 
   useEffect(() => {
     setSlots(defaults(slotsFor(template)))
@@ -63,7 +65,13 @@ export function PermissionWizard({ from, keys, network, runTx, busy, current }: 
   }, [template, slots, hot, threshold, opsOverride])
 
   const check = validateProposal(proposal, { address: from.address, held: keys, trx: trx ?? 0, feeTrx: FEE_TRX, current })
-  const errors = trx === undefined ? check.errors.filter((e) => !e.startsWith('not enough trx')) : check.errors
+  const filled = slots.filter((a) => a.trim()).length
+  const own: string[] = []
+  if (template === 'multisig' && filled !== 3) own.push('2-of-3 needs exactly 3 keys')
+  if (template === 'team' && filled < 2) own.push('a team needs at least 2 members')
+  if (template === 'hotcold' && !hot.trim()) own.push('pick a hot key')
+  if (template === 'hotcold' && filled < 1) own.push('pick at least one cold key')
+  const errors = [...own, ...(trx === undefined ? check.errors.filter((e) => !e.startsWith('not enough trx')) : check.errors)]
   const diff = diffPermissions(current, proposal)
   const clean = (p: Permission): Permission => ({
     ...p,
