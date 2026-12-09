@@ -8,7 +8,17 @@ import {
   parseTypeList,
   prepareCall,
   revertReason,
-  trxToSun
+  trxToSun,
+  collectAddresses,
+  entrySignature,
+  exampleValue,
+  formatDecoded,
+  groupMethods,
+  mapAddresses,
+  normalizeAbi,
+  paramType,
+  proxyHint,
+  typeToParam
 } from '../src/shared/abi'
 
 const ADDR = 'TXyZjVcYurrbE43b2MfMtN34uA3tJL85zy'
@@ -30,8 +40,8 @@ describe('parseSignature', () => {
     expect(() => parseSignature('1bad()')).toThrow()
     expect(() => parseSignature('f(uint7)')).toThrow(/Unsupported type: uint7/)
     expect(() => parseSignature('f(address,)')).toThrow(/Unsupported/)
-    expect(() => parseSignature('f((uint256,address))')).toThrow(/Tuple/)
-    expect(() => parseSignature('f(uint256[][])')).toThrow(/Unsupported/)
+    expect(() => parseSignature('f(())')).toThrow(/Unsupported/)
+    expect(() => parseSignature('f((uint256,address)')).toThrow()
   })
 })
 
@@ -42,10 +52,10 @@ describe('types', () => {
     expect(canonicalType('uint8')).toBe('uint8')
   })
   it('isSupportedType', () => {
-    for (const t of ['address', 'bool', 'string', 'bytes', 'bytes32', 'bytes1', 'uint8', 'int256', 'address[]', 'uint256[2]']) {
+    for (const t of ['address', 'bool', 'string', 'bytes', 'bytes32', 'bytes1', 'uint8', 'int256', 'address[]', 'uint256[2]', 'address[][]', '(uint256,address)[2][]']) {
       expect(isSupportedType(t), t).toBe(true)
     }
-    for (const t of ['bytes33', 'bytes0', 'uint257', 'uint0', 'foo', 'uint256[0]', 'address[][]']) {
+    for (const t of ['bytes33', 'bytes0', 'uint257', 'uint0', 'foo', 'uint256[0]', '()', '(uint7)[]']) {
       expect(isSupportedType(t), t).toBe(false)
     }
   })
@@ -160,5 +170,136 @@ describe('revertReason', () => {
     expect(revertReason('4e487b71' + '11'.padStart(64, '0'))).toBe('panic 0x11')
     expect(revertReason('', Buffer.from('REVERT opcode executed').toString('hex'))).toBe('REVERT opcode executed')
     expect(revertReason('')).toBe('')
+  })
+})
+
+describe('tuples and nested arrays (W10)', () => {
+  it('parses tuple signatures canonically', () => {
+    const p = parseSignature('swap( tuple(address, uint)[] , (uint8,bytes)[2], uint[][] )')
+    expect(p.signature).toBe('swap((address,uint256)[],(uint8,bytes)[2],uint256[][])')
+    expect(p.types).toEqual(['(address,uint256)[]', '(uint8,bytes)[2]', 'uint256[][]'])
+    expect(parseTypeList('((uint8,bool),string)')).toEqual(['((uint8,bool),string)'])
+  })
+
+  it('parses a tuple from JSON', () => {
+    expect(parseParam('(address,uint256)', `["${ADDR}","1000"]`)).toEqual([ADDR, '1000'])
+    expect(parseParam('(address,uint256)[]', `[["${ADDR}",1],["${ADDR2}","2"]]`)).toEqual([
+      [ADDR, '1'],
+      [ADDR2, '2']
+    ])
+    expect(parseParam('(bool,(uint8,string))', '[true,[3,"x"]]')).toEqual([true, ['3', 'x']])
+  })
+
+  it('parses nested and fixed arrays', () => {
+    expect(parseParam('uint256[][]', '[[1,2],[3]]')).toEqual([['1', '2'], ['3']])
+    expect(parseParam('uint8[2][]', '[[1,2],[3,4]]')).toEqual([['1', '2'], ['3', '4']])
+    expect(parseParam('uint8[]', '1, 2')).toEqual(['1', '2'])
+  })
+
+  it('reports errors with a path', () => {
+    expect(paramError('uint8[2][]', '[[1,2],[3]]')).toMatch(/needs exactly 2 items, got 1/)
+    expect(paramError('(address,uint256)[]', `[["${ADDR}","1"],["${ADDR}","-1"]]`)).toMatch(/value\[1\]\.1: uint256: -1 is out of range/)
+    expect(paramError('(address,uint256)', `["${ADDR}"]`)).toMatch(/needs 2 fields, got 1/)
+    expect(paramError('(address,uint256)', '1,2')).toMatch(/enter JSON/)
+    expect(paramError('uint256[][]', '[1,2]')).toMatch(/expected an array/)
+    expect(paramError('(uint8)', '[1.5]')).toMatch(/string for numbers/)
+    expect(paramError('uint256[][]', `[[${'1,'.repeat(1000)}1]]`)).toMatch(/more than 1000/)
+  })
+
+  it('accepts objects when the ABI names the components', () => {
+    const comps = [
+      { name: 'to', type: 'address' },
+      { name: 'amount', type: 'uint256' }
+    ]
+    expect(parseParam('(address,uint256)[]', `[{"to":"${ADDR}","amount":"5"}]`, { type: 'tuple[]', components: comps })).toEqual([[ADDR, '5']])
+    expect(paramError('(address,uint256)', `{"to":"${ADDR}"}`, { type: 'tuple', components: comps })).toMatch(/missing field amount/)
+  })
+
+  it('maps and collects nested addresses', () => {
+    const v = parseParam('(address,uint256)[]', `[["${ADDR}","1"],["${ADDR2}","2"]]`)
+    expect(collectAddresses('(address,uint256)[]', v)).toEqual([ADDR, ADDR2])
+    expect(mapAddresses('(address,uint256)[]', v, (a) => a.toLowerCase())).toEqual([
+      [ADDR.toLowerCase(), '1'],
+      [ADDR2.toLowerCase(), '2']
+    ])
+    expect(mapAddresses('uint256[]', ['1'], () => 'x')).toEqual(['1'])
+  })
+
+  it('prepareCall carries tuple types', () => {
+    const c = prepareCall({ contract: ADDR2, signature: 'f((address,uint)[])', values: [`[["${ADDR}",1]]`], callValue: '', feeLimit: '' })
+    expect(c.signature).toBe('f((address,uint256)[])')
+    expect(c.params).toEqual([{ type: '(address,uint256)[]', value: [[ADDR, '1']] }])
+  })
+
+  it('exampleValue', () => {
+    expect(exampleValue('(address,uint256)[]')).toBe('[["T…","1"]]')
+    expect(exampleValue('uint8[2]')).toBe('["1","1"]')
+  })
+})
+
+describe('abi entries', () => {
+  const tronAbi = {
+    entrys: [
+      { type: 'Constructor', inputs: [] },
+      { type: 'Function', name: 'balanceOf', constant: true, stateMutability: 'View', inputs: [{ name: 'who', type: 'address' }], outputs: [{ type: 'uint256' }] },
+      { type: 'Function', name: 'decimals', constant: true, inputs: [], outputs: [{ type: 'uint8' }] },
+      {
+        type: 'Function', name: 'multi', stateMutability: 'Payable',
+        inputs: [
+          { name: 'items', type: 'tuple[]', components: [{ name: 'to', type: 'address' }, { name: 'n', type: 'uint' }] },
+          { name: 'tid', type: 'trcToken' }
+        ],
+        outputs: []
+      },
+      { type: 'Function', name: 'multi', stateMutability: 'Nonpayable', inputs: [], outputs: [] },
+      { type: 'Event', name: 'Transfer', inputs: [{ name: 'from', type: 'address', indexed: true }] },
+      { type: 'Fallback', stateMutability: 'Payable' }
+    ]
+  }
+
+  it('normalizes TRON entries and accepts wrapped artifacts', () => {
+    const e = normalizeAbi(tronAbi)
+    expect(e.map((x) => x.type)).toEqual(['constructor', 'function', 'function', 'function', 'function', 'event', 'fallback'])
+    expect(e[1].stateMutability).toBe('view')
+    expect(e[2].stateMutability).toBe('view')
+    expect(e[3].stateMutability).toBe('payable')
+    expect(normalizeAbi({ abi: tronAbi.entrys })).toHaveLength(7)
+    expect(normalizeAbi(JSON.stringify(tronAbi.entrys))).toHaveLength(7)
+    expect(() => normalizeAbi('nope')).toThrow(/valid JSON/)
+    expect(() => normalizeAbi({ a: 1 })).toThrow(/array/)
+    expect(() => normalizeAbi([])).toThrow(/no entries/)
+  })
+
+  it('builds signatures with tuples and groups methods', () => {
+    const e = normalizeAbi(tronAbi)
+    expect(entrySignature(e[3])).toBe('multi((address,uint256)[],uint256)')
+    expect(paramType({ type: 'tuple[2][]', components: [{ type: 'bool' }] })).toBe('(bool)[2][]')
+    expect(() => paramType({ type: 'tuple' })).toThrow(/components/)
+    const g = groupMethods(e)
+    expect(g.read.map(entrySignature)).toEqual(['balanceOf(address)', 'decimals()'])
+    expect(g.write.map(entrySignature)).toEqual(['multi((address,uint256)[],uint256)', 'multi()'])
+    expect(g.other).toBe(3)
+  })
+
+  it('detects proxies', () => {
+    expect(proxyHint(normalizeAbi(tronAbi)).looksLikeProxy).toBe(false)
+    const fn = (name: string) => ({ type: 'function', name, inputs: [], outputs: [] })
+    expect(proxyHint(normalizeAbi([fn('implementation'), fn('upgradeTo')])).looksLikeProxy).toBe(true)
+    expect(proxyHint(normalizeAbi([{ type: 'fallback' }, { type: 'event', name: 'Upgraded' }])).looksLikeProxy).toBe(true)
+    expect(proxyHint(normalizeAbi([{ type: 'event', name: 'X' }])).looksLikeProxy).toBe(false)
+  })
+})
+
+describe('formatDecoded', () => {
+  const addr = (a: string) => `T(${a})`
+  it('formats scalars, arrays and named tuples', () => {
+    expect(formatDecoded({ type: 'uint256' }, 5n, addr)).toBe('5')
+    expect(formatDecoded({ type: 'address' }, '0xab', addr)).toBe('T(0xab)')
+    expect(formatDecoded({ type: 'uint8[]' }, [1n, 2n], addr)).toBe('["1","2"]')
+    const p = typeToParam('(address,uint256)[]')
+    p.components![0].name = 'to'
+    expect(formatDecoded(p, [['0x1', 7n]], addr)).toBe('[{"to":"T(0x1)","_1":"7"}]')
+    const t = { type: 'tuple', components: [{ name: 'ok', type: 'bool' }, { name: 'v', type: 'string' }] }
+    expect(formatDecoded(t, [true, 'hi'], addr)).toBe('{"ok":"true","v":"hi"}')
   })
 })

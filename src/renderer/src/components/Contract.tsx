@@ -1,6 +1,9 @@
-import { useState } from 'react'
-import type { ContractReadResult, PublicKey, TokenConfig } from '../../../shared/types'
-import { paramError, parseSignature, parseTypeList, prepareCall, type ContractCallInput } from '../../../shared/abi'
+import { useEffect, useState } from 'react'
+import type { ContractAbiResult, ContractReadResult, PublicKey, TokenConfig } from '../../../shared/types'
+import {
+  entrySignature, exampleValue, groupMethods, normalizeAbi, paramError, paramType, parseSignature, parseTypeList,
+  parseTypeNode, prepareCall, type AbiEntry, type AbiParam, type ContractCallInput
+} from '../../../shared/abi'
 import type { RunTx } from '../App'
 import { Field, TxOptionsInput, EMPTY_TX_OPTS, fmt, short, toOpts } from '../ui'
 import { FeeEstimate } from './FeeEstimate'
@@ -37,12 +40,33 @@ const PLACEHOLDER: Record<string, string> = {
   string: 'text',
   bytes: '0x...'
 }
-const placeholder = (type: string) =>
-  type.endsWith(']')
-    ? type.startsWith('string')
-      ? '["a","b"]'
-      : 'comma-separated or JSON array'
-    : (PLACEHOLDER[type] ?? (/^bytes\d+$/.test(type) ? `0x + ${Number(type.slice(5)) * 2} hex digits` : 'integer (decimal or 0x hex)'))
+const placeholder = (type: string) => {
+  const n = parseTypeNode(type)
+  if (n && (n.components || n.dims.length > 1)) return `JSON, e.g. ${exampleValue(type)}`
+  if (type.endsWith(']')) return type.startsWith('string') ? '["a","b"]' : 'comma-separated or JSON array'
+  return PLACEHOLDER[type] ?? (/^bytes\d+$/.test(type) ? `0x + ${Number(type.slice(5)) * 2} hex digits` : 'integer (decimal or 0x hex)')
+}
+
+/** tuples / nested arrays are typed as JSON: use a multi-line box */
+const isJsonType = (type: string) => {
+  const n = parseTypeNode(type)
+  return !!n && (!!n.components || n.dims.length > 1)
+}
+
+/** "(address to, uint256 amount)[]": the type with component names, for the hint under a parameter */
+const describeParam = (p: AbiParam): string => {
+  if (!p.type.startsWith('tuple')) return p.name ? `${p.type} ${p.name}` : p.type
+  const inner = (p.components ?? []).map(describeParam).join(', ')
+  return `(${inner})${p.type.slice(5)}${p.name ? ' ' + p.name : ''}`
+}
+
+const safe = <T,>(f: () => T, fallback: T): T => {
+  try {
+    return f()
+  } catch {
+    return fallback
+  }
+}
 
 const err = (f: () => unknown): string | undefined => {
   try {
@@ -66,13 +90,24 @@ export function Contract({ from, keys, runTx, busy, tokens }: Props) {
   const [reading, setReading] = useState(false)
   const [result, setResult] = useState<ContractReadResult & { label: string }>()
   const [readError, setReadError] = useState<string>()
+  // W10: ABI loaded from chain or pasted, and the picked method
+  const [abi, setAbi] = useState<{ entries: AbiEntry[]; source: string; proxy?: ContractAbiResult['proxy'] }>()
+  const [abiLoading, setAbiLoading] = useState(false)
+  const [abiError, setAbiError] = useState<string>()
+  const [pasteOpen, setPasteOpen] = useState(false)
+  const [pasteText, setPasteText] = useState('')
+  const [impl, setImpl] = useState('')
+  const [picked, setPicked] = useState<AbiEntry>()
 
   const sigError = signature.trim() ? err(() => parseSignature(signature)) : undefined
   const types = signature.trim() && !sigError ? parseSignature(signature).types : []
+  // the picked method only counts while the signature field still matches it (manual edits unlink it)
+  const entry = picked && safe(() => entrySignature(picked) === parseSignature(signature).signature, false) ? picked : undefined
+  const specOf = (i: number): AbiParam | undefined => entry?.inputs[i]
   const vals = types.map((_, i) => values[i] ?? '')
   const contractError = contract && !/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(contract) ? 'not a TRON address (T…, 34 chars)' : undefined
   const outputsError = mode === 'read' && outputs.trim() ? err(() => parseTypeList(outputs)) : undefined
-  const call: ContractCallInput = { contract, signature, values: vals, callValue: callValue.trim(), feeLimit: feeLimit.trim() }
+  const call: ContractCallInput = { contract, signature, values: vals, callValue: callValue.trim(), feeLimit: feeLimit.trim(), ...(entry ? { inputs: entry.inputs } : {}) }
   const callError = err(() => prepareCall(call))
   // send mode: the contract itself and the receiver / spender argument of transfer-like calls go through the guard
   const sendMode = mode === 'send'
@@ -88,17 +123,65 @@ export function Contract({ from, keys, runTx, busy, tokens }: Props) {
   const preset = (sig: string) => {
     const p = PRESETS.find((x) => x.sig === sig)
     if (!p) return
+    setPicked(undefined)
     setSignature(p.sig)
     setOutputs(p.out)
     setMode(p.mode)
     setValues(p.sig === 'balanceOf(address)' ? [from.address] : [])
   }
 
+  const contractOk = /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(contract)
+  const loadAbi = async (address: string, fresh = false, note = 'chain') => {
+    setAbiLoading(true)
+    setAbiError(undefined)
+    try {
+      const r = await window.api.contractAbi(address, fresh)
+      setAbi({ entries: r.entries, source: `${note}${r.name ? ` · ${r.name}` : ''} · ${short(r.address)}${r.cached ? ' · cached' : ''}`, proxy: r.proxy })
+      setPicked(undefined)
+      if (r.proxy?.implementation) setImpl(r.proxy.implementation)
+    } catch (e: any) {
+      setAbi(undefined)
+      setAbiError(e.message)
+    } finally {
+      setAbiLoading(false)
+    }
+  }
+  const usePasted = () => {
+    try {
+      setAbi({ entries: normalizeAbi(pasteText.trim()), source: 'pasted' })
+      setAbiError(undefined)
+      setPicked(undefined)
+      setPasteOpen(false)
+    } catch (e: any) {
+      setAbiError(e.message)
+    }
+  }
+  // a new contract address means a new ABI
+  useEffect(() => {
+    setAbi(undefined)
+    setPicked(undefined)
+    setAbiError(undefined)
+  }, [contract])
+  const methods = abi ? groupMethods(abi.entries) : undefined
+  const pick = (sig: string) => {
+    const e = abi?.entries.find((x) => x.type === 'function' && entrySignature(x) === sig)
+    if (!e) return
+    const isRead = e.stateMutability === 'view' || e.stateMutability === 'pure'
+    setPicked(e)
+    setSignature(sig)
+    setOutputs(safe(() => e.outputs.map(paramType).join(','), ''))
+    setMode(isRead ? 'read' : 'send')
+    setValues(isRead && e.inputs[0]?.type === 'address' ? [from.address] : [])
+    if (e.stateMutability !== 'payable') setCallValue('')
+  }
+  const autoOutputs = entry ? safe(() => entry.outputs.map(paramType).join(','), '') : ''
+  const outputAbi = entry && entry.outputs.length && outputs.trim() === autoOutputs ? entry.outputs : undefined
+
   const read = async () => {
     setReading(true)
     setReadError(undefined)
     try {
-      const r = await window.api.contractRead(call, from.address, outputs.trim() || undefined)
+      const r = await window.api.contractRead(call, from.address, outputs.trim() || undefined, outputAbi)
       setResult({ ...r, label: `${parseSignature(signature).signature} on ${short(contract)}` })
     } catch (e: any) {
       setResult(undefined)
@@ -153,6 +236,68 @@ export function Contract({ from, keys, runTx, busy, tokens }: Props) {
       {contractError && <div className="warn small">! contract: {contractError}</div>}
       {sendMode && contractGuard.node}
       <div className="row">
+        <button disabled={!contractOk || abiLoading} onClick={() => loadAbi(contract)}>
+          {abiLoading ? 'Loading abi…' : 'Load abi'}
+        </button>
+        {abi && abi.source !== 'pasted' && (
+          <button disabled={abiLoading} onClick={() => loadAbi(contract, true)}>
+            Reload
+          </button>
+        )}
+        <button onClick={() => setPasteOpen((o) => !o)}>{pasteOpen ? 'Hide paste' : 'Paste abi json'}</button>
+        {methods && (
+          <Field label={`Method (${abi!.source})`}>
+            <select value={entry ? entrySignature(entry) : ''} onChange={(e) => pick(e.target.value)} style={{ minWidth: 320 }}>
+              <option value="">Pick a method…</option>
+              {methods.read.length > 0 && (
+                <optgroup label={`read (${methods.read.length})`}>
+                  {methods.read.map((m) => (
+                    <option key={entrySignature(m)} value={entrySignature(m)}>
+                      {entrySignature(m)}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {methods.write.length > 0 && (
+                <optgroup label={`write (${methods.write.length})`}>
+                  {methods.write.map((m) => (
+                    <option key={entrySignature(m)} value={entrySignature(m)}>
+                      {entrySignature(m)}
+                      {m.stateMutability === 'payable' ? ' · payable' : ''}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+          </Field>
+        )}
+      </div>
+      {abiError && <div className="warn small">! abi: {abiError}</div>}
+      {pasteOpen && (
+        <div className="field">
+          <span className="field-label">ABI JSON (array, or an object with "abi")</span>
+          <textarea className="tx-json" rows={6} value={pasteText} onChange={(e) => setPasteText(e.target.value)} placeholder='[{"type":"function","name":"balanceOf","stateMutability":"view","inputs":[{"name":"a","type":"address"}],"outputs":[{"type":"uint256"}]}]' />
+          <div className="row">
+            <button disabled={!pasteText.trim()} onClick={usePasted}>
+              Use this abi
+            </button>
+          </div>
+        </div>
+      )}
+      {abi?.proxy && (
+        <div className="warn small">
+          ! this looks like a proxy ({abi.proxy.reason}): the methods above are the proxy's own, not the implementation's.
+          <div className="row">
+            <input value={impl} onChange={(e) => setImpl(e.target.value.trim())} placeholder="implementation address T…" style={{ minWidth: 300 }} />
+            <button disabled={!/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(impl) || abiLoading} onClick={() => loadAbi(impl, false, 'implementation')}>
+              Load abi of implementation
+            </button>
+            <span className="muted">calls still go to {short(contract)}</span>
+          </div>
+        </div>
+      )}
+      {methods && methods.other > 0 && <div className="muted small">{methods.other} other abi entries (events, errors, constructor, fallback) are not callable here.</div>}
+      <div className="row">
         <Field label="Function signature">
           <input
             value={signature}
@@ -179,13 +324,18 @@ export function Contract({ from, keys, runTx, busy, tokens }: Props) {
           <span className="field-label">Parameters</span>
           <div className="params">
             {types.map((type, i) => {
-              const e = vals[i] !== '' || type === 'string' ? paramError(type, vals[i]) : undefined
+              const e = vals[i] !== '' || type === 'string' ? paramError(type, vals[i], specOf(i)) : undefined
               return (
                 <div key={i} className="param-row">
-                  <span className="muted">
-                    {i + 1}. {type}
+                  <span className="muted" title={specOf(i) ? describeParam(specOf(i)!) : type}>
+                    {i + 1}. {specOf(i)?.name ? `${specOf(i)!.name} ` : ''}
+                    {type.length > 18 ? type.slice(0, 16) + '…' : type}
                   </span>
-                  <input value={vals[i]} onChange={(ev) => setValue(i, ev.target.value)} placeholder={placeholder(type)} />
+                  {isJsonType(type) ? (
+                    <textarea className="tx-json" rows={3} value={vals[i]} onChange={(ev) => setValue(i, ev.target.value)} placeholder={placeholder(type)} />
+                  ) : (
+                    <input value={vals[i]} onChange={(ev) => setValue(i, ev.target.value)} placeholder={placeholder(type)} />
+                  )}
                   {type === 'address' && (
                     <select value="" onChange={(ev) => ev.target.value && setValue(i, ev.target.value)}>
                       <option value="">Keys…</option>
@@ -196,7 +346,8 @@ export function Contract({ from, keys, runTx, busy, tokens }: Props) {
                       ))}
                     </select>
                   )}
-                  {e && <span className="warn small">! {e.replace(/^[^:]+: /, '')}</span>}
+                  {specOf(i) && type.includes('(') && <span className="muted small" style={{ gridColumn: '2 / -1' }}>{describeParam(specOf(i)!)}</span>}
+                  {e && <span className="warn small">! {isJsonType(type) ? e : e.replace(/^[^:]+: /, '')}</span>}
                 </div>
               )
             })}
@@ -252,6 +403,7 @@ export function Contract({ from, keys, runTx, busy, tokens }: Props) {
                 {result.error && <span className="warn">! {result.error}</span>}
                 {result.decoded?.map((d, i) => (
                   <span key={i} className="mono-wrap">
+                    {d.name && <b>{d.name} </b>}
                     <span className="muted">{d.type}</span> {d.value}
                   </span>
                 ))}

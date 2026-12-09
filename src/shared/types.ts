@@ -1,6 +1,6 @@
 import type { FeeSplit } from './txtypes'
 import type { FeeBucket, Filters, Totals } from './historyData'
-import type { ContractCallInput } from './abi'
+import type { AbiEntry, AbiParam, ContractCallInput } from './abi'
 import type { Anomaly, AnomalyParams, AnomalyRule, Severity } from './anomaly'
 import type { ResourcePrices, Suggestion } from './advisor'
 import type { LiveAlert, LiveAlertSettings } from './liveAlerts'
@@ -12,7 +12,7 @@ export interface AdviceResult {
   prices: ResourcePrices
 }
 
-export type { ContractCallInput }
+export type { AbiEntry, AbiParam, ContractCallInput }
 
 export type NetworkId = 'shasta' | 'nile' | 'mainnet'
 export type Resource = 'ENERGY' | 'BANDWIDTH'
@@ -164,6 +164,16 @@ export type TxAction =
   | 'updatePermissions'
   | 'contractCall'
 
+/** W10: ABI of a contract read from chain (docs/decisions/0010-contract-abi.md) */
+export interface ContractAbiResult {
+  address: string
+  name?: string
+  entries: AbiEntry[]
+  /** the ABI looks like a proxy's: its own functions are not the implementation's */
+  proxy?: { reason: string; implementation?: string }
+  cached: boolean
+}
+
 /** result of a constant (read-only) contract call */
 export interface ContractReadResult {
   ok: boolean
@@ -171,7 +181,7 @@ export interface ContractReadResult {
   /** constant_result hex (no 0x) */
   raw: string
   /** decoded with the given output types */
-  decoded?: { type: string; value: string }[]
+  decoded?: { name?: string; type: string; value: string }[]
   decodeError?: string
   /** revert reason when !ok */
   error?: string
@@ -542,7 +552,9 @@ export interface Api {
     opts?: TxOptions
   ): Promise<TxResult>
   /** constant call (no signing); `outputs` = return types to decode, e.g. "uint256,string" */
-  contractRead(call: ContractCallInput, caller: string, outputs?: string): Promise<ContractReadResult>
+  contractRead(call: ContractCallInput, caller: string, outputs?: string, outputAbi?: AbiParam[]): Promise<ContractReadResult>
+  /** W10: ABI published on chain (cached per network + address; `fresh` reloads) */
+  contractAbi(address: string, fresh?: boolean): Promise<ContractAbiResult>
   /** signed TriggerSmartContract through the signing pipeline */
   contractCall(id: number, call: ContractCallInput, opts?: TxOptions): Promise<TxResult>
   // ---- W8 approvals (docs/decisions/0008-approvals.md) ----

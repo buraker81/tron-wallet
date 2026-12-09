@@ -1,5 +1,6 @@
 // Dev-only fake API for previewing the UI in a browser. Never used inside Electron.
 import { permissionHealth } from '../../shared/permissionHealth'
+import { normalizeAbi } from '../../shared/abi'
 import type { Balances, MnemonicInfo, NetworkCheck, NetworkId, NodeConfig, NodeState, PublicKey, TokenConfig, TokenState, VaultStatus } from '../../shared/types'
 import { DEFAULT_OPS } from '../../shared/operations'
 import { DEFAULT_ANOMALY_PARAMS, detectAnomalies, severityCounts } from '../../shared/anomaly'
@@ -124,6 +125,7 @@ const mockCheck = (n: NodeConfig): NetworkCheck => {
 }
 const LABEL: Record<NetworkId, string> = { shasta: 'Shasta', nile: 'Nile', mainnet: 'Mainnet' }
 
+const abiLoaded = new Set<string>()
 const wait = <T>(v: T, ms = 150) => new Promise<T>((r) => setTimeout(() => r(v), ms))
 const mockMultisig = (opts?: any) => {
   const txid = Math.random().toString(16).slice(2).padEnd(64, 'b')
@@ -522,7 +524,7 @@ export function installMockApi() {
       return wait((tokenState = { ...tokenState, tokens: [...tokenState.tokens, { ...found, id, network: net }] }), 600)
     },
     removeToken: (id: string) => wait((tokenState = { ...tokenState, tokens: tokenState.tokens.filter((t) => t.id !== id) })),
-    contractRead: (call: any, _caller: string, outputs?: string) => {
+    contractRead: (call: any, _caller: string, outputs?: string, outputAbi?: any[]) => {
       const sig = String(call.signature).replace(/\s+/g, '')
       if (sig.startsWith('transfer(') && /^9{6,}/.test(call.values?.[1] ?? '')) {
         return wait({ ok: false, energyUsed: 821, raw: '08c379a0', error: 'SafeMath: subtraction overflow' }, 300)
@@ -534,9 +536,41 @@ export function installMockApi() {
         'name()': ['0000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000b546574686572546f6b656e000000000000000000000000000000000000000000', 'TetherToken'],
         'symbol()': ['000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000045553445400000000000000000000000000000000000000000000000000000000', 'USDT']
       }
+      if (sig === 'getInfo()') {
+        const info = '{"owner":"' + USDT + '","fee":"30","limits":["1","100"]}'
+        return wait({ ok: true, energyUsed: 1204, raw: '00', decoded: [{ name: 'info', type: '(address,uint256,uint256[2])', value: info }] }, 300)
+      }
       const [raw, value] = known[sig] ?? ['0000000000000000000000000000000000000000000000000000000000000001', '1']
       const types = (outputs ?? '').split(',').map((x) => x.trim()).filter(Boolean)
-      return wait({ ok: true, energyUsed: 541, raw, decoded: types.length ? [{ type: types[0], value }] : undefined }, 300)
+      const out0: any = outputAbi?.[0]
+      return wait({ ok: true, energyUsed: 541, raw, decoded: types.length ? [{ ...(out0?.name ? { name: out0.name } : {}), type: types[0], value }] : undefined }, 300)
+    },
+    contractAbi: (address: string, fresh?: boolean) => {
+      const fn = (name: string, mut: string, inputs: any[] = [], outputs: any[] = []) => ({ type: 'function', name, stateMutability: mut, inputs, outputs })
+      if (address === USDT || address === KKUSDT) {
+        const entries = [
+          fn('name', 'view', [], [{ name: '', type: 'string' }]),
+          fn('symbol', 'view', [], [{ name: '', type: 'string' }]),
+          fn('decimals', 'view', [], [{ name: '', type: 'uint8' }]),
+          fn('totalSupply', 'view', [], [{ name: '', type: 'uint256' }]),
+          fn('balanceOf', 'view', [{ name: 'owner', type: 'address' }], [{ name: 'balance', type: 'uint256' }]),
+          fn('allowance', 'view', [{ name: 'owner', type: 'address' }, { name: 'spender', type: 'address' }], [{ name: '', type: 'uint256' }]),
+          fn('getInfo', 'view', [], [{ name: 'info', type: 'tuple', components: [{ name: 'owner', type: 'address' }, { name: 'fee', type: 'uint256' }, { name: 'limits', type: 'uint256[2]' }] }]),
+          fn('transfer', 'nonpayable', [{ name: 'to', type: 'address' }, { name: 'value', type: 'uint256' }], [{ name: '', type: 'bool' }]),
+          fn('approve', 'nonpayable', [{ name: 'spender', type: 'address' }, { name: 'value', type: 'uint256' }], [{ name: '', type: 'bool' }]),
+          fn('batchTransfer', 'nonpayable', [{ name: 'items', type: 'tuple[]', components: [{ name: 'to', type: 'address' }, { name: 'amount', type: 'uint256' }] }], []),
+          fn('deposit', 'payable'),
+          { type: 'event', name: 'Transfer', inputs: [{ name: 'from', type: 'address', indexed: true }], outputs: [] },
+          { type: 'constructor', inputs: [], outputs: [], stateMutability: 'nonpayable' }
+        ]
+        const cached = !fresh && abiLoaded.has(address)
+        abiLoaded.add(address)
+        return wait({ address, name: address === USDT ? 'TetherToken' : 'KKUSDT', entries: normalizeAbi(entries), cached }, 400)
+      }
+      if (address === 'TProxy111111111111111111111111111aaa') {
+        return wait({ address, entries: normalizeAbi([fn('implementation', 'view', [], [{ type: 'address' }]), fn('upgradeTo', 'nonpayable', [{ type: 'address' }]), { type: 'fallback', stateMutability: 'payable' }]), proxy: { reason: 'the ABI only has proxy functions (implementation, upgradeTo)', implementation: USDT }, cached: false }, 400)
+      }
+      return Promise.reject(new Error('No ABI published for this contract: paste the ABI JSON, or use the manual form'))
     },
     contractCall: (id: number, call: any, opts?: any) => {
       // revoke = approve(spender, 0): always succeeds in the mock and zeroes the row
