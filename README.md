@@ -333,6 +333,14 @@ link and QR (this app's format, modelled on BIP-21; no TRON standard exists; *pl
 Pasting such a link into a send form's address field (or *paste request* / *scan request*) fills the form; an
 unlisted token is only added after *add token*. Nothing is sent until you press send.
 
+## Backup and restore
+
+Vault → *backup*: export chosen seeds (with passphrases), keys, watch-only entries, labels and optionally contacts
+into a file encrypted with a separate backup password (at least 12 characters, different from the vault password;
+scrypt + AES-256-GCM, header authenticated). Restore: pick the file, preview what is new / already there, then
+import with the vault password; every key is checked against its address and HD keys are re-derived, one
+mismatch rejects the whole file.
+
 ## Settings
 
 The header *settings* button (or the palette) opens one place for: review screen, live alert rules and quiet mode,
