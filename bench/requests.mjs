@@ -23,11 +23,20 @@ const env = {
 }
 const app = await electron.launch({ args: [ROOT, `--user-data-dir=${f('ud')}`], cwd: ROOT, env })
 const steps = {} // step -> { total, byEndpoint }
+// History backfill (paging a big account, receipts) lands in whichever tab is open when the timer allows: it is a
+// budgeted download, not duplication, so it is summed in its own bucket instead of charging a step
+const SYNC = /\/transactions|gettransactioninfobyid|account\/analysis/
+let sync = 0
 let last = {}
 const mark = async (step) => {
   const s = await app.evaluate(() => ({ counts: { ...(globalThis.__requestStats?.counts ?? {}) }, saved: { ...(globalThis.__requestStats?.saved ?? {}) } }))
   const by = {}
-  for (const [k, v] of Object.entries(s.counts)) if (v - (last[k] ?? 0) > 0) by[k] = v - (last[k] ?? 0)
+  for (const [k, v] of Object.entries(s.counts)) {
+    const d = v - (last[k] ?? 0)
+    if (d <= 0) continue
+    if (SYNC.test(k)) sync += d
+    else by[k] = d
+  }
   last = s.counts
   const saved = Object.values(s.saved).reduce((a, b) => a + b, 0)
   steps[step] = { total: Object.values(by).reduce((a, b) => a + b, 0), by, savedSoFar: saved }
@@ -82,11 +91,12 @@ for (const [name, s] of rows) {
   const top = Object.entries(s.by).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => `${k.split(' ').pop()}x${v}`).join(' ')
   console.log(`${name.padEnd(36)} ${String(s.total).padStart(4)}  ${top}`)
 }
-console.log(`${'total'.padEnd(36)} ${String(sum).padStart(4)}`)
+console.log(`${'history sync (backfill, own bucket)'.padEnd(36)} ${String(sync).padStart(4)}`)
+console.log(`${'total (without sync)'.padEnd(36)} ${String(sum).padStart(4)}`)
 if (rows.at(-1)) console.log(`served without a request (cache / shared in-flight): ${rows.at(-1)[1].savedSoFar}`)
 
 if (update || !existsSync(BUDGET_FILE)) {
-  writeFileSync(BUDGET_FILE, JSON.stringify({ note: 'Recorded by `node bench/requests.mjs --update` (ADR 0043). Steps may use budget + 20 %.', steps: Object.fromEntries(rows.map(([n, s]) => [n, s.total])), total: sum }, null, 2) + '\n')
+  writeFileSync(BUDGET_FILE, JSON.stringify({ note: 'Recorded by `node bench/requests.mjs --update` (ADR 0043). Steps may use budget + 20 %.', steps: Object.fromEntries(rows.map(([n, s]) => [n, s.total])), total: sum, sync }, null, 2) + '\n')
   console.log(`budget written to ${BUDGET_FILE}`)
   process.exit(0)
 }
@@ -94,6 +104,7 @@ const budget = JSON.parse(readFileSync(BUDGET_FILE, 'utf8'))
 const limit = (n) => Math.ceil(n * 1.2) + 1 // +1: a late block poll or retry must not flap the bench
 const over = []
 for (const [name, s] of rows) if (name in budget.steps && s.total > limit(budget.steps[name])) over.push(`${name}: ${s.total} > ${limit(budget.steps[name])}`)
+if (sync > Math.ceil((budget.sync ?? sync) * 1.2) + 1) over.push(`history sync: ${sync} > ${Math.ceil((budget.sync ?? sync) * 1.2) + 1}`)
 if (sum > Math.ceil(budget.total * 1.2)) over.push(`total: ${sum} > ${Math.ceil(budget.total * 1.2)}`)
 if (over.length) {
   console.error('over budget:\n  ' + over.join('\n  '))

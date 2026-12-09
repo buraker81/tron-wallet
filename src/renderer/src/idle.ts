@@ -12,3 +12,26 @@ export function whenIdle(fn: () => void, timeout = 1000): () => void {
   const id = setTimeout(fn, 50)
   return () => clearTimeout(id)
 }
+
+/**
+ * `setInterval` that does not poll a hidden window (minimized, other desktop): a tick that falls in hidden time is
+ * remembered and run once when the window is visible again. Returns a cancel function (ADR 0043).
+ */
+export function visibleInterval(fn: () => void, ms: number): () => void {
+  let missed = false
+  const t = setInterval(() => {
+    if (document.hidden) missed = true
+    else fn()
+  }, ms)
+  const onVisible = () => {
+    if (!document.hidden && missed) {
+      missed = false
+      fn()
+    }
+  }
+  document.addEventListener('visibilitychange', onVisible)
+  return () => {
+    clearInterval(t)
+    document.removeEventListener('visibilitychange', onVisible)
+  }
+}

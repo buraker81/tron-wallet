@@ -5,6 +5,7 @@ import {
   collectAddresses, formatDecoded, mapAddresses, normalizeAbi, paramType, parseTypeList, prepareCall, proxyHint,
   revertReason, typeToParam, type AbiEntry, type AbiParam, type ContractCallInput
 } from '../shared/abi'
+import { fresh } from './requestCache'
 import type { ContractAbiResult, ContractReadResult } from '../shared/types'
 
 /** TronWeb arguments of a call (shared by the send builder, the energy estimate and reads) */
@@ -44,7 +45,24 @@ export async function callRevertReason(t: TronWeb, args: readonly [string, strin
 const addrToBase58 = (v: string) => toBase58('41' + String(v).replace(/^(0x|41)/, '').padStart(40, '0').slice(-40))
 
 /** `outputAbi` (from a loaded ABI: names, tuple components) takes precedence over the `outputs` type list */
-export async function contractRead(c: ContractCallInput, caller: string, outputs?: string, outputAbi?: AbiParam[]): Promise<ContractReadResult> {
+/** The contract tab's explicit read always asks the node (bypasses the short request cache). */
+export const contractReadFresh = (c: ContractCallInput, caller: string, outputs?: string, outputAbi?: AbiParam[]): Promise<ContractReadResult> =>
+  fresh(() => contractRead(c, caller, outputs, outputAbi))
+
+/**
+ * Internal check (approvals, blacklist): identical calls within a few seconds share one request, and a revert does
+ * not cost two more requests to read its reason (the caller only needs ok / not ok).
+ */
+export const contractCheck = (c: ContractCallInput, caller: string, outputs?: string): Promise<ContractReadResult> =>
+  contractRead(c, caller, outputs, undefined, false)
+
+export async function contractRead(
+  c: ContractCallInput,
+  caller: string,
+  outputs?: string,
+  outputAbi?: AbiParam[],
+  withReason = true
+): Promise<ContractReadResult> {
   const t = tw()
   const { args } = callArgs(c, caller)
   let res: any
@@ -53,6 +71,7 @@ export async function contractRead(c: ContractCallInput, caller: string, outputs
   } catch (e: any) {
     const msg = String(e?.message ?? e)
     if (!/revert/i.test(msg)) throw e
+    if (!withReason) return { ok: false, energyUsed: 0, raw: '', error: msg }
     // TronWeb throws away constant_result on revert: repeat the call raw to read the Error(string) reason
     res = await rawConstantCall(t, args).catch(() => ({ result: { result: false } }))
     const reason = revertReason(res?.constant_result?.[0], res?.result?.message)

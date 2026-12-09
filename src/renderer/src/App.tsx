@@ -19,7 +19,7 @@ import { REVIEW_KEY, ReviewModal, reviewSetting, type TxReview } from './compone
 import { syncPublicLabels, useShowPrices } from './intelSettings'
 import { syncNftSettings } from './nftSettings'
 import { focusDue } from './dueFocus'
-import { whenIdle } from './idle'
+import { visibleInterval, whenIdle } from './idle'
 import { batchText, type RecurringTemplate } from '../../shared/recurring'
 import type { Reminder } from '../../shared/reminders'
 import type { LookupRequest } from './components/Lookup'
@@ -296,11 +296,11 @@ export default function App() {
     setPriceResult(undefined)
     if (offline !== false || !showPrices) return
     const cancel = whenIdle(load) // after balances had their turn
-    const t = setInterval(load, 300_000)
+    const stop = visibleInterval(load, 300_000)
     return () => {
       alive = false
       cancel()
-      clearInterval(t)
+      stop()
     }
   }, [network, offline, showPrices])
   const prices = priceResult && priceResult.network === network ? priceResult : undefined
@@ -345,8 +345,7 @@ export default function App() {
   // things a block scan can't see (transfers inside other contracts): full refresh every 2 min while live
   useEffect(() => {
     if (!liveOn) return
-    const t = setInterval(() => refresh(keysRef.current), 120_000)
-    return () => clearInterval(t)
+    return visibleInterval(() => refresh(keysRef.current), 120_000)
   }, [liveOn, refresh])
 
   useEffect(() => {
@@ -542,10 +541,10 @@ export default function App() {
   useEffect(() => {
     if (offline !== false) { setReminders([]); return }
     const cancel = whenIdle(() => loadReminders())
-    const t = setInterval(() => loadReminders(), 600_000)
+    const stop = visibleInterval(() => loadReminders(), 600_000)
     return () => {
       cancel()
-      clearInterval(t)
+      stop()
     }
   }, [addressKey, network, offline, loadReminders])
   const openReminder = async (r: Reminder) => {

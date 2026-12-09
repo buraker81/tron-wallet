@@ -15,6 +15,7 @@ import { BrowserWindow } from 'electron'
 import { dirname, join } from 'node:path'
 import { keysPath } from './key'
 import { getNetwork, tw } from './client'
+import { recordSaved } from './requestStats'
 import { balanceHistory as fetchBalanceHistory, fetchRaw, processContext, processRows, rowTime, rowUid, setFeeStore, type Feed } from './history'
 import {
   bumpRowCount,
@@ -324,12 +325,21 @@ async function syncFeed(network: string, address: string, feed: Feed, job: { sto
   saveState(network, address, s)
 }
 
+/** a sync that finished this recently is reused: History, Insights and Checkup open one after another (ADR 0043) */
+const REUSE_SYNC_MS = 5_000
+const finished = new Map<string, number>()
+
 /** Fetch new rows and continue the backfill for every feed. Concurrent calls for the same account share one run. */
 export function syncHistory(address: string): Promise<HistoryFeedStatus[]> {
   const network = getNetwork()
   const key = `${network}:${address}`
   const existing = running.get(key)
   if (existing) return existing.done
+  const doneAt = finished.get(key)
+  if (doneAt !== undefined && Date.now() - doneAt < REUSE_SYNC_MS) {
+    recordSaved('history-sync')
+    return Promise.resolve(FEEDS.map((f) => state(network, address, f)))
+  }
   const job = { stop: false, done: undefined as unknown as Promise<HistoryFeedStatus[]> }
   job.done = (async () => {
     try {
@@ -339,6 +349,7 @@ export function syncHistory(address: string): Promise<HistoryFeedStatus[]> {
       }
       if (!job.stop) await enrichIncoming(network, address, job).catch(() => undefined)
       if (!job.stop) await enrichBlacklist(network, address, job).catch(() => undefined)
+      if (!job.stop) finished.set(key, Date.now())
       return FEEDS.map((f) => state(network, address, f))
     } finally {
       running.delete(key)
@@ -736,6 +747,7 @@ export async function historyQuery(address: string, q: HistoryQuery): Promise<Hi
 /** Forget an account's cached history on the current network (next sync starts from scratch). */
 export function clearHistory(address: string): void {
   stopHistorySync(address)
+  finished.delete(`${getNetwork()}:${address}`)
   const network = getNetwork()
   accounts.delete(`${network}:${address}`)
   const d = open()

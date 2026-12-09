@@ -18,6 +18,7 @@ import { SUN, getNetwork, nodeMessage, toBase58, tw } from './client'
 import { findTrc10, findTrc20 } from './tokens'
 import { fromRawUnits, trc10Id } from '../shared/units'
 import { isOffline } from './offlineGuard'
+import { fresh } from './requestCache'
 import { inboxRecord, inboxRemove, inboxUpdateIfPresent } from './inbox'
 import type { NetworkId, TxOptions, TxResult, TxSummary } from '../shared/types'
 
@@ -117,7 +118,10 @@ function pendingResult(tx: any, weight: number, threshold: number): TxResult {
  * Build a tx for account `id` (may be watch-only), then sign with `opts.signers` (default: the account's own key).
  * Simple case (own key, no permission id) skips the weight lookup and broadcasts directly.
  */
-export async function execute(
+export const execute = (id: number, build: (t: TronWeb, owner: string) => Promise<any>, opts?: TxOptions): Promise<TxResult> =>
+  fresh(() => executeUncached(id, build, opts)) // signing never reads from the request cache (ADR 0043)
+
+async function executeUncached(
   id: number,
   build: (t: TronWeb, owner: string) => Promise<any>,
   opts?: TxOptions
@@ -336,7 +340,10 @@ async function signLocal(json: string, signerIds: number[]): Promise<{ json: str
   return { json: JSON.stringify(tx), summary }
 }
 
-export async function signTx(json: string, signerIds: number[]): Promise<{ json: string; summary: TxSummary }> {
+export const signTx = (json: string, signerIds: number[]): Promise<{ json: string; summary: TxSummary }> =>
+  fresh(() => signTxUncached(json, signerIds))
+
+async function signTxUncached(json: string, signerIds: number[]): Promise<{ json: string; summary: TxSummary }> {
   if (isOffline()) return signLocal(json, signerIds)
   const t = tw()
   let tx = parseTx(json)
@@ -349,7 +356,9 @@ export async function signTx(json: string, signerIds: number[]): Promise<{ json:
   return { json: JSON.stringify(tx), summary }
 }
 
-export async function broadcastTx(json: string): Promise<TxResult> {
+export const broadcastTx = (json: string): Promise<TxResult> => fresh(() => broadcastTxUncached(json))
+
+async function broadcastTxUncached(json: string): Promise<TxResult> {
   const t = tw()
   const tx = parseTx(json)
   if (tx.raw_data.expiration <= Date.now()) throw new Error('Transaction has expired')

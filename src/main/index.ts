@@ -20,7 +20,7 @@ import * as alerts from './alerts'
 import * as reminders from './reminders'
 import * as prices from './prices'
 import * as tokens from './tokens'
-import { contractAbi, contractRead } from './contract'
+import { contractAbi, contractReadFresh } from './contract'
 import { approvals } from './approvals'
 import { checkup } from './checkup'
 import * as policies from './policies'
@@ -298,7 +298,7 @@ app.whenReady().then(() => {
   handle('undelegate', tron.undelegate)
   handle('updatePermissions', tron.updatePermissions)
   handle('explorerUrl', tron.explorerUrl)
-  handle('contractRead', contractRead)
+  handle('contractRead', contractReadFresh)
   handle('contractAbi', contractAbi)
   handle('contractCall', tron.contractCall)
   handle('approvals', approvals)

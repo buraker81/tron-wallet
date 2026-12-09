@@ -38,3 +38,57 @@ Shasta, one key, `main` at 15047d6 + counter only. Total **226** requests for th
 | security: permissions | 4 | |
 | send-trx recipient + amount | 7 | getaccount x2, getchainparameters, getaccountresource, getblock |
 | other tabs, idle 15 s | 0 | |
+
+## Decisions
+
+1. **Provider-level request sharing** (`src/main/requestCache.ts`, hooked in the `tw()` provider wrapper in front of the
+   rate-limit queue): an identical request (node + path + payload) that is in flight is shared by all callers; a fixed
+   whitelist of read-only endpoints is also served from a short TTL cache. Nothing else is cached: builders
+   (`create*`, `triggersmartcontract`), `getnowblock` / `getblock`, `getsignweight`, `gettransactionbyid`, broadcast.
+   Results are cloned per caller, errors are never cached.
+
+   | endpoint | TTL |
+   |---|---|
+   | getaccount, getaccountresource, getaccountnet, getReward, getcandelegatedmaxsize, delegated resource (index + v2), triggerconstantcontract, estimateenergy | 4 s (one block + margin) |
+   | getchainparameters | 60 s |
+   | listwitnesses, listproposals, getcontract | 30 s |
+   | getBrokerage | 1 h (`srRewards(force)` bypasses) |
+
+2. **Freshness rules.** Short-TTL entries are dropped when any `broadcast*` call goes through the provider (our own
+   transactions, the sign-tx tab, the inbox) and when live mode sees a new block. `fresh()` (AsyncLocalStorage)
+   bypasses the cache for reads: the whole signing pipeline (`execute`, `signTx`, `broadcastTx`), the contract tab's
+   explicit read (`contractReadFresh`) and `srRewards(force)`. A read already in flight when a broadcast happens is
+   not shared with callers that start after it.
+3. **Internal contract checks** (`contractCheck`: approvals allowance / token metadata, blacklist) do not read the
+   revert reason, which cost two extra requests per reverting call (builder + raw constant call) and was never shown.
+   Token symbol / decimals of unlisted contracts are kept for the session (immutable).
+4. **History sync reuse**: a sync that finished less than 5 s ago is returned as is, so opening history, insights and
+   checkup in a row does not repeat the forward check (3 feeds). Concurrent syncs were already shared.
+5. **No polling of a hidden window**: the 2 min balance refresh (live), 5 min prices and 10 min reminders use
+   `visibleInterval`, which skips ticks while `document.hidden` and runs one when the window is visible again. Live
+   block scanning is main-process and keeps running (alerts).
+6. **Budget**: `bench/requests.budget.json` holds the post-reduction counts; `npm run bench:requests` exits 1 when a
+   step exceeds budget + 20 % (+1) or the total (history backfill is its own bucket: it is a budgeted download whose
+   pages land in whichever tab is open) exceeds budget + 20 %. Unit tests: `test/requestCache.test.ts`.
+
+## Results
+
+Same walk, Shasta, one key. Baseline total 226 included the history backfill (about 35 requests: pages, receipts,
+analysis); after: 116 + 35 backfill = 151 (-33 %). Without the backfill: about 191 -> 116 (-39 %).
+Served without a request in the walk: 51 (shared in flight or from the TTL cache).
+
+| step | before | after |
+|---|---|---|
+| startup | 11 | 6 |
+| delegate | 10 | 4 |
+| rent (advisor: 60 brokerage reads, once per hour now) | 91 | 65 |
+| vote | 11 | 7 |
+| governance | 3 | 1 |
+| checkup (blacklist / approvals reads) | 37 | 14 |
+| insights | 13 | 9 (+ backfill pages) |
+| permissions | 4 | 3 |
+| send-trx recipient + amount | 7 | 5 |
+| history, invoices, other tabs, idle 15 s | 38 / 0 | backfill bucket / 0 |
+
+Not changed (needs a decision): the advisor reads brokerage of the top 60 SRs on first open (60 requests, ~20 s keyless
+mainnet); halving it would change the vote optimizer's ranking inputs (ADR 0012).

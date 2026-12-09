@@ -2,6 +2,7 @@
  * SR reward inputs for the vote optimizer (ADR 0012): SRs ranked by votes, brokerage of the top ones, and the reward
  * chain parameters. Cached in memory for 10 minutes per network; brokerage calls go through the rate-limited client.
  */
+import { fresh } from './requestCache'
 import { getNetwork, toBase58, tw } from './client'
 import { paramsFromChain, rankSRs, type SrInput, type SrRewards } from '../shared/voteModel'
 
@@ -47,7 +48,7 @@ export async function srRewards(force = false): Promise<SrRewards> {
   if (!force && hit && Date.now() - hit.at < TTL_MS) return hit.data
   let p = inflight.get(key)
   if (!p) {
-    p = load()
+    p = (force ? fresh(load) : load())
       .then((data) => {
         cache.set(key, { at: Date.now(), data })
         return data

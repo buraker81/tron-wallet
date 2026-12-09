@@ -17,6 +17,7 @@ import { findTrc10, findTrc20 } from './tokens'
 import { evaluateHits } from './alerts'
 import { invoiceLive } from './invoices'
 import { fromRawUnits, trc10Id } from '../shared/units'
+import { onNewBlock } from './requestCache'
 import type { LiveActivity, LiveStatus, NetworkId } from '../shared/types'
 
 const TICK_MS = 3000
@@ -136,6 +137,7 @@ async function tick(): Promise<void> {
     }
     blocks.push(head)
     last = { network, block: n }
+    onNewBlock() // account reads cached within the previous block are stale now
     const hits = watched.size ? blocks.flatMap((b) => scanBlock(b, network)) : []
     if (hits.length) {
       send('live-activity', hits)
