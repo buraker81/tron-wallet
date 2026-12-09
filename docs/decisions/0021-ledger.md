@@ -84,3 +84,31 @@ delay.
 - LedgerHQ/app-tron (the device app: settings "allow data", "allow contract", "sign by hash", "truncate address";
   status words). Not re-fetched this session: the flags and status words above come from the library source.
 - electron-builder: native modules are auto-unpacked from asar (`asarUnpack` not needed for `.node` files).
+
+## W24: offline signing and message signing with a ledger key (decided 2026-12-09)
+
+Supersedes the "Out of scope" line above for these two items (TIP-712 and token metadata stay out).
+
+- **Offline (cold) signing**: `signLocal` (offline mode, ADR 0011) signs a ledger key on the device through the same
+  `signOnDevice` as the online path. The device is local USB, so no node call is needed. `signOnDevice` already checks
+  `sha256(raw_data_hex) == txID` and that the signature recovers to the stored address; `signLocal` becomes async and
+  appends the signature (a key that already signed, found by `recoverSigners`, is skipped). It does not check the key
+  against the tx's permission (same rule as software keys offline; the online side checks before broadcast). The
+  summary's `approved` list is recovered from the signatures, so a ledger signature appears like any other. Watch-only
+  keys still fail in `getKey`.
+- **Message signing**: `LedgerDevice.signPersonalMessage(path, messageHex)` wraps `Trx.signPersonalMessage` (hw-app-trx
+  6.38: the host sends a 4-byte big-endian length plus the UTF-8 bytes in 250-byte chunks, INS `0x08`, and returns the
+  first 65 bytes of the response as `r || s || v`). The TIP-191 prefix (`"\x19TRON Signed Message:\n" + decimal length`)
+  is applied **on the device**, not by the library, so it cannot be read from the installed package; TronWeb's
+  `signMessageV2` / `verifyMessageV2` use that same prefix (`TronWeb.utils.message.TRON_MESSAGE_PREFIX`, keccak256).
+  Therefore the main process **always verifies** the device signature with `Trx.verifyMessageV2(message, sig)` and
+  requires the recovered address to equal the key's address; a mismatch (wrong seed, or an app version that hashes
+  differently) is refused with a plain error and nothing is returned. The signature goes through `normalizeSignature`
+  (v 0 / 1 to 27 / 28). The result JSON is identical to key signing: `{address, message, signature, standard: "TIP-191"}`.
+  The device shows the message, so the prompt bar says "confirm the message on your ledger"; messages the device
+  cannot display (very long) are rejected by the device and surface as a mapped error.
+- `signMessage` in `messages.ts` becomes async (ledger path first, software key as before); the IPC channel and the
+  renderer call are unchanged. The Messages tab lists ledger keys as signers (they are `canSign`) and shows the existing
+  `ledger-prompt` bar while the device waits.
+- Tests: fake-device unit tests for both paths (valid, wrong key, rejected, v = 0 / 1, offline signing with an existing
+  signature skipped). No physical device was available: real APDU traffic and the on-screen display are for the user.
