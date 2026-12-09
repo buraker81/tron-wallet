@@ -10,7 +10,7 @@ const channels = [
   'sendTrx', 'sendToken', 'listTokens', 'addToken', 'removeToken', 'stake', 'unstake', 'withdrawUnfrozen', 'vote', 'cancelUnstakes', 'delegationInfo', 'getMemoFee', 'estimateTx', 'rewardInfo', 'claimRewards', 'liveSet', 'alertsConfigure', 'remindersFor', 'prices', 'historyQuery', 'historyAnomalies', 'historyExport', 'advice', 'historySync', 'historyStop', 'historyClear', 'balanceHistory', 'txReceipt', 'inspectTx', 'getOffline', 'setOffline', 'buildUnsigned', 'saveTxFile', 'openTxFile', 'signTx', 'broadcastTx', 'inboxList', 'inboxAdd', 'inboxRemove', 'delegate', 'undelegate',
   'updatePermissions', 'explorerUrl', 'contractRead', 'contractCall', 'contractAbi', 'approvals', 'governance', 'checkup', 'policyStatus', 'policySave', 'policyCancelPending', 'policyCheck', 'signMessage', 'verifyMessage', 'accountInfo', 'lookupTx', 'setAccountName', 'activateAccount',
   'listContacts', 'saveContact', 'deleteContact', 'contactsExport', 'contactsImportPick', 'contactsImportApply', 'recurringList', 'recurringSave', 'recurringDelete', 'recurringSettle', 'checkRecipient', 'intelConfigure', 'historyLabels',
-  'nftCollections', 'nftAddCollection', 'nftRemoveCollection', 'nftSetIds', 'nftHoldings', 'nftMetadata', 'nftImage', 'nftConfigure', 'sendNft',
+  'nftCollections', 'nftAddCollection', 'nftRemoveCollection', 'nftSetIds', 'nftHoldings', 'nftMetadata', 'nftImage', 'nftConfigure', 'sendNft', 'rentEnergy', 'returnEnergy', 'rentalInfo',
 ]
 
 const api: Record<string, (...args: any[]) => unknown> = {}

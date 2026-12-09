@@ -58,6 +58,8 @@ const ACTION_LABEL: Record<TxAction | 'broadcast', string> = {
   claimRewards: 'claim voting rewards',
   updatePermissions: 'update account permissions',
   contractCall: 'smart contract call',
+  rentEnergy: 'rent energy (justlend dao)',
+  returnEnergy: 'return rented energy',
   setAccountName: 'set account name',
   activateAccount: 'activate new account',
   broadcast: 'broadcast signed transaction'

@@ -10,6 +10,7 @@ import { useModalA11y } from './modalA11y'
 import { SendToken, SendTrx } from './components/Send'
 import { TokensModal } from './components/TokensModal'
 import { Stake } from './components/Stake'
+import { Rent } from './components/Rent'
 import { Vote } from './components/Vote'
 import { Delegate } from './components/Delegate'
 import { Permissions } from './components/Permissions'
@@ -48,7 +49,7 @@ import { Policies } from './components/Policies'
 // tab groups (ADR 0014): the single source of truth for the tab bar, Cmd/Ctrl+1..9 and the palette
 const GROUPS = [
   { id: 'send', tabs: ['send-trx', 'send-token', 'nfts', 'batch', 'recurring'] },
-  { id: 'stake', tabs: ['stake', 'delegate', 'vote'] },
+  { id: 'stake', tabs: ['stake', 'delegate', 'rent', 'vote'] },
   { id: 'tools', tabs: ['contract', 'approvals', 'governance', 'sign-tx', 'lookup', 'messages'] },
   { id: 'records', tabs: ['history', 'insights'] },
   { id: 'security', tabs: ['checkup', 'permissions', 'policies', 'migrate'] }
@@ -890,6 +891,7 @@ export default function App() {
                 {!offlineBlocked && tab === 'delegate' && (
                   <Delegate from={selected} balances={bal} network={network} {...common} />
                 )}
+                {!offlineBlocked && tab === 'rent' && <Rent from={selected} balances={bal} network={network} {...common} />}
                 {!offlineBlocked && tab === 'vote' && <Vote from={selected} balances={bal} network={network} {...common} />}
                 {tab === 'messages' && <Messages from={selected} {...common} />}
                 {!offlineBlocked && tab === 'lookup' && <Lookup network={network} request={lookupReq} />}

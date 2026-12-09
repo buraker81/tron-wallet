@@ -13,6 +13,9 @@ import { permissionHealth } from '../shared/permissionHealth'
 import { srRewards } from './srRewards'
 import { voteAdvice } from '../shared/voteModel'
 import type { Balances } from '../shared/types'
+import { burnedEnergyPerDay, compareEnergy, rentSuggestion, rentalContract } from '../shared/rental'
+import { readRates } from './rental'
+import { getNetwork } from './client'
 
 const WINDOW_DAYS = 30
 
@@ -44,6 +47,7 @@ export async function advice(address: string): Promise<AdviceResult> {
   const suggestions = advise({ balances: b, rewards, delegation, window, windowDays: WINDOW_DAYS, prices: pr })
   suggestions.push(...(await permissionSuggestions(address)))
   suggestions.push(...(await voteSuggestions(b)))
+  suggestions.push(...(await rentSuggestions(address, window.fees.energy, pr)))
   return {
     suggestions,
     windowDays: WINDOW_DAYS,
@@ -65,6 +69,25 @@ async function permissionSuggestions(address: string): Promise<Suggestion[]> {
         detail: f.detail,
         tab: 'permissions' as const
       }))
+  } catch {
+    return []
+  }
+}
+
+/** W37: renting energy from JustLend is cheaper than burning for the energy burned (mainnet only; a failed read adds nothing). */
+async function rentSuggestions(address: string, burnedFeeTrx: number, pr: ResourcePrices): Promise<Suggestion[]> {
+  try {
+    if (!rentalContract(getNetwork()) || !(burnedFeeTrx > 0)) return []
+    const c = compareEnergy({
+      energyPerDay: burnedEnergyPerDay(burnedFeeTrx, pr.energySun, WINDOW_DAYS),
+      haveEnergy: 0,
+      days: 30,
+      energySun: pr.energySun,
+      energyPerTrx: pr.energyPerTrx,
+      rates: await readRates(tw(), address)
+    })
+    const s = rentSuggestion(c, 30)
+    return s ? [{ id: 'rent-energy', kind: 'save', ...s, tab: 'rent' }] : []
   } catch {
     return []
   }

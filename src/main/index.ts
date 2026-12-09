@@ -13,6 +13,7 @@ import { estimateTx } from './estimate'
 import * as hist from './history'
 import * as historyCache from './historyCache'
 import * as insights from './insights'
+import * as rental from './rental'
 import { srRewards } from './srRewards'
 import * as live from './live'
 import * as alerts from './alerts'
@@ -300,6 +301,9 @@ app.whenReady().then(() => {
   handle('nftImage', nft.image)
   handle('nftConfigure', nft.configureNft)
   handle('sendNft', tron.sendNft)
+  handle('rentEnergy', tron.rentEnergy)
+  handle('returnEnergy', tron.returnEnergy)
+  handle('rentalInfo', rental.rentalInfo)
   handle('historyLabels', historyLabels)
 
   setMenu()

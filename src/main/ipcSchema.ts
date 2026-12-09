@@ -175,7 +175,7 @@ export const txOptions: Schema<{ permissionId?: number; signers?: number[]; note
 
 export const txAction = oneOf(
   'sendTrx', 'sendToken', 'stake', 'unstake', 'withdrawUnfrozen', 'cancelUnstakes', 'delegate', 'undelegate', 'vote',
-  'claimRewards', 'updatePermissions', 'contractCall', 'setAccountName', 'activateAccount', 'sendNft'
+  'claimRewards', 'updatePermissions', 'contractCall', 'setAccountName', 'activateAccount', 'sendNft', 'rentEnergy', 'returnEnergy'
 )
 
 const permission = obj({
@@ -312,7 +312,9 @@ export const ACTION_ARGS: Record<string, ArgsSchema> = {
   contractCall: [contractCallInput],
   setAccountName: [str({ max: 200 })],
   activateAccount: [typedAddress],
-  sendNft: [address, typedAddress, digits]
+  sendNft: [address, typedAddress, digits],
+  rentEnergy: [typedAddress, digits, num({ int: true, min: 1, max: 365 })],
+  returnEnergy: [typedAddress, digits]
 }
 
 /** Marks the positional list whose schema depends on the action named in arg0 (see `validateChannel`). */
@@ -450,6 +452,9 @@ export const IPC_SCHEMAS: Record<string, ArgsSchema> = {
   updatePermissions: [keyId, permission, arr(permission, { max: 8 }), txOptions],
   contractCall: [keyId, contractCallInput, txOptions],
   sendNft: [keyId, typedAddress, typedAddress, digits, txOptions],
+  rentEnergy: [keyId, typedAddress, digits, num({ int: true, min: 1, max: 365 }), txOptions],
+  returnEnergy: [keyId, typedAddress, digits, txOptions],
+  rentalInfo: [A, opt(arr(address, { max: 40 }))],
   setAccountName: [keyId, str({ max: 200 }), txOptions],
   activateAccount: [keyId, typedAddress, txOptions],
   signMessage: [keyId, str({ max: 100_000 })],

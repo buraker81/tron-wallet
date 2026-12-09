@@ -5,6 +5,7 @@ import { execute } from './multisig'
 import { getToken, tokensFor } from './tokens'
 import { fromRawUnits, toRawUnits } from '../shared/units'
 import { callArgs } from './contract'
+import { buildRental } from './rental'
 import { NFT_FEE_LIMIT_TRX, NFT_TRANSFER_SIGNATURE, assertOwner, nftTransferParams } from './nft'
 import type { ContractCallInput } from '../shared/abi'
 import type {
@@ -227,6 +228,9 @@ export const BUILDERS: Record<TxAction, (t: TronWeb, from: string, args: any[], 
     if (!transaction || result?.result === false) throw new Error(result?.message ?? 'nft transfer could not be built')
     return transaction
   },
+  // W37: JustLend DAO energy rental (ADR 0035); the prepayment is computed from live reads inside buildRental
+  rentEnergy: (t, from, args, o) => buildRental(t, 'rentEnergy', from, args, permIdOpt(o)),
+  returnEnergy: (t, from, args, o) => buildRental(t, 'returnEnergy', from, args, permIdOpt(o)),
   contractCall: async (t, from, [call], o) => {
     const { prepared: p, args } = callArgs(call, from)
     const { transaction, result } = await t.transactionBuilder.triggerSmartContract(
@@ -298,6 +302,10 @@ export const sendNft = (id: number, contract: string, to: string, tokenId: strin
   runAction('sendNft', id, [contract, to, String(tokenId)], opts)
 export const contractCall = (id: number, call: ContractCallInput, opts?: TxOptions) =>
   runAction('contractCall', id, [call], opts)
+export const rentEnergy = (id: number, receiver: string, amountSun: string, days: number, opts?: TxOptions) =>
+  runAction('rentEnergy', id, [receiver, amountSun, days], opts)
+export const returnEnergy = (id: number, receiver: string, amountSun: string, opts?: TxOptions) =>
+  runAction('returnEnergy', id, [receiver, amountSun], opts)
 export const setAccountName = (id: number, name: string, opts?: TxOptions) => runAction('setAccountName', id, [name], opts)
 export const activateAccount = (id: number, address: string, opts?: TxOptions) =>
   runAction('activateAccount', id, [address], opts)

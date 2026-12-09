@@ -12,6 +12,7 @@ import type { TxLookup } from './txlookup'
 import type { ImportPreview, ImportResult } from './contactsIo'
 import type { CheckupResult } from './checkup'
 import type { Policy, PolicyReason, PolicyState } from './policies'
+import type { RentalInfo } from './rental'
 
 /** W32: an asset a policy limit can be set for */
 export interface PolicyUnit {
@@ -275,6 +276,8 @@ export type TxAction =
   | 'setAccountName'
   | 'activateAccount'
   | 'sendNft'
+  | 'rentEnergy'
+  | 'returnEnergy'
 
 /** W10: ABI of a contract read from chain (docs/decisions/0010-contract-abi.md) */
 export interface ContractAbiResult {
@@ -873,6 +876,12 @@ export interface Api {
   nftImage(ref: string): Promise<string>
   nftConfigure(settings: NftSettings): Promise<void>
   sendNft(id: number, contract: string, to: string, tokenId: string, opts?: TxOptions): Promise<TxResult>
+  /** W37: rent energy from the JustLend DAO contract (mainnet); `amountSun` = delegated trx in sun (digits) */
+  rentEnergy(id: number, receiver: string, amountSun: string, days: number, opts?: TxOptions): Promise<TxResult>
+  /** W37: return a rented amount (refunds what is left of the deposit) */
+  returnEnergy(id: number, receiver: string, amountSun: string, opts?: TxOptions): Promise<TxResult>
+  /** W37: rental market state and the orders of `address` (own addresses + `extraReceivers`) */
+  rentalInfo(address: string, extraReceivers?: string[]): Promise<RentalInfo>
   /** W18: Tronscan labels of history counterparties (public labels on, mainnet; budget 30 per call, cached 24 h) */
   historyLabels(addresses: string[]): Promise<Record<string, { level: 'scam' | 'caution' | 'label'; label: string }>>
 }

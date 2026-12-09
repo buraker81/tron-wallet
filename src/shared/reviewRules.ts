@@ -1,5 +1,6 @@
 /** Action-specific findings for the pre-sign review screen (pure, W7). Amount / recipient rules: review.ts / sendSafety.ts. */
 import type { Permission, SafetyFinding } from './types'
+import type { RentQuote } from './rental'
 
 const f = (
   rule: SafetyFinding['rule'],
@@ -137,4 +138,27 @@ export function assessActivate(targetActivated: boolean | null, self: boolean): 
   if (self || targetActivated === true) return [f('inactive', 'high', 'the account is already activated: the tx will fail')]
   if (targetActivated === null) return [f('inactive', 'low', 'could not check whether the account exists')]
   return []
+}
+
+/** energy rental (W37, ADR 0035): the prepayment must fit the balance; rent runs until the order is returned */
+export function assessRent(q: RentQuote, balanceTrx: number | null, burnPerDayTrx: number): SafetyFinding[] {
+  const out: SafetyFinding[] = []
+  if (balanceTrx !== null && q.callValueTrx > balanceTrx) {
+    out.push(f('amount', 'high', `needs ${q.callValueTrx.toFixed(2)} trx, the account has ${balanceTrx.toFixed(2)}: the tx will fail`))
+  } else if (balanceTrx !== null && balanceTrx - q.callValueTrx < 1) {
+    out.push(f('amount', 'medium', 'leaves less than 1 trx liquid: later fees cannot be paid from the balance'))
+  }
+  out.push(f('resource', 'info', 'rent is charged per second while the order is open: return it when you no longer need the energy'))
+  if (q.feeTrx > q.rentTrx) {
+    out.push(f('amount', 'low', `the ${q.feeTrx.toFixed(2)} trx fee reserve is above the rent of this period: short rentals of small amounts are expensive`))
+  }
+  if (burnPerDayTrx > 0 && q.rentPerDayTrx >= burnPerDayTrx) {
+    out.push(f('amount', 'medium', 'renting costs more per day than burning for this use'))
+  }
+  return out
+}
+
+/** returning a rental: a liquidatable order should be returned at once */
+export function assessReturnEnergy(liquidatable: boolean): SafetyFinding[] {
+  return liquidatable ? [f('resource', 'medium', 'the order is liquidatable (deposit used up): returning it now keeps what is left')] : []
 }

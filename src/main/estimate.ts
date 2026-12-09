@@ -15,6 +15,7 @@ import { prepare, signersFor } from './multisig'
 import { BUILDERS, TOKEN_FEE_LIMIT_TRX, trc20TransferParams } from './tron'
 import { getToken } from './tokens'
 import { callArgs, callRevertReason } from './contract'
+import { RENTAL_FEE_LIMIT_TRX, rentalCall } from './rental'
 import { NFT_FEE_LIMIT_TRX, NFT_TRANSFER_SIGNATURE, nftTransferParams } from './nft'
 import { revertReason } from '../shared/abi'
 import type { FeeEstimate, TxAction, TxOptions } from '../shared/types'
@@ -89,6 +90,11 @@ export async function estimateTx(action: TxAction, id: number, args: any[], opts
     call = [args[0], NFT_TRANSFER_SIGNATURE, {}, nftTransferParams(owner, args[1], String(args[2])), owner]
     feeLimitTrx = NFT_FEE_LIMIT_TRX
     why = 'the recipient contract refuses nfts (no onERC721Received), or the token is not transferable'
+  } else if (action === 'rentEnergy' || action === 'returnEnergy') {
+    call = (await rentalCall(t, action, owner, args)) as any
+    feeLimitTrx = RENTAL_FEE_LIMIT_TRX
+    what = 'the rental call'
+    why = action === 'rentEnergy' ? 'the contract refuses it (paused, receiver not allowed, prepayment too low)' : 'there is no open order of this amount for that receiver'
   } else if (action === 'contractCall') {
     const c = callArgs(args[0], owner)
     call = c.args as any

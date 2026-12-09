@@ -17,6 +17,7 @@ import { paramsFromChain, rankSRs, type RankedSr } from '../../shared/voteModel'
 import { historyCsv } from '../../shared/historyCsv'
 import { assessRecipient, looksLikeAddress } from '../../shared/sendSafety'
 import type { RecipientIntel } from '../../shared/recipientIntel'
+import { RENTAL_CONTRACTS, prepay, type RentalInfo, type RentalOrder, type RentalRates } from '../../shared/rental'
 import type { Contact, ContactInput, ContactState, RecurringState } from '../../shared/types'
 import { diffContacts, normalizeTags, parseContactsFile, selectable, type ImportRow } from '../../shared/contactsIo'
 import { formatUnits, parseTxRef, type TxLookup } from '../../shared/txlookup'
@@ -255,7 +256,17 @@ const mockPolicyUnits = () => [
   { unit: 'TRX', symbol: 'TRX', decimals: 6 },
   ...tokenState.tokens.filter((t) => t.network === network).map((t) => ({ unit: `${t.type}:${t.address}`, symbol: t.symbol, decimals: t.decimals }))
 ]
+// ---- W37: energy rental (mainnet only, like main; same pure prepayment formula) ----
+const mockRentalRates: RentalRates = {
+  rentalRate: '4575020255', stableRate: '4960544818', feeRatio: '80000000000000', minFee: '20000000', liquidateThreshold: '0', paused: false
+}
+const MOCK_ENERGY_PER_TRX = 9.52
+let mockRentalOrders: RentalOrder[] = []
+const mockRentValueSun = (args: any[]) => prepay(BigInt(args[1]), Number(args[2]) * 86400, mockRentalRates).callValue
 const mockPolicyIntent = (action: string, args: any[]): Intent => {
+  if (action === 'rentEnergy') {
+    return { moves: [{ kind: 'call', unit: 'TRX', symbol: 'TRX', decimals: 6, raw: mockRentValueSun(args), to: RENTAL_CONTRACTS.mainnet }] }
+  }
   if (action === 'sendTrx') return { moves: [{ kind: 'trx', unit: 'TRX', symbol: 'TRX', decimals: 6, raw: toRawUnits(args[1], 6), to: args[0] }] }
   if (action === 'sendToken') {
     const t = tokenState.tokens.find((x) => x.id === args[0])
@@ -743,6 +754,35 @@ export function installMockApi() {
         maxLockPeriodBlocks: 864000
       }),
     delegate: tx, undelegate: tx, cancelUnstakes: tx,
+    rentalInfo: (address: string, extra: string[] = []): Promise<RentalInfo> => {
+      if (network !== 'mainnet') return wait({ network, energyPerTrx: MOCK_ENERGY_PER_TRX, orders: [] })
+      const mine = new Set([address, ...keys().map((k: any) => k.address), ...extra])
+      return wait({
+        network, contract: RENTAL_CONTRACTS.mainnet, rates: mockRentalRates, energyPerTrx: MOCK_ENERGY_PER_TRX, badDebtTrx: 481,
+        orders: mockRentalOrders.filter((o) => o.renter === address && mine.has(o.receiver))
+      }, 300)
+    },
+    rentEnergy: (id: number, receiver: string, amountSun: string, days: number, opts?: any) => {
+      if (network !== 'mainnet') return Promise.reject(new Error(`energy rental is not available on ${network} (JustLend DAO runs it on mainnet only)`))
+      const owner = [...fileKeys, ...vaultKeys].find((k) => k.id === id)?.address ?? ''
+      return policyGated('rentEnergy', id, [receiver, amountSun, days], () => tx(id, receiver, amountSun, days, opts)).then((r: any) => {
+        if (r.ok) {
+          const prev = mockRentalOrders.find((o) => o.renter === owner && o.receiver === receiver)
+          const total = BigInt(amountSun) + BigInt(prev?.amountSun ?? 0)
+          mockRentalOrders = mockRentalOrders.filter((o) => o !== prev)
+          mockRentalOrders.push({
+            renter: owner, receiver, amountSun: total.toString(), amountTrx: Number(total) / 1e6, energy: (Number(total) / 1e6) * MOCK_ENERGY_PER_TRX,
+            depositTrx: Number(mockRentValueSun([0, amountSun, days])) / 1e6 - 20, liquidatable: false
+          })
+        }
+        return r
+      })
+    },
+    returnEnergy: (id: number, receiver: string, amountSun: string, opts?: any) =>
+      tx(id, receiver, amountSun, opts).then((r: any) => {
+        if (r.ok) mockRentalOrders = mockRentalOrders.filter((o) => !(o.receiver === receiver && o.amountSun === amountSun))
+        return r
+      }),
     getMemoFee: () => wait(1),
     estimateTx: (action: string, _id: number, args: any[], opts?: any) => {
       const fees: { label: string; trx: number }[] = []
@@ -751,7 +791,7 @@ export function installMockApi() {
       if ((opts?.signers?.length ?? 0) > 1) fees.push({ label: 'multi-signature', trx: 1 })
       if (action === 'updatePermissions') fees.push({ label: 'permission update', trx: 100 })
       if (action === 'activateAccount') fees.push({ label: 'activate new account', trx: 1 })
-      const trc20 = (action === 'sendToken' && tokenState.tokens.find((t) => t.id === args[0])?.type === 'trc20') || action === 'contractCall' || action === 'sendNft'
+      const trc20 = (action === 'sendToken' && tokenState.tokens.find((t) => t.id === args[0])?.type === 'trc20') || action === 'contractCall' || action === 'sendNft' || action === 'rentEnergy' || action === 'returnEnergy'
       const energy = trc20 ? { required: 64895, available: 50800, burnTrx: 1.4095 } : { required: 0, available: 50800, burnTrx: 0 }
       const total = energy.burnTrx + fees.reduce((x, f) => x + f.trx, 0)
       return wait({ bytes: trc20 ? 345 : 267, bandwidth: { source: 'staked', available: { staked: 390, free: 600 }, burnTrx: 0 }, energy, fees, totalTrx: total, warnings: [] }, 250)
@@ -1213,7 +1253,7 @@ export function installMockApi() {
     'cancelUnstakes', 'delegate', 'undelegate', 'claimRewards', 'updatePermissions', 'delegationInfo', 'rewardInfo',
     'getMemoFee', 'estimateTx', 'prices', 'historySync', 'balanceHistory', 'txReceipt', 'approvals', 'governance', 'advice', 'checkup',
     'checkRecipient', 'historyLabels', 'broadcastTx', 'testNode', 'checkNode', 'contractRead', 'contractCall', 'liveSet', 'setAccountName', 'activateAccount', 'accountInfo',
-    'sendNft', 'nftHoldings', 'nftAddCollection', 'nftMetadata', 'nftImage', 'lookupTx'
+    'sendNft', 'rentEnergy', 'returnEnergy', 'rentalInfo', 'nftHoldings', 'nftAddCollection', 'nftMetadata', 'nftImage', 'lookupTx'
   ]
   for (const name of NEEDS_NETWORK) {
     const fn = api[name]
