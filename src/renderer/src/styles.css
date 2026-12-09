@@ -428,6 +428,7 @@ ul.rules { margin: 10px 0 0; padding-left: 18px; }
 .guard-item.high { color: var(--err); background: var(--err-bg); border-left-color: var(--err); }
 .guard-item.medium { color: var(--warn); background: var(--warn-bg); border-left-color: var(--warn); }
 .guard-item.info { color: var(--ok); border-left-color: var(--ok); }
+.guard-item.info-low { color: var(--ink-2); border-left-color: var(--muted); }
 .guard-tag { font-size: 10px; text-transform: lowercase; padding: 0 5px; border: 1px solid currentColor; flex: none; }
 .guard-confirm { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--err); cursor: pointer; }
 .guard-confirm input { width: auto; margin: 0; }

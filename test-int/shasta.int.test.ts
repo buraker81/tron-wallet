@@ -12,6 +12,7 @@ import { checkNode } from '../src/main/nodes'
 import { srRewards } from '../src/main/srRewards'
 import { aprFor, optimize } from '../src/shared/voteModel'
 import { fetchRaw, processRows } from '../src/main/history'
+import { lookupTx } from '../src/main/txlookup'
 import { detectAnomalies } from '../src/shared/anomaly'
 import { mergeFeeds, totals } from '../src/shared/historyData'
 import { remindersFor } from '../src/main/reminders'
@@ -297,5 +298,77 @@ describe('shasta messages, account name, activation (W22, never broadcast)', () 
     expect(again.warnings.join(' ')).toMatch(/already activated/)
     const n = await estimateTx('setAccountName', 1, ['int test'])
     expect(n.bytes).toBeGreaterThan(0)
+  })
+})
+
+describe('shasta tx lookup (read-only decode of real txs)', () => {
+  const find = async (want: (x: any) => boolean): Promise<string | undefined> => {
+    const head: any = await tw().trx.getCurrentBlock()
+    const n = head.block_header.raw_data.number
+    for (let b = n - 3; b > n - 300; b -= 5) {
+      const blk: any = await tw().trx.getBlock(b)
+      const hit = (blk.transactions ?? []).find(want)
+      if (hit) return hit.txID
+    }
+    return undefined
+  }
+  const dataOf = (x: any) => String(x.raw_data.contract[0].parameter.value.data ?? '')
+
+  it('TRC20 transfer from the genesis account decodes with the call, the Transfer event and the fee split', async () => {
+    const { rows } = await fetchRaw(GENESIS, 'trc20', {})
+    const row = rows.find((r: any) => r.type === 'Transfer')
+    expect(row).toBeTruthy()
+    const r = await lookupTx(row.transaction_id)
+    expect(r.type).toBe('TriggerSmart')
+    expect(r.result).toBe('SUCCESS')
+    expect(r.call?.name).toBe('transfer')
+    const moves = r.movements.filter((x) => x.kind === 'trc20')
+    // one movement even though the call and the event both show it
+    expect(moves).toHaveLength(1)
+    expect(moves[0].raw).toBe(String(row.value))
+    expect(moves[0].from).toBe(row.from)
+    expect(moves[0].to).toBe(row.to)
+    expect(r.events.some((e) => e.name === 'Transfer')).toBe(true)
+    expect(r.fees.parts.reduce((s, p) => s + p.trx, 0)).toBeCloseTo(r.fees.totalTrx, 6)
+    expect(r.confirmations).toBeGreaterThan(0)
+    expect(r.raw.info).toBeTruthy()
+  })
+
+  it('a TRX transfer decodes to one trx movement', async () => {
+    const id = await find((x) => x.raw_data.contract[0].type === 'TransferContract' && x.ret?.[0]?.contractRet === 'SUCCESS')
+    if (!id) return
+    const r = await lookupTx(id)
+    expect(r.type).toBe('Transfer')
+    expect(r.movements).toHaveLength(1)
+    expect(r.movements[0]).toMatchObject({ kind: 'trx', source: 'tx' })
+    expect(r.to).toBe(r.movements[0].to)
+  })
+
+  it('non-transfer types (vote, delegate, stake) decode as facts without movements', async () => {
+    const { rows } = await fetchRaw(GENESIS, 'all', {})
+    for (const type of ['VoteWitnessContract', 'DelegateResourceContract', 'FreezeBalanceV2Contract']) {
+      const row = rows.find((x: any) => x.raw_data.contract[0].type === type)
+      if (!row) continue
+      const r = await lookupTx(row.txID)
+      expect(r.type).toBe(type.replace(/Contract$/, ''))
+      expect(r.movements).toEqual([])
+      expect(r.facts.length).toBeGreaterThan(0)
+      expect(r.owner).toMatch(/^T/)
+    }
+  })
+
+  it('a contract call with an unknown selector keeps the raw words', async () => {
+    const id = await find((x) => x.raw_data.contract[0].type === 'TriggerSmartContract' && dataOf(x).length >= 8 && !['a9059cbb', '095ea7b3', '23b872dd'].includes(dataOf(x).slice(0, 8)))
+    if (!id) return
+    const r = await lookupTx(id)
+    expect(r.call).toBeTruthy()
+    if (r.call!.source === 'unknown') expect(r.call!.words).toBeDefined()
+  })
+
+  it('accepts a tronscan link, rejects junk and reports an unknown txid', async () => {
+    const { rows } = await fetchRaw(GENESIS, 'all', {})
+    expect((await lookupTx(`https://shasta.tronscan.org/#/transaction/${rows[0].txID}`)).txid).toBe(rows[0].txID)
+    await expect(lookupTx('not a txid')).rejects.toThrow(/Not a transaction id/)
+    await expect(lookupTx('0'.repeat(64))).rejects.toThrow(/not found on shasta/)
   })
 })

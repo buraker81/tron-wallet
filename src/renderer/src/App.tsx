@@ -35,12 +35,14 @@ import { focusDue } from './dueFocus'
 import type { Reminder } from '../../shared/reminders'
 import { Approvals } from './components/Approvals'
 import { Governance } from './components/Governance'
+import { Lookup, type LookupRequest } from './components/Lookup'
+import { parseTxRef } from '../../shared/txlookup'
 
 // tab groups (ADR 0014): the single source of truth for the tab bar, Cmd/Ctrl+1..9 and the palette
 const GROUPS = [
   { id: 'send', tabs: ['send-trx', 'send-token', 'batch'] },
   { id: 'stake', tabs: ['stake', 'delegate', 'vote'] },
-  { id: 'tools', tabs: ['contract', 'approvals', 'governance', 'sign-tx', 'messages'] },
+  { id: 'tools', tabs: ['contract', 'approvals', 'governance', 'sign-tx', 'lookup', 'messages'] },
   { id: 'records', tabs: ['history', 'insights'] },
   { id: 'security', tabs: ['permissions', 'migrate'] }
 ] as const
@@ -137,6 +139,11 @@ export default function App() {
   const showPrices = useShowPrices()
   const [priceResult, setPriceResult] = useState<PriceResult>()
   const [showPalette, setShowPalette] = useState(false)
+  const [lookupReq, setLookupReq] = useState<LookupRequest>()
+  const openLookup = (txid: string) => {
+    setLookupReq((r) => ({ txid, nonce: (r?.nonce ?? 0) + 1 }))
+    setTab('lookup')
+  }
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     const saved = localStorage.getItem('theme')
     if (saved === 'light' || saved === 'dark') return saved
@@ -844,6 +851,7 @@ export default function App() {
                 )}
                 {!offlineBlocked && tab === 'vote' && <Vote from={selected} balances={bal} network={network} {...common} />}
                 {tab === 'messages' && <Messages from={selected} {...common} />}
+                {!offlineBlocked && tab === 'lookup' && <Lookup network={network} request={lookupReq} />}
                 {!offlineBlocked && tab === 'contract' && <Contract from={selected} tokens={tokens} {...common} />}
                 {tab === 'sign-tx' && (
                   <SignTx
@@ -863,7 +871,7 @@ export default function App() {
                     onInboxCount={setInboxCount}
                   />
                 )}
-                {!offlineBlocked && tab === 'history' && <History from={selected} keys={keys} network={network} balances={bal} />}
+                {!offlineBlocked && tab === 'history' && <History from={selected} keys={keys} network={network} balances={bal} onLookup={openLookup} />}
                 {!offlineBlocked && tab === 'insights' && (
                   <Insights from={selected} keys={keys} network={network} onTab={(t) => setTab(t as Tab)} balances={bal} reminders={reminders} onOpenReminder={openReminder} />
                 )}
@@ -1029,6 +1037,10 @@ export default function App() {
       )}
       {showPalette && (
         <Palette
+          dynamic={(q) => {
+            const id = parseTxRef(q)
+            return id ? [{ id: 'lookup-tx', group: 'open', title: `lookup tx ${id.slice(0, 8)}…${id.slice(-6)}`, hint: 'decode', run: () => openLookup(id) }] : []
+          }}
           commands={[
             ...TABS.map((t): RunnableCommand => ({ id: `tab:${t}`, group: 'go to', title: t, run: () => setTab(t) })),
             ...keys.map((k): RunnableCommand => ({

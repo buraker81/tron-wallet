@@ -6,11 +6,20 @@ export interface RunnableCommand extends PaletteCommand {
 }
 
 /** Cmd/Ctrl+K command palette: type to filter, arrows move, enter runs, esc closes. */
-export function Palette({ commands, onClose }: { commands: RunnableCommand[]; onClose: () => void }) {
+export function Palette({
+  commands,
+  dynamic,
+  onClose
+}: {
+  commands: RunnableCommand[]
+  /** commands that depend on what was typed (e.g. a pasted txid); shown first, not filtered */
+  dynamic?: (query: string) => RunnableCommand[]
+  onClose: () => void
+}) {
   const [query, setQuery] = useState('')
   const [index, setIndex] = useState(0)
   const listRef = useRef<HTMLDivElement>(null)
-  const shown = useMemo(() => filterCommands(commands, query), [commands, query])
+  const shown = useMemo(() => [...(dynamic?.(query.trim()) ?? []), ...filterCommands(commands, query)], [commands, dynamic, query])
   const at = Math.min(index, Math.max(0, shown.length - 1))
 
   useEffect(() => setIndex(0), [query])
