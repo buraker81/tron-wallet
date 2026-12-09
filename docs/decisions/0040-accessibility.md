@@ -27,27 +27,50 @@ Status: accepted, 2026-12-09. Builds on ADR 0024 (modal a11y, keyboard) and ADR 
 | `empty-table-header` | minor | 8 | `<th />` action columns (history, tokens, contacts, nodes; also vault, batch, approvals, rent) |
 
 Everything else passed in both themes, including text contrast of all muted / warn / ok / err colours (axe does not
-check placeholders or disabled controls; placeholder is intentionally dim, see "not changed").
+check placeholders or disabled controls; placeholder was measured by hand: 2.1:1, fixed below).
 
-## Fixes
+## Fixes (done)
 
-1. `⌘k` button: `aria-label` becomes "command palette ⌘k"? No: label must start with / contain the visible text, so the
-   visible text stays `⌘k` and the label is "⌘k command palette".
-2. `--err` stays for text; the mainnet bar uses its own `--bar-err` (darker in dark mode) so white text reaches 4.5:1.
-3. Palette: `aria-label` on the listbox, `aria-activedescendant` + `role="combobox"` semantics on the input, list
-   `tabIndex={-1}`-free: focus stays in the input (arrow keys), so the scroll region gets `tabIndex={0}` only to satisfy
-   keyboard scrolling.
-4. `h1` (visually unchanged, the brand) and `aria-label`s on the header navs ("network", "tab groups", "tabs").
-5. Empty `<th />` get `<th><span className="sr-only">actions</span></th>` (utility class, no visual change).
-6. Status bars get `role="status"` / sit inside the existing landmarks.
-7. Async results: estimate, errors and results exposed through `aria-live` (see the audit in the keyboard section).
-8. Focus ring: one rule for every interactive element (`:focus-visible`, 2px `--focus`, 3:1 against both themes).
+1. Header `⌘k` button: `aria-label` is now "⌘k command palette" (contains the visible text, 2.5.3).
+2. `--bar-err` / `--bar-err-hover`: background for white-on-red surfaces (mainnet bar, danger buttons, danger dialog
+   head, mainnet network switch). `--err` stays for red text on light / dark panels (both pass 4.5:1). Mainnet
+   switch text is white.
+3. `--placeholder` raised to about 4.5:1 in both themes (it was 2.1:1). Expired inbox item no longer uses
+   `opacity` (which failed contrast on its red text); it gets the `--err-bg` background. Stale estimate / close
+   button opacity raised.
+4. Command palette: `role="dialog"` with a label, input is a `combobox` (`aria-controls`, `aria-activedescendant`,
+   `aria-autocomplete`), list is a named `listbox`, focus stays in the input (mouse down on the list does not steal
+   it), "no command matches" is a status.
+5. Headings: the brand is the `h1`; each tab body starts with a visually hidden `h2` (tab name); onboarding and
+   settings sections follow (`h2` / `h3`).
+6. Landmarks: the header network switch is `nav aria-label="network"`; the other segmented toggles (history range /
+   direction / result, balance series, insights severity / range, theme, onboarding network, governance filter) are
+   `role="group"` with a label and their buttons carry `aria-pressed` (state was colour only). Banners (mainnet, notices,
+   offline, ledger) are `role="status"`, key errors `role="alert"`.
+7. `<th />` action columns now hold a screen-reader-only "actions" label (11 tables).
+8. Async results: fee estimate is a `role="status"` region (`aria-busy` while re-estimating); errors keep
+   `role="alert"`, the transaction log stays a polite `role="log"`.
+9. Already in place and now covered by tests: focus trap and focus return for every `.modal-backdrop > .modal`
+   (`modalA11y.ts`; the palette is not touched by it and handles Escape itself), focus ring (`:focus-visible`,
+   2px `--focus`), roving tabindex in tab navs, keyboard-selectable address list.
+
+## Specs
+
+- `e2e/a11y.spec.ts`: axe over all tabs / modals / states listed above, light + dark; serious and critical fail.
+- `e2e/a11y-keyboard.spec.ts`: Tab through the send form to the review dialog and cancel with the keyboard (focus
+  returns to the send button); confirm with Enter and see the result in the log; settings opened / closed and theme
+  toggled with the keyboard; command palette (open, type, arrows, Enter, Escape); Tab through the shell and check a
+  focus ring on every stop.
 
 ## Not changed (by decision)
 
-- Placeholder colour stays dim (hint only, never the sole label).
-- Table `scope`: headers are in a single `thead` row, `th` defaults apply.
+- Table `scope`: headers sit in a single `thead` row; `th` has the implicit column scope.
+- Disabled controls stay at 40% opacity (exempt from contrast rules).
+- Modals other than those listed in the spec (vault manage sections, permission wizard, contract pickers) are reached
+  only with extra mock state; they use the same `.modal` markup and `modalA11y.ts` and are covered by the shared fixes.
+- Screen-reader testing (VoiceOver / NVDA) was not done: automated checks and keyboard walks only.
 
-## Remaining moderate / minor after the fixes
+## Result
 
-(filled in at the end of W43)
+Violations before: 58 serious label-in-name, 1 serious contrast (dark), 2 + 2 serious on the palette, 44 + 6 + 4
+moderate, 8 minor. After: 0 in the scanned states, in both themes (no moderate or minor left in the report).

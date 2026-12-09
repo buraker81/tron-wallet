@@ -86,7 +86,7 @@ export function Onboarding({
   return (
     <section className="onboarding" aria-labelledby="onboarding-title">
       <div className="row">
-        <h3 id="onboarding-title">get started</h3>
+        <h2 id="onboarding-title">get started</h2>
         <span className="muted small">
           {left === 0 ? 'all required steps done' : `${left} required step${left === 1 ? '' : 's'} left`}
         </span>
@@ -108,13 +108,13 @@ export function Onboarding({
               </b>
               <span className="muted small">{s.text}</span>
               {s.id === 'network' && (
-                <nav className="seg small-seg" aria-label="network">
+                <div className="seg small-seg" role="group" aria-label="network">
                   {(Object.keys(NETWORK_LABELS) as NetworkId[]).map((n) => (
                     <button key={n} className={n === network ? 'on' : ''} aria-pressed={n === network} onClick={() => onNetwork(n)}>
                       {n}
                     </button>
                   ))}
-                </nav>
+                </div>
               )}
             </div>
             {s.action && !s.done && (

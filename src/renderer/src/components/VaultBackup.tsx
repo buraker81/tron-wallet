@@ -135,7 +135,7 @@ export function BackupSection() {
         {seeds.length > 0 && (
           <table className="nodes">
             <thead>
-              <tr><th /><th>seed</th><th>words</th><th>derived keys</th></tr>
+              <tr><th><span className="sr-only">actions</span></th><th>seed</th><th>words</th><th>derived keys</th></tr>
             </thead>
             <tbody>
               {seeds.map((s) => (
@@ -152,7 +152,7 @@ export function BackupSection() {
         {singles.length > 0 && (
           <table className="nodes">
             <thead>
-              <tr><th /><th>single key</th><th>address</th><th>type</th></tr>
+              <tr><th><span className="sr-only">actions</span></th><th>single key</th><th>address</th><th>type</th></tr>
             </thead>
             <tbody>
               {singles.map((k) => (

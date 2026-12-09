@@ -180,7 +180,7 @@ export function ContactsModal({
             <table className="nodes">
               <thead>
                 <tr>
-                  <th />
+                  <th><span className="sr-only">actions</span></th>
                   <th>status</th>
                   <th>name</th>
                   <th>address</th>
@@ -247,7 +247,7 @@ export function ContactsModal({
               <th>network</th>
               <th>note</th>
               <th>tags</th>
-              <th />
+              <th><span className="sr-only">actions</span></th>
             </tr>
           </thead>
           <tbody>

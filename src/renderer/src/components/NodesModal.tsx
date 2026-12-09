@@ -84,7 +84,7 @@ export function NodesModal({
               <th>full host</th>
               <th>API key</th>
               <th>status</th>
-              <th />
+              <th><span className="sr-only">actions</span></th>
             </tr>
           </thead>
           <tbody>

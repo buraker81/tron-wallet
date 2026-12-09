@@ -648,9 +648,9 @@ export default function App() {
       value={{ keys, from: selected, memoFee, perms, contacts, addContact: (prefill) => setContactsModal({ prefill }) }}
     >
     <div className={`app ${network}`}>
-      {network === 'mainnet' && <div className="mainnet-bar">mainnet: transactions are real</div>}
+      {network === 'mainnet' && <div className="mainnet-bar" role="status">mainnet: transactions are real</div>}
       {activeNode && activeCheck?.status === 'mismatch' && (
-        <div className="notice-bar error-bar">
+        <div className="notice-bar error-bar" role="alert">
           node {activeNode.name} answers with the genesis block of{' '}
           {activeCheck.actual ? NETWORK_LABELS[activeCheck.actual] : 'another network'}, not {NETWORK_LABELS[network]}:
           balances and transactions go to the wrong chain.{' '}
@@ -660,23 +660,23 @@ export default function App() {
         </div>
       )}
       {activeNode && isKeylessPublicGrid(activeNode, nodes?.envKey) && (
-        <div className="notice-bar">
+        <div className="notice-bar" role="status">
           Public TronGrid without an API key allows ~3 requests/s, so requests are queued and loading is slow.{' '}
           <button className="link" onClick={() => setShowNodes(true)}>
             Add a free key from trongrid.io in nodes
           </button>
         </div>
       )}
-      {ledgerPrompt && <div className="notice-bar ledger-bar">ledger: {ledgerPrompt.text}</div>}
+      {ledgerPrompt && <div className="notice-bar ledger-bar" role="status">ledger: {ledgerPrompt.text}</div>}
       {offline && (
-        <div className="notice-bar offline-bar">
+        <div className="notice-bar offline-bar" role="status">
           offline mode: no node, price or history requests are made. Balances are not shown. Use sign-tx to review and
           sign transactions from a file or QR.
         </div>
       )}
       <header>
-        <span className="brand">tron-wallet</span>
-        <nav className="seg">
+        <h1 className="brand">tron-wallet</h1>
+        <nav className="seg" aria-label="network">
           {(Object.keys(NETWORK_LABELS) as NetworkId[]).map((n) => (
             <button key={n} className={n === network ? 'on' : ''} onClick={() => switchNetwork(n)}>
               {n}
@@ -734,7 +734,7 @@ export default function App() {
         <button className="ghost" onClick={() => setContactsModal({})} disabled={!contactState}>
           contacts
         </button>
-        <button className="ghost" title="Command palette (Cmd/Ctrl+K)" aria-label="command palette" onClick={() => setShowPalette(true)}>
+        <button className="ghost" title="Command palette (Cmd/Ctrl+K)" aria-label="⌘k command palette" onClick={() => setShowPalette(true)}>
           ⌘k
         </button>
         <button className="ghost" onClick={() => setShowNodes(true)} disabled={!nodes}>
@@ -872,6 +872,7 @@ export default function App() {
                 ))}
               </nav>
               <section className="tab-body">
+                <h2 className="sr-only">{tab}</h2>
                 {actionError && (
                   <div className="action-error" role="alert">
                     <span>

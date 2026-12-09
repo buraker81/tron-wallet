@@ -77,7 +77,7 @@ export function TokensModal({
               <th>type</th>
               <th>contract / id</th>
               <th>decimals</th>
-              <th />
+              <th><span className="sr-only">actions</span></th>
             </tr>
           </thead>
           <tbody>

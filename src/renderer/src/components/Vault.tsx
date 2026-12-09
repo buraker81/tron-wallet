@@ -308,7 +308,7 @@ function HdSection({ onCreated, showSecret }: {
               <th title="indexes below next index with no key in the vault (removed)">missing</th>
               <th>derive</th>
               <th>derive index</th>
-              <th />
+              <th><span className="sr-only">actions</span></th>
             </tr>
           </thead>
           <tbody>

@@ -46,12 +46,12 @@ export function FeeEstimate({ action, args, opts, enabled }: {
   }, [key, enabled])
 
   if (!enabled) return null
-  if (error) return <div className="estimate reserve muted">estimate unavailable: {error}</div>
+  if (error) return <div className="estimate reserve muted" role="status">estimate unavailable: {error}</div>
   if (!est) return <div className="estimate reserve muted">estimating…</div>
 
   const bw = est.bandwidth
   return (
-    <div className={`estimate reserve ${loading ? 'stale' : ''}`}>
+    <div className={`estimate reserve ${loading ? 'stale' : ''}`} role="status" aria-busy={loading}>
       <div className="estimate-total">
         <span className="muted">estimated cost</span>
         <b>{est.totalTrx === 0 ? '0 trx (covered by resources)' : `≈ ${fmt(est.totalTrx, 4)} trx`}</b>
