@@ -62,7 +62,7 @@ describe('valueBalances', () => {
   it('sumValues adds totals and unpriced counts', () => {
     const a = valueBalances(bal(100), prices)
     const b = valueBalances(bal(0, [tok('TNOPRICE', 3)]), prices)
-    expect(sumValues([a, b])).toEqual({ total: 25, unpriced: 1 })
+    expect(sumValues([a, b])).toEqual({ total: 25, unpriced: 1, staked: 0 })
   })
 })
 
