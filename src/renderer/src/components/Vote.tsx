@@ -171,6 +171,7 @@ function Rewards({ from, balances, network, runTx, busy, permId }: {
         )}
         <span className="spacer" />
         <button
+          data-due="claim"
           disabled={busy || !info || info.claimable <= 0 || cooling}
           title={cooling ? 'Rewards can be claimed once every 24 hours' : undefined}
           onClick={() =>

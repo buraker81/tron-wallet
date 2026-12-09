@@ -14,6 +14,7 @@ import { aprFor, optimize } from '../src/shared/voteModel'
 import { fetchRaw, processRows } from '../src/main/history'
 import { detectAnomalies } from '../src/shared/anomaly'
 import { mergeFeeds, totals } from '../src/shared/historyData'
+import { remindersFor } from '../src/main/reminders'
 
 const fresh = () => TronWeb.address.fromPrivateKey(Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex')) as string
 
@@ -208,5 +209,13 @@ describe('shasta contract abi picker (W10, read-only)', () => {
     const value = (args[3][0] as any).value as string[][]
     expect(value[0][0]).toMatch(/^0x[0-9a-f]{40}$/i)
     expect(args[1]).toBe('f((address,uint256)[])')
+  })
+})
+
+describe('shasta reminders', () => {
+  it('reads the account facts of the genesis account and a fresh address without throwing', async () => {
+    const r = await remindersFor([GENESIS, fresh()], true)
+    expect(Array.isArray(r)).toBe(true)
+    for (const x of r) expect(x.network).toBe('shasta')
   })
 })

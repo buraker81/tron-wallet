@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { AdviceResult, Balances, NetworkId, PublicKey } from '../../../shared/types'
+import type { Reminder } from '../../../shared/reminders'
 import { planCost, type PlanInput } from '../../../shared/planner'
 import {
   ANOMALY_RULES,
@@ -38,13 +39,17 @@ export function Insights({
   keys,
   network,
   onTab,
-  balances
+  balances,
+  reminders = [],
+  onOpenReminder
 }: {
   from?: PublicKey
   keys: PublicKey[]
   network: NetworkId
   onTab: (tab: string) => void
   balances?: Balances
+  reminders?: Reminder[]
+  onOpenReminder?: (r: Reminder) => void
 }) {
   const [range, setRange] = useState<RangeId>('90d')
   const [sev, setSev] = useState<Severity | 'all'>('all')
@@ -113,6 +118,20 @@ export function Insights({
 
   return (
     <div className="insights">
+      {reminders.length > 0 && (
+        <div className="due-panel">
+          <div className="panel-title">due</div>
+          {reminders.map((r) => (
+            <div key={r.id} className="due-item">
+              <span className={`due-kind ${r.due ? 'warn' : 'muted'}`}>{r.due ? 'due' : 'soon'} {r.kind}</span>
+              <span className="mono muted">{labels.get(r.address) ?? r.address.slice(0, 8)}</span>
+              <span>{r.message}</span>
+              <span className="spacer" />
+              {onOpenReminder && <button className="small-btn" onClick={() => onOpenReminder(r)}>open</button>}
+            </div>
+          ))}
+        </div>
+      )}
       <div className="row" style={{ alignItems: 'center' }}>
         <span className="panel-title">insights</span>
         <span className="mono muted">{from.address}</span>

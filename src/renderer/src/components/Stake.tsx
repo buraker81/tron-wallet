@@ -78,6 +78,7 @@ export function Stake({ from, balances, runTx, busy }: Props) {
           Unstake
         </button>
         <button
+          data-due="withdraw"
           disabled={busy}
           onClick={() =>
             runTx(`Withdraw unstaked TRX #${from.id}`, () => window.api.withdrawUnfrozen(from.id, o), rev({
