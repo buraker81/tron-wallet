@@ -443,3 +443,14 @@ Amendment (2026-12-09, user request "install it on Windows as a desktop app"): a
 `package` workflow builds the unsigned Windows installer on a Windows runner and keeps it as a 14-day workflow
 artifact. It uses no secrets and publishes nothing (no releases). The app is now "Tron Wallet" with its own icon
 (`build/icon.svg`); the data folder stays `tron-wallet` (`src/main/dataDir.ts`).
+
+## Phase 20 (decided 2026-12-09)
+
+| # | Workstream | Owner | Branch |
+|---|---|---|---|
+| W52 | Perceived speed: last-known state cache (balances, resources, SR list, prices, per network + address) shown instantly at startup / account switch with an "updated N s ago / updating" marker, refreshed in the background; request priority in the per-host queue (selected account and visible tab first, background accounts / backfill last); keyless mainnet with 20 accounts must show every balance from cache at once and the selected account fresh within ~2 s | agent (sonnet) | `w52-instant` |
+
+Decisions:
+- Cached values are never used for signing decisions: send forms, review, policies and estimates always read fresh
+  (`fresh()`); the cache only feeds display, and stale values are visibly marked.
+- The cache file holds public data only (addresses, balances); it lives next to the other data files, git-ignored.
