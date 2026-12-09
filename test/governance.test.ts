@@ -139,3 +139,16 @@ describe('last change per parameter', () => {
     expect(rows.find((r) => r.key === 'getMemoFee')?.display).toBe('1 trx')
   })
 })
+
+describe('fee model keys', () => {
+  it('lists every chain parameter the main process reads', async () => {
+    const { readFileSync, readdirSync } = await import('node:fs')
+    const dir = new URL('../src/main/', import.meta.url)
+    const used = new Set<string>()
+    for (const f of readdirSync(dir).filter((n) => n.endsWith('.ts'))) {
+      for (const m of readFileSync(new URL(f, dir), 'utf8').matchAll(/\bp\('(get[A-Za-z]+)'/g)) used.add(m[1])
+    }
+    expect(used.size).toBeGreaterThan(0)
+    for (const k of used) expect(FEE_MODEL_KEYS, `${k} is read by the fee model`).toContain(k)
+  })
+})

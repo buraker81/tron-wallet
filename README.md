@@ -333,6 +333,12 @@ link and QR (this app's format, modelled on BIP-21; no TRON standard exists; *pl
 Pasting such a link into a send form's address field (or *paste request* / *scan request*) fills the form; an
 unlisted token is only added after *add token*. Nothing is sent until you press send.
 
+## Governance
+
+Tools → **governance** (read-only): chain parameters with readable values (trx, durations, on/off), `*` on the ones
+the fee estimates use, and which approved proposal last changed each; network proposals with formatted parameter
+changes, approvals, status (open / approved / expired / rejected) and time left. Nothing is signed.
+
 ## Ledger
 
 Vault → **ledger**: connect a Ledger with the TRON app open, list addresses (`44'/195'/0'/0/i`), add one (the
