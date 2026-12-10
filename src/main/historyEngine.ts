@@ -341,8 +341,11 @@ async function syncFeed(network: string, address: string, feed: Feed, job: { sto
   if (s.newest !== undefined) {
     let fp: string | undefined
     let added = 0
+    // fixed for the whole run: TronGrid rejects a fingerprint whose query params changed (HTTP 400, "fingerprint
+    // does not match current set of params"), and s.newest moves forward with the first page
+    const min = s.newest - OVERLAP_MS
     do {
-      const page = await fetchRaw(network, address, feed, { fingerprint: fp, min: s.newest - OVERLAP_MS })
+      const page = await fetchRaw(network, address, feed, { fingerprint: fp, min })
       lastSource = { host: page.source, fallback: page.fallback }
       const r = await insert(network, address, feed, page.rows)
       if (r.max !== undefined) s.newest = Math.max(s.newest, r.max)

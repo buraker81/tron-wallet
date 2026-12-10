@@ -65,10 +65,21 @@ export async function fetchPageText(
   if (q.max !== undefined) url.searchParams.set('max_timestamp', String(Math.floor(q.max)))
   const text = await throttled(nodeQueueKey(node), nodePolicy(node), async () => {
     const res = await checkedFetch(url, { headers: nodeHeaders(node), signal: AbortSignal.timeout(20000) })
-    if (!res.ok) throw new Error(`History request failed: HTTP ${res.status}`)
+    if (!res.ok) throw new Error(`History request failed: HTTP ${res.status}${await errorDetail(res)}`)
     return res.text()
   })
   return { text, source: new URL(node.fullHost.replace('{key}', 'k')).host, fallback }
+}
+
+/** TronGrid's own error text (`{"error": "..."}`), shortened, for the sync error line */
+async function errorDetail(res: Response): Promise<string> {
+  try {
+    const body: any = JSON.parse(await res.text())
+    const msg = String(body?.error ?? body?.Error ?? '').trim()
+    return msg ? ` (${msg.slice(0, 160)})` : ''
+  } catch {
+    return ''
+  }
 }
 
 /** One parsed raw page of a TronGrid v1 feed (see fetchPageText). */
