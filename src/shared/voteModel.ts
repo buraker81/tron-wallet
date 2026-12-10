@@ -85,22 +85,68 @@ export function withoutVotes(srs: SrInput[], mine: Record<string, number>): SrIn
  * An unknown brokerage counts as the 20 % default.
  */
 export function evaluate(params: RewardParams, srs: SrInput[], alloc: Record<string, number>): number {
+  let total = 0
+  for (const v of Object.values(evaluateBySr(params, srs, alloc))) total += v
+  return total
+}
+
+/** `evaluate` split per SR of `alloc`: address -> TRX / day (0 for an SR outside the top `voteRankers`). */
+export function evaluateBySr(params: RewardParams, srs: SrInput[], alloc: Record<string, number>): Record<string, number> {
   const withAlloc = srs.map((s) => ({ ...s, votes: s.votes + (alloc[s.address] ?? 0) }))
   const ranked = rankSRs(withAlloc)
   const top = ranked.slice(0, params.voteRankers)
   const v127 = top.reduce((s, r) => s + r.votes, 0)
   const pv = params.voteRewardTrx * params.blocksPerDay
   const pb = (params.blockRewardTrx * params.blocksPerDay) / params.activeSRs
-  let total = 0
+  const out: Record<string, number> = {}
   for (const r of ranked) {
     const x = alloc[r.address] ?? 0
-    if (x <= 0 || r.rank > params.voteRankers || r.votes <= 0) continue
+    if (x <= 0) continue
+    if (r.rank > params.voteRankers || r.votes <= 0) {
+      out[r.address] = 0
+      continue
+    }
     const keep = 1 - (r.brokerage ?? DEFAULT_BROKERAGE)
     let perVote = v127 > 0 ? pv / v127 : 0
     if (r.rank <= params.activeSRs) perVote += pb / r.votes
-    total += x * keep * perVote
+    out[r.address] = x * keep * perVote
   }
-  return total
+  return out
+}
+
+export type IncomePeriod = 'day' | 'week' | 'month' | 'year'
+/** days per period (a month is 1/12 of a year) */
+export const PERIOD_DAYS: Record<IncomePeriod, number> = { day: 1, week: 7, month: 365 / 12, year: 365 }
+
+export interface IncomeEstimate {
+  /** TRX / day of the votes on chain now */
+  currentDaily: number
+  /** TRX / day of `planned` (the vote form); same baseline, so the two compare directly */
+  plannedDaily: number
+  /** planned, per SR: address -> TRX / day */
+  plannedBySr: Record<string, number>
+  /** votes of `planned` on SRs whose brokerage is unknown (counted with the 20 % default) */
+  assumedBrokerage: number
+}
+
+/**
+ * Daily voting income of the current votes and of a planned vote set. Both are evaluated on the SR list without the
+ * account's current votes (a vote tx replaces them), so planned = current gives the same number.
+ */
+export function incomeEstimate(
+  params: RewardParams,
+  srs: SrInput[],
+  current: Record<string, number>,
+  planned: Record<string, number>
+): IncomeEstimate {
+  const base = withoutVotes(srs, current)
+  const plannedBySr = evaluateBySr(params, base, planned)
+  let plannedDaily = 0
+  for (const v of Object.values(plannedBySr)) plannedDaily += v
+  const known = new Map(srs.map((s) => [s.address, s.brokerage]))
+  let assumedBrokerage = 0
+  for (const [a, v] of Object.entries(planned)) if (v > 0 && known.get(a) === undefined) assumedBrokerage += v
+  return { currentDaily: evaluate(params, base, current), plannedDaily, plannedBySr, assumedBrokerage }
 }
 
 /** Estimated APR (fraction, 0.04 = 4 %) of one more vote for `address`; undefined when the brokerage is unknown. */

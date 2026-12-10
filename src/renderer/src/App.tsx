@@ -924,7 +924,7 @@ export default function App() {
                   <Delegate from={selected} balances={bal} network={network} {...common} />
                 )}
                 {!offlineBlocked && tab === 'rent' && <Rent from={selected} balances={bal} network={network} {...common} />}
-                {!offlineBlocked && tab === 'vote' && <Vote from={selected} balances={bal} network={network} {...common} />}
+                {!offlineBlocked && tab === 'vote' && <Vote from={selected} balances={bal} network={network} trxUsd={prices?.prices['_']} {...common} />}
                 {tab === 'messages' && <Messages from={selected} {...common} />}
                 {!offlineBlocked && tab === 'lookup' && <Lookup network={network} request={lookupReq} />}
                 {!offlineBlocked && tab === 'contract' && <Contract from={selected} tokens={tokens} {...common} />}

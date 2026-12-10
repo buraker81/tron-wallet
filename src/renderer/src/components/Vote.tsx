@@ -2,11 +2,12 @@ import { useEffect, useMemo, useState } from 'react'
 import type { RewardInfo } from '../../../shared/types'
 import type { Balances, NetworkId, PublicKey, SR } from '../../../shared/types'
 import type { RunTx } from '../App'
-import { Addr, Field, Loading, TxOptionsInput, EMPTY_TX_OPTS, fmt, fmtTime, short, toOpts, type TxOptsState } from '../ui'
+import { Addr, Field, Loading, Section, TxOptionsInput, EMPTY_TX_OPTS, fmt, fmtTime, short, toOpts, type TxOptsState } from '../ui'
 import { FeeEstimate } from './FeeEstimate'
 import type { TxReview } from './Review'
 import { assessClaim, assessVotes } from '../../../shared/reviewRules'
-import { aprFor, optimize, type OptimizeResult, type SrRewards } from '../../../shared/voteModel'
+import { aprFor, incomeEstimate, optimize, PERIOD_DAYS, type IncomePeriod, type OptimizeResult, type SrRewards } from '../../../shared/voteModel'
+import { fmtUsd } from '../../../shared/portfolio'
 
 interface Props {
   from: PublicKey
@@ -15,9 +16,14 @@ interface Props {
   network: NetworkId
   runTx: RunTx
   busy: boolean
+  /** USD per TRX (mainnet prices); undefined on testnets / prices off */
+  trxUsd?: number
 }
 
-export function Vote({ from, balances, network, runTx, busy }: Props) {
+const LS_PERIOD = 'vote-income-period'
+const PERIODS: IncomePeriod[] = ['day', 'week', 'month', 'year']
+
+export function Vote({ from, balances, network, runTx, busy, trxUsd }: Props) {
   const [srs, setSrs] = useState<SR[]>([])
   const [error, setError] = useState<string>()
   const [votes, setVotes] = useState<Record<string, string>>({})
@@ -25,6 +31,11 @@ export function Vote({ from, balances, network, runTx, busy }: Props) {
   const [permId, setPermId] = useState(EMPTY_TX_OPTS)
   const [rewards, setRewards] = useState<SrRewards>()
   const [rewardsError, setRewardsError] = useState<string>()
+  const [period, setPeriod] = useState<IncomePeriod>(() => {
+    const v = localStorage.getItem(LS_PERIOD) as IncomePeriod | null
+    return v && PERIODS.includes(v) ? v : 'month'
+  })
+  useEffect(() => localStorage.setItem(LS_PERIOD, period), [period])
 
   useEffect(() => {
     setSrs([])
@@ -77,7 +88,18 @@ export function Vote({ from, balances, network, runTx, busy }: Props) {
         <input aria-label="filter super representatives" placeholder="filter srs…" value={filter} onChange={(e) => setFilter(e.target.value)} />
       </div>
       <div className="muted small">A vote transaction replaces all your previous votes.</div>
+      <Income
+        rewards={rewards}
+        error={rewardsError}
+        current={balances?.votes ?? []}
+        planned={payload}
+        names={Object.fromEntries(srs.map((s) => [s.address, s.name]))}
+        period={period}
+        onPeriod={setPeriod}
+        trxUsd={network === 'mainnet' ? trxUsd : undefined}
+      />
       <Optimizer
+        period={period}
         rewards={rewards}
         error={rewardsError}
         power={power}
@@ -223,7 +245,8 @@ function APR_TIP(r?: SrRewards): string {
 }
 
 /** Suggested vote split for the tron power (ADR 0012); "apply" fills the form, nothing is sent from here. */
-function Optimizer({ rewards, error, power, current, names, onApply }: {
+function Optimizer({ period, rewards, error, power, current, names, onApply }: {
+  period: IncomePeriod
   rewards?: SrRewards
   error?: string
   power: number
@@ -270,7 +293,8 @@ function Optimizer({ rewards, error, power, current, names, onApply }: {
       {res && rewards && (
         <>
           <div className="small">
-            estimated income: now <b>{fmt(res.currentDaily, 2)}</b> trx/day, suggested <b>{fmt(res.suggestedDaily, 2)}</b> trx/day
+            estimated income: now <b>{fmt(res.currentDaily * PERIOD_DAYS[period], 2)}</b> trx/{period}, suggested{' '}
+            <b>{fmt(res.suggestedDaily * PERIOD_DAYS[period], 2)}</b> trx/{period}
             {res.currentDaily > 0 && (
               <span className="muted"> ({res.suggestedDaily >= res.currentDaily ? '+' : ''}{pct(res.suggestedDaily / res.currentDaily - 1)})</span>
             )}
@@ -300,5 +324,103 @@ function Optimizer({ rewards, error, power, current, names, onApply }: {
         </>
       )}
     </div>
+  )
+}
+
+/** why an SR of the form earns nothing */
+function zeroReason(r: SrRewards, addr: string, daily: number | undefined): string {
+  const sr = r.srs.find((s) => s.address === addr)
+  if (daily === undefined || !sr) return 'not a known SR: 0'
+  if (sr.brokerage === 1) return 'brokerage 100 %: 0'
+  return 'outside top 127: 0'
+}
+
+/**
+ * Estimated voting income for a period: the votes on chain now and, when the form differs, the votes in the form
+ * (per SR). Same model as the apr column (voteModel.ts); amounts are TRX, USD only with mainnet prices.
+ */
+function Income({ rewards, error, current, planned, names, period, onPeriod, trxUsd }: {
+  rewards?: SrRewards
+  error?: string
+  current: { address: string; count: number }[]
+  planned: Record<string, number>
+  names: Record<string, string>
+  period: IncomePeriod
+  onPeriod: (p: IncomePeriod) => void
+  trxUsd?: number
+}) {
+  const cur = useMemo(() => Object.fromEntries(current.map((v) => [v.address, v.count])), [current])
+  const plannedKey = JSON.stringify(planned)
+  const est = useMemo(
+    () => (rewards ? incomeEstimate(rewards.params, rewards.srs, cur, planned) : undefined),
+    // planned is rebuilt on every render of the form: compare by content
+    [rewards, cur, plannedKey]
+  )
+  const days = PERIOD_DAYS[period]
+  const same = plannedKey === JSON.stringify(Object.fromEntries(Object.entries(cur).filter(([, v]) => v > 0)))
+  const amount = (daily: number) => (
+    <>
+      <b>{fmt(daily * days, daily * days >= 100 ? 0 : 2)}</b> trx
+      {trxUsd !== undefined && <span className="muted"> ≈ {fmtUsd(daily * days * trxUsd)}</span>}
+    </>
+  )
+  const hasCurrent = current.some((v) => v.count > 0)
+  const hasPlanned = Object.keys(planned).length > 0
+
+  return (
+    <Section
+      className="rewards"
+      title="estimated income"
+      actions={
+        <div className="seg small-seg" role="group" aria-label="income period">
+          {PERIODS.map((p) => (
+            <button key={p} className={period === p ? 'on' : ''} aria-pressed={period === p} onClick={() => onPeriod(p)}>
+              {p === 'day' ? 'daily' : `${p}ly`}
+            </button>
+          ))}
+        </div>
+      }
+    >
+      {error && <div className="error small">{error}</div>}
+      {!est && !error && <span className="muted small">loading brokerage of the top SRs…</span>}
+      {est && (
+        <div className="small income">
+          <div className="row">
+            <span className="muted">current votes</span>
+            <span className="spacer" />
+            {hasCurrent ? amount(est.currentDaily) : <span className="muted">no votes yet</span>}
+          </div>
+          {hasPlanned && !same && (
+            <div className="row">
+              <span className="muted">votes in the form</span>
+              <span className="spacer" />
+              {amount(est.plannedDaily)}
+              {est.currentDaily > 0 && (
+                <span className="muted">
+                  {' '}({est.plannedDaily >= est.currentDaily ? '+' : ''}{pct(est.plannedDaily / est.currentDaily - 1)})
+                </span>
+              )}
+            </div>
+          )}
+          {hasPlanned &&
+            Object.keys(planned)
+              .map((addr) => [addr, est.plannedBySr[addr]] as const)
+              .sort((a, b) => (b[1] ?? -1) - (a[1] ?? -1))
+              .map(([addr, daily]) => (
+                <div key={addr} className="row muted">
+                  <span className="sr-name" title={addr}>{names[addr] || addr}</span>
+                  <span>{fmt(planned[addr] ?? 0, 0)} votes</span>
+                  <span className="spacer" />
+                  <span>{daily ? `${fmt(daily * days, 2)} trx` : zeroReason(rewards!, addr, daily)}</span>
+                </div>
+              ))}
+          <div className="muted">
+            estimate, not a guarantee: chain reward parameters and current SR votes / brokerage; changes at every
+            maintenance (6 h). rewards accrue on chain and are claimed above (once per 24 h).
+            {est.assumedBrokerage > 0 && ` ${fmt(est.assumedBrokerage, 0)} votes on SRs with unknown brokerage counted at 20 %.`}
+          </div>
+        </div>
+      )}
+    </Section>
   )
 }

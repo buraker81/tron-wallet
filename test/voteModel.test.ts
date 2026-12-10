@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  aprFor, blocksPerDay, evaluate, optimize, optimizeSteps, paramsFromChain, rankSRs, voteAdvice, withoutVotes,
+  aprFor, blocksPerDay, evaluate, evaluateBySr, incomeEstimate, PERIOD_DAYS, optimize, optimizeSteps, paramsFromChain, rankSRs, voteAdvice, withoutVotes,
   type RewardParams, type SrInput
 } from '../src/shared/voteModel'
 
@@ -136,5 +136,33 @@ describe('voteAdvice', () => {
     expect(voteAdvice({ power: 0, current: {}, rewards })).toBeUndefined()
     expect(voteAdvice({ power: 1000, current: {}, rewards })).toBeUndefined()
     expect(voteAdvice({ power: 100, current: { A59: 100 }, rewards })).toBeUndefined()
+  })
+})
+
+describe('income estimate', () => {
+  it('per-SR split sums to evaluate; SRs past rank 127 earn 0', () => {
+    const srs = mk(130)
+    const alloc = { A0: 500, A50: 1000, A129: 700 }
+    const by = evaluateBySr(P, srs, alloc)
+    expect(by.A129).toBe(0)
+    expect(by.A0 + by.A50 + by.A129).toBeCloseTo(evaluate(P, srs, alloc), 9)
+  })
+  it('planned equal to current gives the same income; both on the baseline without own votes', () => {
+    const own = { A3: 2000, A60: 3000 }
+    // the SR list from the chain already contains the account's votes
+    const srs = mk(130).map((s) => ({ ...s, votes: s.votes + ((own as any)[s.address] ?? 0) }))
+    const e = incomeEstimate(P, srs, own, own)
+    expect(e.plannedDaily).toBeCloseTo(e.currentDaily, 9)
+    expect(e.currentDaily).toBeCloseTo(evaluate(P, mk(130), own), 9)
+    expect(Object.keys(e.plannedBySr).sort()).toEqual(['A3', 'A60'])
+  })
+  it('no votes, no income; unknown brokerage is reported', () => {
+    const srs = mk(130, (i) => (i === 5 ? undefined : 0.1))
+    expect(incomeEstimate(P, srs, {}, {}).plannedDaily).toBe(0)
+    expect(incomeEstimate(P, srs, {}, { A5: 100, A6: 50 }).assumedBrokerage).toBe(100)
+  })
+  it('periods', () => {
+    expect(PERIOD_DAYS.year).toBe(365)
+    expect(PERIOD_DAYS.month * 12).toBeCloseTo(365, 9)
   })
 })

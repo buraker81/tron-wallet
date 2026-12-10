@@ -681,3 +681,5 @@ label.check.align-end { padding-bottom: var(--s2); }
 .diag-grid { display: grid; grid-template-columns: max-content 1fr; gap: var(--s1) var(--s3); margin: var(--s2) 0; }
 .diag-grid dt { color: var(--muted); }
 .diag-grid dd { margin: 0; word-break: break-word; }
+.income { display: flex; flex-direction: column; gap: var(--s1); }
+.income .sr-name { min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
