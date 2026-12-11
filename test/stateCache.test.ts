@@ -172,7 +172,7 @@ describe('the cache never feeds a decision (ADR 0048)', () => {
   })
 
   it('tron.balances records after a real read and returns the real result', () => {
-    const body = /export async function balances[\s\S]*?\n}\n/.exec(src('tron.ts'))![0]
+    const body = /export async function balances[\s\S]*?\r?\n}\r?\n/.exec(src('tron.ts'))![0]
     expect(body).toMatch(/await balancesRead\(address\)/)
     expect(body).toMatch(/rememberBalance\(network, result\)/)
     expect(body).toMatch(/return result/)
