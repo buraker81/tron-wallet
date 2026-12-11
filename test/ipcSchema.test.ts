@@ -26,6 +26,8 @@ const VALID: Record<string, unknown[][]> = {
   deriveNext: [['ab12cd34ef56', 3], ['ab12cd34ef56', 1, 'hd']], deriveAt: [['ab12cd34ef56', 7], ['ab12cd34ef56', 7, 'label']],
   createRandomKey: [['rnd']], importPrivateKey: [['imp', 'a'.repeat(64)], ['imp', '0x' + 'B'.repeat(64)]], addWatchOnly: [['w', A]],
   ledgerStatus: [[]], ledgerList: [[0, 5]], ledgerAdd: [[0, 'ledger']], importKeysFile: [[]], renameKey: [[3, 'new']], setKeyGroup: [[3, 'cold'], [3, '']], renameGroup: [['cold', 'vault']], deleteGroup: [['cold']], deleteKey: [[3]],
+  createGroupKeys: [['ab12cd34ef56', 20, 'airdrop-a', 'airdrop-a']], renameKeys: [[[{ id: 3, label: 'drop 01' }]], [[]]], setKeysGroup: [[[3, 4], 'drop'], [[3], '']],
+  approveTxSet: [[{ purpose: 'distribute to group drop', items: [{ from: A, to: B, asset: 'trx', amount: '10.5' }, { from: A, to: B, asset: 'shasta:trc20:' + B, amount: '3' }] }]], revokeTxSet: [['AbC-12_x']],
   revealPrivateKey: [[3, PW]], revealMnemonic: [['ab12cd34ef56', PW]],
   backupExport: [[{ mnemonicIds: ['ab12cd34ef56'], keyIds: [1, 2], contacts: true, recurring: true, nodes: true, nodeKeys: false, policies: true }, PW, 'backup pw']], backupCounts: [[]], backupPick: [[]],
   backupPreview: [['bp']], backupRestore: [['bp', PW], ['bp', PW, { wallet: true, nodes: true, nodeKeys: true }]],

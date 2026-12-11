@@ -28,6 +28,7 @@ import type { LookupRequest } from './components/Lookup'
 import type { HistoryFilterRequest } from './components/Counterparties'
 import { parseTxRef } from '../../shared/txlookup'
 import type { CheckupFix } from '../../shared/checkup'
+import type { GroupsPanel } from './components/groups/Groups'
 
 // Tabs and modals load on first use (W42, ADR 0039): the entry chunk holds only the shell and the default tab.
 const Settings = lazy(() => import('./components/Settings').then((m) => ({ default: m.Settings })))
@@ -54,12 +55,13 @@ const Approvals = lazy(() => import('./components/Approvals').then((m) => ({ def
 const Governance = lazy(() => import('./components/Governance').then((m) => ({ default: m.Governance })))
 const Lookup = lazy(() => import('./components/Lookup').then((m) => ({ default: m.Lookup })))
 const Checkup = lazy(() => import('./components/Checkup').then((m) => ({ default: m.Checkup })))
+const Groups = lazy(() => import('./components/groups/Groups').then((m) => ({ default: m.Groups })))
 const Policies = lazy(() => import('./components/Policies').then((m) => ({ default: m.Policies })))
 
 
 // tab groups (ADR 0014): the single source of truth for the tab bar, Cmd/Ctrl+1..9 and the palette
 const GROUPS = [
-  { id: 'send', tabs: ['send-trx', 'send-token', 'nfts', 'batch', 'recurring'] },
+  { id: 'send', tabs: ['send-trx', 'send-token', 'nfts', 'batch', 'groups', 'recurring'] },
   { id: 'stake', tabs: ['stake', 'delegate', 'rent', 'vote'] },
   { id: 'tools', tabs: ['contract', 'approvals', 'governance', 'sign-tx', 'lookup', 'messages'] },
   { id: 'records', tabs: ['history', 'insights', 'invoices'] },
@@ -111,6 +113,14 @@ export default function App() {
   // batch keeps its form state while hidden (as before), but is only loaded and mounted once it has been opened
   const batchSeen = useRef(false)
   if (tab === 'batch') batchSeen.current = true
+  // address groups (ADR 0049) likewise: a distribute / sweep run keeps going while another tab is shown
+  const groupsSeen = useRef(false)
+  if (tab === 'groups') groupsSeen.current = true
+  const [groupsReq, setGroupsReq] = useState<{ panel: GroupsPanel; seq: number }>()
+  const openGroups = (panel: GroupsPanel) => {
+    setGroupsReq((r) => ({ panel, seq: (r?.seq ?? 0) + 1 }))
+    setTab('groups')
+  }
   // last tab opened per group, so Cmd/Ctrl+N returns to where you were
   const lastInGroup = useRef<Record<number, Tab>>({})
   useEffect(() => { lastInGroup.current[groupOf(tab)] = tab }, [tab])
@@ -276,9 +286,9 @@ export default function App() {
   }, [loadKeys])
 
   /** Refresh one address's balance (live hits) without touching the others. */
-  const refreshOne = useCallback((address: string, priority?: 'high' | 'normal' | 'low') => {
+  const refreshOne = useCallback((address: string, priority?: 'high' | 'normal' | 'low', force = false) => {
     window.api
-      .balances(address, false, priority)
+      .balances(address, force, priority)
       .then((b) => {
         setBalances((cur) => ({ ...cur, [address]: b }))
         setBalanceMeta((cur) => ({ ...cur, [address]: { at: Date.now(), cached: false } }))
@@ -566,7 +576,8 @@ export default function App() {
       if (result.ok) pollReceipt(result.txid)
       else setActionError({ label, message: result.message ?? 'the transaction was rejected' })
       // give the node a moment to include the tx before refreshing
-      setTimeout(() => refresh(keys), 3500)
+      const touch = review?.touch
+      setTimeout(() => (touch ? touch.forEach((a) => refreshOne(a, 'normal')) : refresh(keys)), 3500)
       return result
     } catch (e: any) {
       setLog((l) => [{ time, network: net, label, error: e.message }, ...l])
@@ -857,6 +868,7 @@ export default function App() {
                 allBalances={balances}
                 runTx={runTx}
                 busy={busy}
+                onDistribute={() => openGroups('distribute')}
               />
               <nav className="groups" aria-label="tab groups" onKeyDown={navKeys}>
                 {GROUPS.map((g, i) => (
@@ -959,6 +971,21 @@ export default function App() {
                 {!offlineBlocked && tab === 'invoices' && <Invoices keys={keys} tokens={tokens} network={network} selected={selected} />}
                 {!offlineBlocked && tab === 'recurring' && (
                   <Recurring from={selected} keys={keys} tokens={tokens} network={network} onPrepare={prepareRecurring} onPrepareBatch={prepareRecurringBatch} onChanged={() => loadReminders()} />
+                )}
+                {groupsSeen.current && (
+                  <div style={{ display: tab === 'groups' && !offlineBlocked ? 'block' : 'none' }}>
+                    <Groups
+                      from={selected}
+                      tokens={tokens}
+                      balances={balances}
+                      network={network}
+                      vaultUnlocked={!!vault?.unlocked}
+                      request={groupsReq}
+                      onSelect={setSelectedId}
+                      onRefresh={(addrs) => [...new Set(addrs)].forEach((a) => refreshOne(a, 'normal', true))}
+                      {...common}
+                    />
+                  </div>
                 )}
                 {batchSeen.current && (
                   <div style={{ display: tab === 'batch' && !offlineBlocked ? 'block' : 'none' }}>
@@ -1144,7 +1171,10 @@ export default function App() {
             ...(selected
               ? [
                   { id: 'copy', group: 'action', title: `copy address #${selected.id}`, hint: short(selected.address), run: () => copy(selected.address) },
-                  { id: 'receive', group: 'action', title: 'receive: show qr code', keywords: 'qr deposit', run: () => setShowReceive(true) }
+                  { id: 'receive', group: 'action', title: 'receive: show qr code', keywords: 'qr deposit', run: () => setShowReceive(true) },
+                  { id: 'groups:distribute', group: 'action', title: `distribute from #${selected.id} to a group`, keywords: 'fund random airdrop many addresses', run: () => openGroups('distribute') },
+                  { id: 'groups:sweep', group: 'action', title: 'sweep a group', keywords: 'collect consolidate many addresses', run: () => openGroups('sweep') },
+                  { id: 'groups:new', group: 'action', title: 'new address group', keywords: 'generate create many hd addresses', run: () => openGroups('new') }
                 ]
               : []),
             ...contacts.map((c): RunnableCommand => ({

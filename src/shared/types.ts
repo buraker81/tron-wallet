@@ -595,6 +595,26 @@ export interface TxReceipt {
   block?: number
 }
 
+/** ADR 0049: one transfer of a run approved at once on mainnet. `amount` is the maximum (decimal string). */
+export interface TxApprovalItem {
+  from: string
+  to: string
+  /** 'trx' or a token config id */
+  asset: string
+  amount: string
+}
+export interface TxApprovalRequest {
+  /** shown in the native dialog (max 80 chars) */
+  purpose: string
+  items: TxApprovalItem[]
+}
+/** id '' and prompted false on testnets (no per-tx dialog there, nothing kept) */
+export interface TxApprovalResult {
+  id: string
+  prompted: boolean
+  expiresAt: number
+}
+
 export interface TxOptions {
   permissionId?: number
   /** key ids that sign; defaults to the account's own key */
@@ -860,6 +880,15 @@ export interface Api {
   renameGroup(from: string, to: string): Promise<void>
   /** ungroups its keys; never removes keys */
   deleteGroup(name: string): Promise<void>
+  /** ADR 0049: derive `count` (1-200) new HD addresses labelled `<labelPrefix> NN` (numbering continues) into `group` */
+  createGroupKeys(mnemonicId: string, count: number, group: string, labelPrefix: string): Promise<PublicKey[]>
+  /** rename many keys at once (vault keys; one save) */
+  renameKeys(changes: { id: number; label: string }[]): Promise<void>
+  /** move many keys to a group ('' ungroups) */
+  setKeysGroup(ids: number[], group: string): Promise<void>
+  /** one native approval for a run of transfers on mainnet; rejects when refused or cancelled */
+  approveTxSet(req: TxApprovalRequest): Promise<TxApprovalResult>
+  revokeTxSet(id: string): Promise<void>
   deleteKey(id: number): Promise<void>
   revealPrivateKey(id: number, password: string): Promise<string>
   revealMnemonic(id: string, password: string): Promise<{ phrase: string; passphrase?: string }>

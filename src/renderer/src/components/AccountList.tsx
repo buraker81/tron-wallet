@@ -13,6 +13,16 @@ const LS_SORT = 'acct-sort'
 const LS_ZERO = 'acct-hide-zero'
 const LS_COLLAPSED = 'acct-collapsed'
 
+const COLLAPSE_EVENT = 'acct-collapse'
+
+/** Collapse a group in the sidebar (new address groups start collapsed, ADR 0049). */
+export function collapseGroup(name: string): void {
+  const cur = new Set(readJson<string[]>(LS_COLLAPSED, []))
+  cur.add(name)
+  localStorage.setItem(LS_COLLAPSED, JSON.stringify([...cur]))
+  window.dispatchEvent(new CustomEvent(COLLAPSE_EVENT, { detail: name }))
+}
+
 const readJson = <T,>(key: string, fallback: T): T => {
   try {
     const v = localStorage.getItem(key)
@@ -58,6 +68,11 @@ export function AccountList({ keys, balances, balanceErrors, selectedId, onSelec
   useEffect(() => localStorage.setItem(LS_SORT, JSON.stringify(sort)), [sort])
   useEffect(() => localStorage.setItem(LS_ZERO, JSON.stringify(hideZero)), [hideZero])
   useEffect(() => localStorage.setItem(LS_COLLAPSED, JSON.stringify([...collapsed])), [collapsed])
+  useEffect(() => {
+    const on = (e: Event) => setCollapsed((c) => new Set(c).add(String((e as CustomEvent).detail)))
+    window.addEventListener(COLLAPSE_EVENT, on)
+    return () => window.removeEventListener(COLLAPSE_EVENT, on)
+  }, [])
 
   const arranged = useMemo(
     () => arrangeRows(keys, balances, { query, sort, hideZero, collapsed, selectedId }),
@@ -281,7 +296,7 @@ export function AccountList({ keys, balances, balanceErrors, selectedId, onSelec
               <input type="checkbox" checked={hideZero} onChange={(e) => setHideZero(e.target.checked)} />
               hide zero
             </label>
-            <button className="ghost" onClick={onManageGroups} title="Rename or delete groups">
+            <button className="ghost" onClick={onManageGroups} aria-label="manage groups" title="Rename or delete groups">
               groups
             </button>
           </div>

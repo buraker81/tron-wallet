@@ -396,6 +396,16 @@ export const IPC_SCHEMAS: Record<string, ArgsSchema> = {
   setKeyGroup: [keyId, str({ max: 200 })],
   renameGroup: [str({ max: 200 }), str({ max: 200 })],
   deleteGroup: [str({ max: 200 })],
+  createGroupKeys: [id, num({ int: true, min: 1, max: 200 }), str({ max: 200 }), str({ min: 1, max: 150 })],
+  renameKeys: [arr(obj({ id: keyId, label: str({ max: 200 }) }), { max: 2000 })],
+  setKeysGroup: [arr(keyId, { min: 1, max: 2000 }), str({ max: 200 })],
+  approveTxSet: [
+    obj({
+      purpose: str({ max: 200 }),
+      items: arr(obj({ from: typedAddress, to: typedAddress, asset: str({ max: 200 }), amount: str({ max: 80 }) }), { min: 1, max: 1000 })
+    })
+  ],
+  revokeTxSet: [str({ max: 64 })],
   deleteKey: [keyId],
   revealPrivateKey: [keyId, password],
   revealMnemonic: [id, password],

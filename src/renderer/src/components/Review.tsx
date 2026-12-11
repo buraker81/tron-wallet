@@ -33,6 +33,8 @@ export interface TxReview {
   opts?: TxOptions
   /** the caller confirmed already (batch start): no per-tx review */
   preconfirmed?: boolean
+  /** refresh only these addresses afterwards instead of every key (runs of many txs, ADR 0049) */
+  touch?: string[]
   /** action-specific lines shown after the common ones */
   rows?: ReviewRow[]
   /** findings the form computed itself (src/shared/reviewRules.ts), merged with the recipient / amount ones */

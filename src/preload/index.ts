@@ -3,7 +3,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 const channels = [
   'listKeys', 'vaultStatus', 'vaultCreate', 'vaultUnlock', 'vaultLock', 'vaultSetAutoLock', 'vaultChangePassword',
   'listMnemonics', 'createMnemonic', 'importMnemonic', 'deriveNext', 'deriveAt', 'createRandomKey',
-  'importPrivateKey', 'addWatchOnly', 'ledgerStatus', 'ledgerList', 'ledgerAdd', 'importKeysFile', 'renameKey', 'setKeyGroup', 'renameGroup', 'deleteGroup', 'deleteKey',
+  'importPrivateKey', 'addWatchOnly', 'ledgerStatus', 'ledgerList', 'ledgerAdd', 'importKeysFile', 'renameKey', 'setKeyGroup', 'renameGroup', 'deleteGroup', 'createGroupKeys', 'renameKeys', 'setKeysGroup', 'approveTxSet', 'revokeTxSet', 'deleteKey',
   'revealPrivateKey', 'revealMnemonic', 'backupExport', 'backupCounts', 'backupPick', 'backupPreview', 'backupRestore',
   'listNodes', 'saveNode', 'deleteNode', 'selectNode', 'testNode', 'checkNode',
   'getNetwork', 'setNetwork', 'balances', 'stateCache', 'listSRs', 'srRewards', 'getPermissions',

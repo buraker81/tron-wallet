@@ -13,6 +13,7 @@ import {
   type Intent, type Policy, type PolicyState, type SpendRecord
 } from '../../shared/policies'
 import { toRawUnits } from '../../shared/units'
+import { nextLabelNumber, numberedLabels } from '../../shared/fleet'
 import { runCheckup, type AccountFacts, type CheckupResult } from '../../shared/checkup'
 import { computeReminders, sortReminders } from '../../shared/reminders'
 import { changedStates, describeEval, evaluateAll, validateInvoice, type Invoice, type InvoiceInput, type InvoiceView, type Payment } from '../../shared/invoices'
@@ -285,6 +286,29 @@ const tx = async (...args: any[]) => {
   const opts = args[args.length - 1]
   await mockLedgerSign([args[0], ...(opts?.signers ?? [])])
   return opts?.signers ? mockMultisig(opts) : plainTx()
+}
+// ---- ADR 0049: address groups. Transfers touching a group member move mock balances and always succeed ----
+const fleetAddrs = new Set<string>()
+/** what a member burns for one USDT transfer in the mock (64,895 energy at 100 sun) */
+const FLEET_TOKEN_FEE = 6.4895
+const addrOf = (id: number) => keys().find((k) => k.id === id)?.address ?? ''
+const setBal = (a: string, trx: number, usdt: number) => (balances[a] = bal(a, Math.round(trx * 1e6) / 1e6, Math.round(usdt * 1e6) / 1e6, true))
+const fleetTx = (id: number, to: string, asset: 'trx' | string, amount: number): Promise<any> | undefined => {
+  const from = addrOf(id)
+  if (!fleetAddrs.has(from) && !fleetAddrs.has(to)) return undefined
+  const a = balances[from] ?? bal(from, 0, 0, false)
+  const b = balances[to] ?? bal(to, 0, 0, false)
+  const isUsdt = asset !== 'trx' && !!tokenState.tokens.find((t) => t.id === asset && t.builtin)
+  if (asset === 'trx') {
+    if (amount > a.trx) return wait({ txid: Math.random().toString(16).slice(2).padEnd(64, 'b'), ok: false, message: 'CONTRACT_VALIDATE_ERROR: balance is not sufficient' }, 300)
+    setBal(from, a.trx - amount - (b.activated ? 0 : 1.1), a.usdt ?? 0)
+    setBal(to, b.trx + amount, b.usdt ?? 0)
+  } else if (isUsdt) {
+    if (amount > (a.usdt ?? 0) || (fleetAddrs.has(from) && a.trx < FLEET_TOKEN_FEE)) return wait({ txid: Math.random().toString(16).slice(2).padEnd(64, 'c'), ok: false, message: 'Out of energy: not enough trx for the fee' }, 300)
+    setBal(from, a.trx - (fleetAddrs.has(from) ? FLEET_TOKEN_FEE : 0), (a.usdt ?? 0) - amount)
+    balances[to] = bal(to, b.trx, (b.usdt ?? 0) + amount, b.activated)
+  }
+  return wait({ txid: Math.random().toString(16).slice(2).padEnd(64, 'f'), ok: true }, 250)
 }
 const plainTx = () => wait({ txid: Math.random().toString(16).slice(2).padEnd(64, 'a'), ok: Math.random() > 0.3, message: 'CONTRACT_VALIDATE_ERROR: balance is not sufficient' }, 400)
 
@@ -724,9 +748,30 @@ export function installMockApi() {
     vaultChangePassword: () => wait(vault),
     listMnemonics: () => wait(seedView()),
     createMnemonic: (name: string, words: number) => {
-      seeds = [...seeds, { id: 'm' + Date.now(), name: name || 'seed', words, hasPassphrase: false, nextIndex: 0, derived: 0, indexes: [], createdAt: Date.now() }]
-      return wait({ id: 'x', phrase: words === 24 ? `${PHRASE} ${PHRASE}` : PHRASE })
+      const id = 'm' + Date.now()
+      seeds = [...seeds, { id, name: name || 'seed', words, hasPassphrase: false, nextIndex: 0, derived: 0, indexes: [], createdAt: Date.now() }]
+      return wait({ id, phrase: words === 24 ? `${PHRASE} ${PHRASE}` : PHRASE })
     },
+    createGroupKeys: (id: string, n: number, group: string, prefix: string) => {
+      const s = seeds.find((x) => x.id === id)
+      if (!s) return Promise.reject(new Error('Mnemonic not found'))
+      const labels = numberedLabels(prefix, n, nextLabelNumber(keys().map((k) => k.label), prefix))
+      const out = labels.map((label) => {
+        const i = s.nextIndex++
+        const address = randAddr()
+        fleetAddrs.add(address)
+        balances[address] = bal(address, 0, 0, false)
+        return { ...addVaultKey({ address, source: 'hd', canSign: true, label, group: group.trim(), hd: { mnemonicId: id, index: i, path: `m/44'/195'/0'/0/${i}` } }) }
+      })
+      seeds = [...seeds]
+      return wait(out, 400)
+    },
+    renameKeys: (changes: { id: number; label: string }[]) =>
+      wait((vaultKeys = vaultKeys.map((k) => ({ ...k, label: changes.find((c) => c.id === k.id)?.label ?? k.label })), changed())),
+    setKeysGroup: (ids: number[], group: string) => wait(mockRegroup((k) => ids.includes(k.id), group.trim())),
+    approveTxSet: (req: { items: unknown[] }) =>
+      network === 'mainnet' ? wait({ id: 'mock-approval', prompted: true, expiresAt: Date.now() + 30 * 60e3 }, 300) : wait({ id: '', prompted: false, expiresAt: 0 }, 50 + 0 * req.items.length),
+    revokeTxSet: () => wait(undefined),
     importMnemonic: () => wait(seedView()),
     deriveAt: (id: string, index: number, label?: string) => {
       const s = seeds.find((x) => x.id === id)!
@@ -904,7 +949,7 @@ export function installMockApi() {
         return r
       }),
     getMemoFee: () => wait(1),
-    estimateTx: (action: string, _id: number, args: any[], opts?: any) => {
+    estimateTx: (action: string, id: number, args: any[], opts?: any) => {
       const fees: { label: string; trx: number }[] = []
       if (action === 'sendTrx' && args[0] === vaultKeys[1].address) fees.push({ label: 'activate new account', trx: 1 })
       if (opts?.note) fees.push({ label: 'note (memo)', trx: 1 })
@@ -912,7 +957,11 @@ export function installMockApi() {
       if (action === 'updatePermissions') fees.push({ label: 'permission update', trx: 100 })
       if (action === 'activateAccount') fees.push({ label: 'activate new account', trx: 1 })
       const trc20 = (action === 'sendToken' && tokenState.tokens.find((t) => t.id === args[0])?.type === 'trc20') || action === 'contractCall' || action === 'sendNft' || action === 'rentEnergy' || action === 'returnEnergy'
-      const energy = trc20 ? { required: 64895, available: 50800, burnTrx: 1.4095 } : { required: 0, available: 50800, burnTrx: 0 }
+      // group members (ADR 0049) have no staked energy: a token transfer burns all of it (same price, 100 sun)
+      const member = fleetAddrs.has(addrOf(id))
+      const energy = trc20
+        ? member ? { required: 64895, available: 0, burnTrx: FLEET_TOKEN_FEE } : { required: 64895, available: 50800, burnTrx: 1.4095 }
+        : { required: 0, available: member ? 0 : 50800, burnTrx: 0 }
       const total = energy.burnTrx + fees.reduce((x, f) => x + f.trx, 0)
       return wait({ bytes: trc20 ? 345 : 267, bandwidth: { source: 'staked', available: { staked: 390, free: 600 }, burnTrx: 0 }, energy, fees, totalTrx: total, warnings: [] }, 250)
     },
@@ -1455,8 +1504,8 @@ export function installMockApi() {
       return wait(undefined, 0)
     },
     sendNft: tx,
-    sendTrx: (id: number, to: string, amount: number, opts?: any) => policyGated('sendTrx', id, [to, amount], () => tx(id, to, amount, opts)),
-    sendToken: (id: number, tokenId: string, to: string, amount: string, opts?: any) => policyGated('sendToken', id, [tokenId, to, amount], () => tx(id, tokenId, to, amount, opts)),
+    sendTrx: (id: number, to: string, amount: number, opts?: any) => policyGated('sendTrx', id, [to, amount], () => fleetTx(id, to, 'trx', amount) ?? tx(id, to, amount, opts)),
+    sendToken: (id: number, tokenId: string, to: string, amount: string, opts?: any) => policyGated('sendToken', id, [tokenId, to, amount], () => fleetTx(id, to, tokenId, Number(amount)) ?? tx(id, tokenId, to, amount, opts)),
     policyStatus: (address: string) => wait(mockPolicyStatus(address)),
     policySave: (address: string, desired: Policy, password: string) => {
       if (password === 'wrong') return Promise.reject(new Error('Wrong password'))

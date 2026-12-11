@@ -166,6 +166,28 @@ The `migrate` tab moves an account to new keys in one of two ways:
 - Before signing, a review modal shows the decoded tx (action, from, to, amount, permission, signers, note, fee,
   risk findings) and needs a confirm. Always on for mainnet; a header toggle turns it off for testnets.
 
+## Address groups (distribute and sweep)
+
+The `groups` tab (send group) works with many addresses at once (ADR 0049):
+
+- **new group**: derive up to 200 HD addresses in one step from an existing seed or a new one, named
+  `<prefix> 01`, `<prefix> 02`, … The group shows as one collapsed row in the address list, so the sidebar stays short.
+- **members**: balances per member (trx + tokens), rename one inline, rename all / selected with a new prefix, move
+  members to another group.
+- **distribute**: from one address, send random amounts to the group, e.g. 3-5 USDT to some, 10-20 TRX to others:
+  counts for token only / trx only / both, min / max / decimals per asset, skip members that already hold funds,
+  "shuffle again" for a new draw. TRX goes first (it activates the address; a token transfer does not). The plan
+  shows the fee estimate per transfer shape and what stays on the funding address.
+- **sweep**: move everything in the group to one address. Members that hold only tokens get a TRX top-up from a gas
+  payer outside the group first (fee estimate × 1.15 + 0.5 TRX); what the fee doesn't burn comes back with the
+  member's TRX at the end.
+- Runs are sequential, stop on the first failure, and can resume / retry failed rows; results export as CSV.
+  Spending policies run on every transfer. On mainnet the whole run is approved in **one** native dialog (sender,
+  recipients by group, totals, at most per transfer); the app then signs only transfers that match an approved
+  item exactly (same sender, recipient, asset, amount at most the approved one, once each, 30 min, cleared on lock
+  or network change). Anything else still asks one by one.
+- Also reachable from an address ("distribute to group…") and the command palette.
+
 ## Live alerts and portfolio
 
 - With live mode on, each new tx touching a watched address is checked: poisoning, zero-value transfers, dust, large
@@ -546,6 +568,7 @@ and the checkboxes update. Bit `N % 8` of byte `N / 8` enables contract type id 
 - `src/shared/units.ts`: token amount ↔ raw units (bigint, no float rounding), TRC10 id decoding
 - `src/shared/operations.ts`: operations bitmask encode/decode + contract type list
 - `src/main/insights.ts`, `src/shared/advisor.ts`, `src/shared/anomaly.ts`: insights tab (suggestions, anomalies)
+- `src/shared/fleet.ts`: address groups (labels, distribution / sweep plans, approval items); `src/main/txApproval.ts`: one-dialog approval sets
 - `src/shared/migration.ts`: migrate plans; `src/shared/batch.ts`: batch CSV; `src/shared/sendSafety.ts`: recipient checks
 - `src/main/contacts.ts`, `src/main/safety.ts`: address book, on-chain recipient facts
 - `src/main/alerts.ts`, `src/shared/liveAlerts.ts`: live alerts; `src/main/prices.ts`, `src/shared/portfolio.ts`: USD values

@@ -1,4 +1,6 @@
 import { normalizeGroup } from '../shared/accountList'
+import { nextLabelNumber } from '../shared/fleet'
+import type { PublicKey } from '../shared/types'
 import { keysPath, listKeys } from './key'
 import { groupsPath, readGroupFile, writeGroupFile } from './groupsFile'
 import * as vault from './vault'
@@ -111,4 +113,52 @@ export function importGroups(incoming: unknown[], apply: boolean): { total: numb
     }
   }
   return { total: clean.length, existing }
+}
+
+// ---------- address groups (ADR 0049) ----------
+
+/** Derive `count` new HD addresses into `group`, labelled `<labelPrefix> NN` after the highest number in use. */
+export async function createGroupKeys(mnemonicId: string, count: number, group: string, labelPrefix: string): Promise<PublicKey[]> {
+  const g = normalizeGroup(group)
+  if (!g) throw new Error('Group name is empty')
+  const prefix = labelPrefix.trim().replace(/\s+/g, ' ')
+  if (!prefix) throw new Error('Label prefix is empty')
+  const start = nextLabelNumber(listKeys().map((k) => k.label), prefix)
+  const made = await vault.deriveBatch(mnemonicId, count, prefix, g, start)
+  const ids = new Set(made.map((k) => k.id))
+  return listKeys().filter((k) => ids.has(k.id))
+}
+
+/** Rename many keys: vault keys in one save. keys.json keys keep their file labels (read-only here). */
+export function renameKeys(changes: { id: number; label: string }[]): void {
+  const keys = listKeys()
+  for (const c of changes) {
+    const k = keys.find((x) => x.id === c.id)
+    if (!k) throw new Error(`Key with id ${c.id} not found`)
+    if (k.source === 'file') throw new Error(`#${c.id} lives in keys.json: its label is edited there`)
+  }
+  vault.renameKeys(changes)
+}
+
+/** Move many keys to one group ('' ungroups). */
+export function setKeysGroup(ids: number[], group: string): void {
+  const g = normalizeGroup(group)
+  const keys = listKeys()
+  const pick = ids.map((id) => {
+    const k = keys.find((x) => x.id === id)
+    if (!k) throw new Error(`Key with id ${id} not found`)
+    return k
+  })
+  const vaultChanges = pick.filter(inVault).map((k) => ({ id: k.id, group: g }))
+  const rest = pick.filter((k) => !inVault(k))
+  if (vaultChanges.length) vault.setKeyGroups(vaultChanges)
+  if (rest.length) {
+    const path = groupsPath(keysPath())
+    const data = { ...readGroupFile(path) }
+    for (const k of rest) {
+      if (g) data[k.address] = g
+      else delete data[k.address]
+    }
+    writeGroupFile(path, data)
+  }
 }

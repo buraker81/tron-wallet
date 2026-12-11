@@ -422,6 +422,79 @@ export function deriveNext(mnemonicId: string, count = 1, labelPrefix?: string) 
   return created.map(strip)
 }
 
+export const MAX_DERIVE_BATCH = 200
+let deriving = false
+
+/**
+ * Derive `count` new addresses of a mnemonic for an address group (ADR 0049): labels `<prefix> NN` from
+ * `startNumber`, group set on each key, one save at the end. The account node m/44'/195'/0'/0 is computed once (one
+ * seed derivation instead of one per key); children are derived in slices that yield to the event loop.
+ * Addresses already in the vault are skipped (their index is still consumed, like `deriveNext`).
+ */
+export async function deriveBatch(
+  mnemonicId: string,
+  count: number,
+  labelPrefix: string,
+  group: string,
+  startNumber = 1
+): Promise<Omit<VaultKey, 'privateKey'>[]> {
+  if (deriving) throw new Error('Another batch of addresses is being created')
+  const n = Math.floor(count)
+  if (!(n >= 1 && n <= MAX_DERIVE_BATCH)) throw new Error(`Count must be between 1 and ${MAX_DERIVE_BATCH}`)
+  const prefix = labelPrefix.trim()
+  if (!prefix) throw new Error('Label prefix is empty')
+  deriving = true
+  try {
+    let s = requireUnlocked()
+    const m = s.data.mnemonics.find((x) => x.id === mnemonicId)
+    if (!m) throw new Error('Mnemonic not found')
+    const seed = ethers.Mnemonic.fromPhrase(m.phrase, m.passphrase ?? undefined).computeSeed()
+    const account = ethers.ethersHDNodeWallet.fromSeed(seed).derivePath("m/44'/195'/0'/0")
+    const width = Math.max(2, String(startNumber + n - 1).length)
+    const fresh: Omit<VaultKey, 'id' | 'createdAt'>[] = []
+    let index = m.nextIndex
+    const known = new Set(s.data.keys.map((k) => k.address))
+    for (let made = 0; made < n; index++) {
+      const child = account.deriveChild(index)
+      const pk = child.privateKey.replace(/^0x/, '')
+      const address = utils.crypto.pkToAddress(pk)
+      if (known.has(address)) continue
+      known.add(address)
+      fresh.push({
+        label: `${prefix} ${String(startNumber + made).padStart(width, '0')}`,
+        address,
+        privateKey: pk,
+        source: 'hd',
+        hd: { mnemonicId: m.id, index, path: TRON_PATH(index) },
+        ...(group ? { group } : {})
+      })
+      made++
+      if (made % 20 === 0) {
+        await new Promise((r) => setImmediate(r))
+        s = requireUnlocked() // locked meanwhile: nothing was saved, give up
+      }
+    }
+    s = requireUnlocked()
+    const live = s.data.mnemonics.find((x) => x.id === mnemonicId)
+    if (!live) throw new Error('Mnemonic not found')
+    const created = fresh.map((k) => addKey(k))
+    live.nextIndex = Math.max(live.nextIndex, index)
+    save()
+    return created.map(strip)
+  } finally {
+    deriving = false
+  }
+}
+
+/** Rename many vault keys with one save (ADR 0049). */
+export function renameKeys(changes: { id: number; label: string }[]): void {
+  const s = requireUnlocked()
+  const byId = new Map(s.data.keys.map((k) => [k.id, k]))
+  for (const c of changes) if (!byId.has(c.id)) throw new Error(`Key #${c.id} not found in vault`)
+  for (const c of changes) byId.get(c.id)!.label = c.label.trim()
+  if (changes.length) save()
+}
+
 /**
  * Derive one specific index of a mnemonic (e.g. to bring back a removed HD key).
  * Rejects when that index is already in the vault. nextIndex becomes max(nextIndex, index + 1).

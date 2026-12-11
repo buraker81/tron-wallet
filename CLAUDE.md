@@ -56,6 +56,10 @@ plain CSS (`src/renderer/src/styles.css`, CSS variables, light/dark themes). No 
   (recipient checks), `palette.ts` (command palette matching)
 - `src/renderer/src/` React UI. `App.tsx` (layout, log, runTx, receipts, live), `ui.tsx` (`TxContext`,
   `TxOptionsInput` = note + signing options under every form), `components/*` one per tab, `mockApi.ts`
+- `src/shared/fleet.ts` address groups (ADR 0049): numbered labels, seeded rng, distribution plan (token only /
+  trx only / both, random ranges), sweep plan (gas top-ups), approval items; UI in `components/groups/`
+- `src/main/txApproval.ts` one native approval for a run of transfers on mainnet (`approveTxSet` in `confirm.ts`);
+  `confirmSigning` skips its dialog only for a tx matching an approved item exactly (once, ≤ amount, 30 min)
 - `scripts/rescue/` standalone script (not part of the app) for moving permissions of a key leaked to a sweeper bot
 
 Local, git-ignored files next to `keys.json`: `nodes.json`, `tokens.json`, `contacts.json`, `vault.json`, `offline.json`, `nfts.json`, `backup-meta.json`, `recurring.json`, `invoices.json`, `groups.json`, `state-cache.json`, `policies-hint.json`, `cache.sqlite*`.
@@ -178,7 +182,8 @@ before signing / broadcast; `policies-hint.json`), recurring payments (`recurrin
 (`contactsIo.ts`, one label precedence in `shared/labels.ts`), energy rental (`rental.ts`, JustLend contract pinned
 per network in `shared/rental.ts`), UI primitives `Section` / `Actions` / `Addr` / `Loading` and spacing vars
 `--s1..--s6` (ADR 0036: use them in new UI), invoices (`invoices.ts`), accounting export (`accounting.ts`,
-`priceHistory.ts`: Binance + CoinGecko, token + date only).
+`priceHistory.ts`: Binance + CoinGecko, token + date only), address groups (`groups` tab: create up to 200 HD
+addresses per step, distribute random amounts, sweep with gas top-ups, one-dialog mainnet approval; ADR 0049).
 
 ## Goals / open items
 

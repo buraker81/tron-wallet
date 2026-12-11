@@ -13,13 +13,15 @@ const SOURCE_LABEL: Record<PublicKey['source'], string> = {
   ledger: 'ledger'
 }
 
-export function AccountActions({ k, keys, balances, allBalances, runTx, busy }: {
+export function AccountActions({ k, keys, balances, allBalances, runTx, busy, onDistribute }: {
   k: PublicKey
   keys: PublicKey[]
   balances?: Balances
   allBalances: Record<string, Balances>
   runTx: RunTx
   busy: boolean
+  /** open the groups tab's distribute panel with this account as the funder (ADR 0049) */
+  onDistribute?: () => void
 }) {
   const inVault = k.source !== 'file'
   const [editing, setEditing] = useState(false)
@@ -100,6 +102,11 @@ export function AccountActions({ k, keys, balances, allBalances, runTx, busy }: 
           </>
         )}
         <span className="spacer" />
+        {k.canSign && onDistribute && (
+          <button className="link" title="Spread random TRX / token amounts from this account over an address group" onClick={onDistribute}>
+            distribute to group…
+          </button>
+        )}
         {inVault && k.canSign && k.source !== 'ledger' && <button className="link" onClick={() => setReveal(true)}>show private key</button>}
         {inVault && <button className="link danger-link" onClick={() => setConfirmDelete(true)}>remove</button>}
       </div>

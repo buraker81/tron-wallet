@@ -57,7 +57,7 @@ test('assign a group from the account header, collapse it, rename and delete it'
   await expect(keyRows(page)).toHaveCount(1) // #2 stays, #1 is in the collapsed group
   await header.click()
   // manage groups dialog
-  await page.getByRole('button', { name: 'groups', exact: true }).click()
+  await page.getByRole('button', { name: 'manage groups' }).click()
   await page.getByLabel('name of group ops').fill('treasury')
   await page.getByRole('button', { name: 'rename' }).click()
   await expect(page.locator('li.group-row button', { hasText: 'treasury' })).toBeVisible()
@@ -168,6 +168,6 @@ test('axe: list with many accounts, groups and the groups dialog', async ({ page
   await scan('list')
   await page.getByLabel('search addresses').fill('cold')
   await scan('search')
-  await page.getByRole('button', { name: 'groups', exact: true }).click()
+  await page.getByRole('button', { name: 'manage groups' }).click()
   await scan('groups dialog')
 })

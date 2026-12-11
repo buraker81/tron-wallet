@@ -32,7 +32,9 @@ import { contractAbi, contractReadFresh } from './contract'
 import { approvals } from './approvals'
 import { checkup } from './checkup'
 import * as policies from './policies'
-import { tw } from './client'
+import { onNetworkChange, tw } from './client'
+import { approveTxSet } from './confirm'
+import { clearApprovals, revokeApproval } from './txApproval'
 import { governance } from './governance'
 import * as messages from './messages'
 import { lookupTx } from './txlookup'
@@ -227,8 +229,12 @@ app.whenReady().then(() => {
   initOffline() // before any window or request: a saved offline mode is active from the first call
   vault.initVault(
     () => vault.vaultPath(keysPath()),
-    () => BrowserWindow.getAllWindows().forEach((w) => w.webContents.send('vault-changed'))
+    () => {
+      if (!vault.isUnlocked()) clearApprovals() // ADR 0049: a run approved before the lock does not survive it
+      BrowserWindow.getAllWindows().forEach((w) => w.webContents.send('vault-changed'))
+    }
   )
+  onNetworkChange(() => clearApprovals())
 
   startSampler()
   // ADR 0047: the history engine runs in its own process; start it now so the first history call finds it ready
@@ -288,6 +294,11 @@ app.whenReady().then(() => {
   handle('setKeyGroup', groups.setKeyGroup)
   handle('renameGroup', groups.renameGroup)
   handle('deleteGroup', groups.deleteGroup)
+  handle('createGroupKeys', groups.createGroupKeys)
+  handle('renameKeys', groups.renameKeys)
+  handle('setKeysGroup', groups.setKeysGroup)
+  handle('approveTxSet', approveTxSet)
+  handle('revokeTxSet', revokeApproval)
   handle('deleteKey', vault.deleteKey)
   handle('revealPrivateKey', vault.revealPrivateKey)
   handle('revealMnemonic', vault.revealMnemonic)
