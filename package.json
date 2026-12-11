@@ -23,7 +23,8 @@
     "test:electron": "node e2e/electron-smoke.mjs",
     "bench:startup": "node bench/startup.mjs",
     "bench:app": "node bench/app.mjs",
-    "bench:requests": "node bench/requests.mjs"
+    "bench:requests": "node bench/requests.mjs",
+    "screenshots": "node -e \"process.env.SHOTS='1';require('child_process').execSync('npx playwright test e2e/screenshots.spec.ts --reporter=line',{stdio:'inherit'})\""
   },
   "dependencies": {
     "@ledgerhq/hw-app-trx": "^6.38.0",
