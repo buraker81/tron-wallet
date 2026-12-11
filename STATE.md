@@ -7,7 +7,7 @@ merge. Agents working in parallel do **not** edit this file (they report back; t
 
 | Item | Commit |
 |---|---|
-| W54 group sweep lends staked energy (activate, delegate, reclaim; ADR 0050), members CSV export, live receipts and history at the latest block, README as product docs with screenshots | see git log |
+| W54 group sweep lends staked energy (activate, delegate, reclaim; ADR 0050), members CSV export, live receipts and history at the latest block, README as product docs with screenshots | d16b4b3, 96912e0, b5d0f30, 969b0c8 |
 | W53 address groups: create many HD addresses, distribute random amounts, sweep with gas top-ups, one-dialog mainnet approval (ADR 0049) | 127c169 |
 | Generic tokens: TRC20 / TRC10 list, balances, send-token, live / history / sign-tx labels | dde4feb |
 | Packaging (dmg / nsis / AppImage) | b86c196 |
