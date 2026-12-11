@@ -3,6 +3,9 @@ import {
   TRX,
   balanceString,
   defaultSplit,
+  fileSafe,
+  memberCsvColumns,
+  membersCsv,
   distributionApproval,
   nextLabelNumber,
   numberedLabels,
@@ -242,5 +245,40 @@ describe('resultsCsv', () => {
       { a: { state: 'sent', txid: 'ff', amount: '1.4' } }
     )
     expect(csv.split('\n')[1]).toBe(`${FUNDER},${DEST},'=cmd,1.4,TRX,sent,ff,`)
+  })
+})
+
+describe('membersCsv', () => {
+  const tokens = [{ id: USDT.id, symbol: 'USDT', builtin: true }, { id: 'shasta:trc10:1000655', symbol: 'T10' }]
+  const hd = { id: 7, address: A(1), label: 'drop 01', source: 'hd' as const, canSign: true, group: 'drop', hd: { mnemonicId: 'ab12', index: 3, path: "m/44'/195'/0'/0/3" } }
+  const watch = { id: 8, address: A(2), label: '=HYPERLINK("x")', source: 'watch' as const, canSign: false, group: 'drop' }
+  const bal = { activated: true, trx: 12.5, tokens: [{ id: USDT.id, balance: 4.2 }], energy: { used: 100, limit: 300 }, bandwidth: { used: 700, limit: 600 } }
+
+  it('default columns: name, address, trx, the built-in token', () => {
+    expect(memberCsvColumns(tokens).filter((c) => c.default).map((c) => c.id)).toEqual(['name', 'address', 'trx', `token:${USDT.id}`])
+  })
+  it('writes picked columns in the fixed order, empty cells for unloaded balances, formula guard', () => {
+    const csv = membersCsv(
+      [{ key: hd, balance: bal, seedName: 'airdrop seed' }, { key: watch }],
+      ['trx', 'name', 'address', 'type', 'seed', 'index', 'path', `token:${USDT.id}`, 'token:shasta:trc10:1000655', 'energy', 'bandwidth', 'activated'],
+      tokens
+    )
+    expect(csv.split('\n')).toEqual([
+      'name,address,type,seed,index,path,activated,trx,USDT,T10,energy left,bandwidth left',
+      `drop 01,${A(1)},hd,airdrop seed,3,m/44'/195'/0'/0/3,yes,12.5,4.2,0,200,0`,
+      `"'=HYPERLINK(""x"")",${A(2)},watch-only,,,,,,,,,`,
+      ''
+    ])
+  })
+  it('seed falls back to the seed id when its name is unknown; no column is a refusal', () => {
+    expect(membersCsv([{ key: hd }], ['seed', 'group', 'id'], tokens)).toBe('group,id,seed\ndrop,7,ab12\n')
+    expect(() => membersCsv([{ key: hd }], [], tokens)).toThrow(/at least one column/)
+  })
+  it('never offers a secret as a column', () => {
+    expect(memberCsvColumns(tokens).map((c) => c.id).join()).not.toMatch(/key|private|phrase|mnemonic|secret/)
+  })
+  it('fileSafe', () => {
+    expect(fileSafe(' air drop/1 ')).toBe('air-drop-1')
+    expect(fileSafe('///')).toBe('group')
   })
 })

@@ -115,4 +115,5 @@ export function downloadCsv(name: string, text: string): void {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
 
-export const stamp = () => new Date().toISOString().slice(0, 16).replace(/[:T]/g, '')
+/** 20261211-1054 (UTC), for file names */
+export const stamp = () => new Date().toISOString().slice(0, 16).replace(/-/g, '').replace('T', '-').replace(':', '')

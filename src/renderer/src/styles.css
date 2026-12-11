@@ -697,3 +697,6 @@ fieldset.plain:disabled { opacity: 0.7; }
 .fleet-table td { word-break: normal; white-space: nowrap; }
 .fleet-table td .link + .link { margin-left: var(--s2); }
 .fleet-notice { display: flex; gap: var(--s2); align-items: baseline; }
+
+.fleet-export { display: flex; flex-direction: column; gap: var(--s2); border: 1px solid var(--line); padding: var(--s3); }
+.fleet-cols { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); }

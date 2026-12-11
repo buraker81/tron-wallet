@@ -47,6 +47,7 @@ export function Groups({ from, keys, tokens, balances, network, runTx, busy, vau
     if (request) setPanel(request.panel)
   }, [request?.seq]) // eslint-disable-line react-hooks/exhaustive-deps
   const members = useMemo(() => keys.filter((k) => k.group === current), [keys, current])
+  const allGrouped = useMemo(() => keys.filter((k) => k.group), [keys])
   const showNew = panel === 'new' || !names.length
   const [notice, setNotice] = useState<string>()
 
@@ -106,6 +107,8 @@ export function Groups({ from, keys, tokens, balances, network, runTx, busy, vau
           onSelect={onSelect}
           onRefresh={onRefresh}
           onMoved={(g) => g && setGroup(g)}
+          allGrouped={allGrouped}
+          network={network}
         />
       ) : panel === 'distribute' ? (
         <Distribute key={`${current}|${from.id}|${network}`} from={from} group={current} members={members} tokens={tokens} balances={balances} network={network} runTx={runTx} busy={busy} onRefresh={onRefresh} />

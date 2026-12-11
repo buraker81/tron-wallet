@@ -4,6 +4,7 @@
  */
 import { toRawUnits } from './units'
 import { csvCell } from './csvGuard'
+import type { PublicKey } from './types'
 
 export const MAX_GROUP_CREATE = 200
 export const MAX_PLAN_ROWS = 500
@@ -498,3 +499,95 @@ export function resultsCsv(rows: { id: string; from: string; to: string; symbol:
   })
   return [head, ...lines].join('\n') + '\n'
 }
+
+// ---- members CSV (column picker) ----
+
+export interface CsvColumn {
+  id: string
+  label: string
+  /** shown when the column is ticked by default */
+  default?: boolean
+}
+
+/** Tokens the CSV can have a column for: listed tokens of the network. */
+export interface CsvToken {
+  id: string
+  symbol: string
+  builtin?: boolean
+}
+
+/** The balance facts a CSV row needs (a subset of `Balances`, so tests need no full object). */
+export interface CsvBalance {
+  activated: boolean
+  trx: number
+  tokens: { id: string; balance: number | null }[]
+  energy?: { used: number; limit: number }
+  bandwidth?: { used: number; limit: number }
+}
+
+export interface CsvMember {
+  key: Pick<PublicKey, 'id' | 'address' | 'label' | 'source' | 'canSign' | 'hd' | 'ledger' | 'group'>
+  balance?: CsvBalance
+  /** name of the HD seed, when known (the vault is open) */
+  seedName?: string
+}
+
+const SOURCE_NAMES: Record<string, string> = { hd: 'hd', random: 'random', imported: 'imported', watch: 'watch-only', ledger: 'ledger', file: 'keys.json' }
+
+/** Every column the members CSV offers. Private keys and seed phrases are never a column. */
+export function memberCsvColumns(tokens: CsvToken[]): CsvColumn[] {
+  return [
+    { id: 'name', label: 'name', default: true },
+    { id: 'address', label: 'address', default: true },
+    { id: 'group', label: 'group' },
+    { id: 'id', label: 'id' },
+    { id: 'type', label: 'type' },
+    { id: 'seed', label: 'seed' },
+    { id: 'index', label: 'index' },
+    { id: 'path', label: 'path' },
+    { id: 'activated', label: 'activated' },
+    { id: 'trx', label: 'trx', default: true },
+    ...tokens.map((t) => ({ id: `token:${t.id}`, label: t.symbol, default: !!t.builtin })),
+    { id: 'energy', label: 'energy left' },
+    { id: 'bandwidth', label: 'bandwidth left' }
+  ]
+}
+
+function csvValue(m: CsvMember, col: string): unknown {
+  const { key: k, balance: b } = m
+  switch (col) {
+    case 'name': return k.label ?? ''
+    case 'address': return k.address
+    case 'group': return k.group ?? ''
+    case 'id': return k.id
+    case 'type': return SOURCE_NAMES[k.source] ?? k.source
+    case 'seed': return k.hd ? (m.seedName ?? k.hd.mnemonicId) : ''
+    case 'index': return k.hd?.index ?? k.ledger?.index ?? ''
+    case 'path': return k.hd?.path ?? k.ledger?.path ?? ''
+    case 'activated': return b ? (b.activated ? 'yes' : 'no') : ''
+    case 'trx': return b ? b.trx : ''
+    case 'energy': return b?.energy ? Math.max(0, b.energy.limit - b.energy.used) : ''
+    case 'bandwidth': return b?.bandwidth ? Math.max(0, b.bandwidth.limit - b.bandwidth.used) : ''
+  }
+  if (col.startsWith('token:')) {
+    if (!b) return ''
+    const t = b.tokens.find((x) => x.id === col.slice(6))
+    return t ? (t.balance ?? '') : 0
+  }
+  throw new Error(`Unknown column ${col}`)
+}
+
+/**
+ * Members as CSV with the picked columns, in the order of `memberCsvColumns` (not click order).
+ * A balance not loaded yet is an empty cell, not 0. Text goes through the formula guard.
+ */
+export function membersCsv(rows: CsvMember[], picked: string[], tokens: CsvToken[]): string {
+  const cols = memberCsvColumns(tokens).filter((c) => picked.includes(c.id))
+  if (!cols.length) throw new Error('Pick at least one column')
+  const lines = [cols.map((c) => csvCell(c.label)).join(',')]
+  for (const m of rows) lines.push(cols.map((c) => csvCell(csvValue(m, c.id))).join(','))
+  return lines.join('\n') + '\n'
+}
+
+/** A file name part from a group name: letters, digits, dot, dash, underscore. */
+export const fileSafe = (s: string): string => s.trim().replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'group'

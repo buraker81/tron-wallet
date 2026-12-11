@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { Balances, PublicKey, TokenConfig } from '../../../../shared/types'
-import { numberedLabels } from '../../../../shared/fleet'
+import { fileSafe, memberCsvColumns, membersCsv, numberedLabels } from '../../../../shared/fleet'
 import { Actions, Addr, Field, fmt } from '../../ui'
-import { tokenBalance } from './runner'
+import { downloadCsv, stamp, tokenBalance } from './runner'
 import { collapseGroup } from '../AccountList'
 
 interface Props {
@@ -15,17 +15,23 @@ interface Props {
   onRefresh: (addresses: string[]) => void
   /** after a move the group may be gone or renamed */
   onMoved: (group: string) => void
+  /** every address that is in some group (the "all groups" export) */
+  allGrouped: PublicKey[]
+  network: string
 }
 
+const LS_CSV_COLS = 'fleet-csv-cols'
+type CsvScope = 'group' | 'selected' | 'shown' | 'all'
+
 /** ADR 0049: the members of a group, with names, balances, selection, move and relabel. */
-export function Members({ group, members, groupNames, tokens, balances, onSelect, onRefresh, onMoved }: Props) {
+export function Members({ group, members, groupNames, tokens, balances, onSelect, onRefresh, onMoved, allGrouped, network }: Props) {
   const [sel, setSel] = useState<Set<number>>(new Set())
   const [query, setQuery] = useState('')
   const [editing, setEditing] = useState<number>()
   const [label, setLabel] = useState('')
   const [target, setTarget] = useState('')
   const [prefix, setPrefix] = useState(group)
-  const [mode, setMode] = useState<'move' | 'relabel'>()
+  const [mode, setMode] = useState<'move' | 'relabel' | 'export'>()
   const [err, setErr] = useState<string>()
   const [working, setWorking] = useState(false)
 
@@ -40,6 +46,42 @@ export function Members({ group, members, groupNames, tokens, balances, onSelect
   const picked = members.filter((m) => sel.has(m.id))
   const allShown = shown.length > 0 && shown.every((m) => sel.has(m.id))
   const vaultMembers = (list: PublicKey[]) => list.filter((m) => m.source !== 'file')
+
+  // CSV export (column picker); the choice of columns is remembered, the row scope is not
+  const csvColumns = useMemo(() => memberCsvColumns(tokens), [tokens])
+  const [csvCols, setCsvCols] = useState<string[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(LS_CSV_COLS) ?? 'null')
+      if (Array.isArray(saved) && saved.length) return saved.filter((x) => typeof x === 'string')
+    } catch { /* default below */ }
+    return csvColumns.filter((c) => c.default).map((c) => c.id)
+  })
+  const pickedCols = csvColumns.filter((c) => csvCols.includes(c.id))
+  const [scope, setScope] = useState<CsvScope>('group')
+  const [seedNames, setSeedNames] = useState<Record<string, string>>({})
+  useEffect(() => {
+    if (mode !== 'export') return
+    // seed names only when the vault is open; otherwise the seed id is written
+    window.api.listMnemonics().then((l) => setSeedNames(Object.fromEntries(l.map((m) => [m.id, m.name]))), () => {})
+  }, [mode])
+  const scopeRows: Record<CsvScope, PublicKey[]> = { group: members, selected: picked, shown, all: allGrouped }
+  const csvRows = scopeRows[scope]
+  const csvUnloaded = csvRows.filter((m) => !balances[m.address])
+  const toggleCol = (id: string) => {
+    const next = csvCols.includes(id) ? csvCols.filter((c) => c !== id) : [...csvCols, id]
+    setCsvCols(next)
+    localStorage.setItem(LS_CSV_COLS, JSON.stringify(next))
+  }
+  const exportCsv = () => {
+    setErr(undefined)
+    try {
+      const text = membersCsv(csvRows.map((k) => ({ key: k, balance: balances[k.address], seedName: k.hd && seedNames[k.hd.mnemonicId] })), csvCols, tokens)
+      downloadCsv(`${scope === 'all' ? 'all-groups' : `group-${fileSafe(group)}`}-${network}-${stamp()}.csv`, text)
+      setMode(undefined)
+    } catch (e: any) {
+      setErr(e.message)
+    }
+  }
 
   const act = async (fn: () => Promise<void>) => {
     setErr(undefined)
@@ -90,7 +132,59 @@ export function Members({ group, members, groupNames, tokens, balances, onSelect
         <button disabled={working} onClick={() => (setMode('relabel'), setPrefix(group))}>
           {sel.size ? `rename ${sel.size}…` : 'rename all…'}
         </button>
+        <span className="spacer" />
+        <button disabled={working} onClick={() => (setMode(mode === 'export' ? undefined : 'export'), setScope(sel.size ? 'selected' : 'group'))}>
+          export csv…
+        </button>
       </div>
+      {mode === 'export' && (
+        <form className="fleet-export" onSubmit={(e) => (e.preventDefault(), exportCsv())}>
+          <fieldset className="plain">
+            <legend>columns</legend>
+            <div className="fleet-cols">
+              {csvColumns.map((c) => (
+                <label key={c.id} className="inline">
+                  <input type="checkbox" checked={csvCols.includes(c.id)} onChange={() => toggleCol(c.id)} />
+                  {c.label}
+                </label>
+              ))}
+            </div>
+            <div className="row center">
+              <button type="button" className="link small" onClick={() => (setCsvCols(csvColumns.map((c) => c.id)), localStorage.setItem(LS_CSV_COLS, JSON.stringify(csvColumns.map((c) => c.id))))}>all</button>
+              <button type="button" className="link small" onClick={() => (setCsvCols(csvColumns.filter((c) => c.default).map((c) => c.id)), localStorage.removeItem(LS_CSV_COLS))}>default</button>
+            </div>
+          </fieldset>
+          <fieldset className="plain">
+            <legend>rows</legend>
+            <div className="row center">
+              {([
+                ['group', `this group (${members.length})`, false],
+                ['selected', `selected (${picked.length})`, !picked.length],
+                ['shown', `matching the filter (${shown.length})`, !query.trim()],
+                ['all', `all groups (${allGrouped.length})`, false]
+              ] as [CsvScope, string, boolean][]).map(([v, text, disabled]) => (
+                <label key={v} className="inline">
+                  <input type="radio" name="csv-scope" checked={scope === v} disabled={disabled} onChange={() => setScope(v)} />
+                  {text}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <span className="muted small">
+            {pickedCols.length ? pickedCols.map((c) => c.label).join(', ') : 'no column picked'} · {network} balances · no private keys or seed phrases
+          </span>
+          {csvUnloaded.length > 0 && pickedCols.some((c) => !['name', 'address', 'group', 'id', 'type', 'seed', 'index', 'path'].includes(c.id)) && (
+            <span className="warn small">
+              {csvUnloaded.length} balance{csvUnloaded.length === 1 ? '' : 's'} not loaded: those cells stay empty.{' '}
+              <button type="button" className="link" onClick={() => onRefresh(csvUnloaded.map((m) => m.address))}>load them</button>
+            </span>
+          )}
+          <Actions align="start">
+            <button type="button" className="ghost" onClick={() => setMode(undefined)}>cancel</button>
+            <button className="primary" disabled={!pickedCols.length || !csvRows.length}>download {csvRows.length} rows</button>
+          </Actions>
+        </form>
+      )}
       {mode === 'move' && (
         <form className="row" onSubmit={(e) => (e.preventDefault(), move())}>
           <Field label={`move ${sel.size} to group (empty = no group)`}>

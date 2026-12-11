@@ -174,6 +174,9 @@ The `groups` tab (send group) works with many addresses at once (ADR 0049):
   `<prefix> 01`, `<prefix> 02`, … The group shows as one collapsed row in the address list, so the sidebar stays short.
 - **members**: balances per member (trx + tokens), rename one inline, rename all / selected with a new prefix, move
   members to another group.
+  **export csv…** picks the columns (name, address, group, id, type, seed, index, path, activated, trx, each token,
+  energy / bandwidth left) and the rows (this group, selected, filtered, all groups); the column choice is remembered.
+  Private keys and seed phrases are never exported.
 - **distribute**: from one address, send random amounts to the group, e.g. 3-5 USDT to some, 10-20 TRX to others:
   counts for token only / trx only / both, min / max / decimals per asset, skip members that already hold funds,
   "shuffle again" for a new draw. TRX goes first (it activates the address; a token transfer does not). The plan

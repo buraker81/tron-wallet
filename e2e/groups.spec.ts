@@ -107,6 +107,20 @@ test('members: rename, move to another group, relabel; groups tab has no axe vio
   await expect(page.getByRole('button', { name: 'A 01', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'A 02', exact: true })).toBeVisible()
 
+  // csv export with a column picker; the choice is remembered
+  await page.getByRole('button', { name: 'export csv…' }).click()
+  await page.getByRole('checkbox', { name: 'path' }).check()
+  await page.getByRole('checkbox', { name: 'trx', exact: true }).uncheck()
+  await page.getByRole('radio', { name: /all groups/ }).check()
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /^download \d+ rows$/ }).click()])
+  expect(download.suggestedFilename()).toMatch(/^all-groups-shasta-\d{8}-\d{4}\.csv$/)
+  const csv = await (await download.createReadStream()).toArray().then((c) => Buffer.concat(c).toString())
+  const lines = csv.trim().split('\n')
+  expect(lines[0]).toBe('name,address,path,USDT')
+  expect(lines).toHaveLength(5) // 2 in alpha + 2 in beta
+  expect(csv).toMatch(/^A 01,T\w{33},m\/44'\/195'\/0'\/0\/\d+,/m)
+  expect(await page.evaluate(() => localStorage.getItem('fleet-csv-cols'))).toContain('path')
+
   const r = await new AxeBuilder({ page }).include('main').analyze()
   expect(r.violations.map((v) => `${v.id}: ${v.nodes.length}`)).toEqual([])
 })
