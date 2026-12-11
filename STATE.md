@@ -7,7 +7,7 @@ merge. Agents working in parallel do **not** edit this file (they report back; t
 
 | Item | Commit |
 |---|---|
-| W53 address groups: create many HD addresses, distribute random amounts, sweep with gas top-ups, one-dialog mainnet approval (ADR 0049) | see git log |
+| W53 address groups: create many HD addresses, distribute random amounts, sweep with gas top-ups, one-dialog mainnet approval (ADR 0049) | 127c169 |
 | Generic tokens: TRC20 / TRC10 list, balances, send-token, live / history / sign-tx labels | dde4feb |
 | Packaging (dmg / nsis / AppImage) | b86c196 |
 | Vault auto-lock 90 min (README + mock updated) | 246288b |
