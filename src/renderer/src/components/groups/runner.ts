@@ -103,7 +103,8 @@ export function sweepMember(k: PublicKey, b: Balances | undefined, tokens: Token
     canSign: k.canSign,
     activated: b ? b.activated : null,
     trx: b ? b.trx : null,
-    tokens: tokens.map((t) => ({ id: t.id, symbol: t.symbol, decimals: t.decimals, balance: tokenBalance(b, t.id) }))
+    tokens: tokens.map((t) => ({ id: t.id, symbol: t.symbol, decimals: t.decimals, balance: tokenBalance(b, t.id) })),
+    bandwidthLeft: b ? Math.max(0, b.bandwidth.limit - b.bandwidth.used) : null
   }
 }
 

@@ -33,7 +33,7 @@ const VALID: Record<string, unknown[][]> = {
   backupPreview: [['bp']], backupRestore: [['bp', PW], ['bp', PW, { wallet: true, nodes: true, nodeKeys: true }]],
   listNodes: [[]], saveNode: [[node], [{ ...node, id: 'u-1', builtin: false, apiKeyIn: 'url' }]], deleteNode: [['u-1']],
   selectNode: [['shasta', 'trongrid-shasta']], testNode: [[node]], checkNode: [['u-1']], getNetwork: [[]], setNetwork: [['nile']],
-  balances: [[A], ['T typed so far'], [A, false, 'high']], stateCache: [[]], listSRs: [[]], srRewards: [[], [true]], getPermissions: [[A]], delegationInfo: [[A]], getMemoFee: [[]],
+  balances: [[A], ['T typed so far'], [A, false, 'high']], stateCache: [[]], listSRs: [[]], srRewards: [[], [true]], getPermissions: [[A]], delegationInfo: [[A]], stakeRatios: [[A]], getMemoFee: [[]],
   rewardInfo: [[A]], prices: [[]], txReceipt: [[TXID]], lookupTx: [[TXID], ['https://shasta.tronscan.org/#/transaction/' + TXID]],
   explorerUrl: [[TXID], ['']],
   contractRead: [[call, A], [call, A, 'uint256,string', [{ name: 'a', type: 'tuple', components: [{ name: 'b', type: 'uint256' }] }]]],

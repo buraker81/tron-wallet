@@ -63,7 +63,7 @@ describe('prepareApproval', () => {
       { from: FUNDER, to: M2, asset: USDT.id, amount: '3' },
       { from: FUNDER, to: OUT, asset: USDT.id, amount: '1' }
     ] }, ctx())
-    expect(p.title).toBe('Approve 3 transfers')
+    expect(p.title).toBe('Approve 3 transactions')
     const text = p.lines.join('\n')
     expect(text).toContain('purpose: distribute to group drop')
     expect(text).toContain(`from: ${FUNDER} (yours: #1 k1)`)
@@ -150,5 +150,52 @@ describe('consumeApproval', () => {
     approve([{ from: FUNDER, to: M1, asset: 'trx', amount: '10' }])
     expect(consumeApproval(trxTx(FUNDER, M1, 0), c())).toBe(false)
     expect(consumeApproval({ raw_data: { contract: [{ type: 'AccountPermissionUpdateContract', parameter: { value: { owner_address: hex(FUNDER) } } }] } }, c())).toBe(false)
+  })
+})
+
+describe('resource actions (ADR 0050)', () => {
+  const val = (type: string, value: object) => ({ raw_data: { contract: [{ type, parameter: { value: { owner_address: hex(FUNDER), ...value } } }] } })
+  const delegateTx = (to: string, trx: number, o: object = {}) => val('DelegateResourceContract', { receiver_address: hex(to), balance: trx * 1e6, resource: 'ENERGY', ...o })
+  const reclaimTx = (to: string, trx: number, o: object = {}) => val('UnDelegateResourceContract', { receiver_address: hex(to), balance: trx * 1e6, resource: 'ENERGY', ...o })
+  const activateTx = (to: string) => val('AccountCreateContract', { account_address: hex(to) })
+  const c = { network: 'mainnet' as const, tokens: [USDT], now: now + 1000 }
+  const set = (items: { from: string; to: string; asset: string; amount: string }[]) =>
+    storeApproval(prepareApproval({ purpose: 'sweep group drop', items }, ctx()), { network: 'mainnet', now })
+
+  it('reads activate, delegate and reclaim; bandwidth when the resource is omitted; a locked delegation is not covered', () => {
+    expect(transferOf(activateTx(M1), c)).toEqual({ from: FUNDER, to: M1, asset: 'activate', raw: 0n })
+    expect(transferOf(delegateTx(M1, 715), c)).toEqual({ from: FUNDER, to: M1, asset: 'delegate:energy', raw: 715_000_000n })
+    expect(transferOf(reclaimTx(M1, 715, { resource: undefined }), c)?.asset).toBe('reclaim:bandwidth')
+    expect(transferOf(delegateTx(M1, 715, { lock: true, lock_period: 28800 }), c)).toBeUndefined()
+  })
+  it('the dialog lists activations and lending, not as a cost total', () => {
+    const p = prepareApproval({ purpose: 'sweep', items: [
+      { from: FUNDER, to: M1, asset: 'activate', amount: '1' },
+      { from: FUNDER, to: M1, asset: 'delegate:energy', amount: '715' },
+      { from: FUNDER, to: M2, asset: 'delegate:energy', amount: '700' },
+      { from: FUNDER, to: M1, asset: 'reclaim:energy', amount: '715' }
+    ] }, ctx())
+    const text = p.lines.join('\n')
+    expect(text).toContain('activates 1 of your addresses (1 TRX fee each)')
+    expect(text).toContain('lends staked energy: 2 times, at most 715 TRX of stake each, no lock, reclaimed after use')
+    expect(text).not.toContain('total at most')
+  })
+  it('resources are only lent to own keys', () => {
+    expect(() => prepareApproval({ purpose: '', items: [{ from: FUNDER, to: OUT, asset: 'delegate:energy', amount: '10' }] }, ctx())).toThrow(/only lent to your own keys/)
+    expect(() => prepareApproval({ purpose: '', items: [{ from: FUNDER, to: OUT, asset: 'activate', amount: '1' }] }, ctx())).toThrow(/only lent to your own keys/)
+  })
+  it('consumes each once, up to the approved stake; activation matches without an amount', () => {
+    set([
+      { from: FUNDER, to: M1, asset: 'activate', amount: '1' },
+      { from: FUNDER, to: M1, asset: 'delegate:energy', amount: '715' },
+      { from: FUNDER, to: M1, asset: 'reclaim:energy', amount: '715' }
+    ])
+    expect(consumeApproval(delegateTx(M1, 716), c)).toBe(false)
+    expect(consumeApproval(delegateTx(M1, 715, { resource: 'BANDWIDTH' }), c)).toBe(false)
+    expect(consumeApproval(delegateTx(M2, 715), c)).toBe(false)
+    expect(consumeApproval(activateTx(M1), c)).toBe(true)
+    expect(consumeApproval(activateTx(M1), c)).toBe(false)
+    expect(consumeApproval(delegateTx(M1, 715), c)).toBe(true)
+    expect(consumeApproval(reclaimTx(M1, 715), c)).toBe(true)
   })
 })

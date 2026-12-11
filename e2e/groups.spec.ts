@@ -65,7 +65,7 @@ test('distribute random amounts, then sweep everything back with gas top-ups', a
   // the 4 usdt holders get a top-up unless their random trx already covers the fee
   expect(await page.locator('.fleet-table').getByText(/^top-up /).count()).toBeGreaterThanOrEqual(3)
   // #1's daily limit would block the top-ups: pay gas from #2
-  await page.getByLabel('gas payer (top-ups)').selectOption({ index: 1 })
+  await page.getByLabel(/^gas payer/).selectOption({ index: 1 })
   await page.getByRole('button', { name: 'review sweep of 6 addresses' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'sweep 6 addresses' }).click()
   // every step sent (top-ups wait for the balance, token steps for their receipt)
@@ -123,4 +123,46 @@ test('members: rename, move to another group, relabel; groups tab has no axe vio
 
   const r = await new AxeBuilder({ page }).include('main').analyze()
   expect(r.violations.map((v) => `${v.id}: ${v.nodes.length}`)).toEqual([])
+})
+
+test('sweep with lent energy (ADR 0050): activate, lend, send, reclaim; beyond the stake members get top-ups', async ({ page }) => {
+  test.setTimeout(150_000)
+  await open(page)
+  await createGroup(page, 'lend', 4)
+  // USDT only to all four: they are not activated and hold no TRX
+  await page.getByLabel('usdt only').fill('4')
+  await page.getByLabel('trx only').fill('0')
+  await page.getByLabel('both').fill('0')
+  await page.getByRole('button', { name: 'review 4 transfers' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'send 4 transfers' }).click()
+  await expect(page.getByText('4 / 4 sent')).toBeVisible({ timeout: 20_000 })
+
+  await page.getByRole('button', { name: 'sweep', exact: true }).click()
+  await page.getByRole('button', { name: 'lend energy' }).click()
+  await expect(page.getByText(/#1 can lend 1,500 trx of staked energy/)).toBeVisible()
+  // the mock's 1,500 trx of stake covers two members (715 lent, ~649 used each); the other two are topped up
+  await expect(page.getByText(/covers 2 of 4 members today; the other 2 get TRX top-ups/)).toBeVisible()
+  const table = page.locator('.fleet-table')
+  await expect(table.getByText('activate (1 trx fee)')).toHaveCount(2)
+  await expect(table.getByText(/^lend 714 trx of energy$/)).toHaveCount(2)
+  await expect(table.getByText(/^reclaim 714 trx of energy$/)).toHaveCount(2)
+  await expect(table.getByText(/^top-up /)).toHaveCount(2)
+  await expect(page.getByText(/lent energy: 2 members/)).toBeVisible()
+
+  await page.getByRole('button', { name: 'review sweep of 4 addresses' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('lends staked energy to 2 members')
+  await dialog.getByRole('button', { name: 'sweep 4 addresses' }).click()
+  await expect
+    .poll(async () => {
+      const t = (await page.getByText(/^\d+ \/ \d+ sent/).textContent().catch(() => '')) ?? ''
+      const [sent, total] = t.split(' / ').map((x) => parseInt(x))
+      return sent > 0 && sent === total && !/failed/.test(t)
+    }, { timeout: 120_000, intervals: [1000] })
+    .toBe(true)
+  // nothing is still lent to the group
+  await expect(page.getByText(/delegations? from #1 to this group still out/)).toHaveCount(0)
+  await page.getByRole('button', { name: 'members' }).click()
+  await page.getByRole('button', { name: 'refresh balances' }).click()
+  await expect(page.getByText(/4 addresses · [\d.]+ trx · 0 USDT/)).toBeVisible({ timeout: 10_000 })
 })

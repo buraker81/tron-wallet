@@ -299,7 +299,26 @@ export interface SweepMember {
   activated: boolean | null
   trx: number | null
   tokens: SweepToken[]
+  /** free + staked bandwidth left today (null = unknown; an account activated by the sweep starts with 600) */
+  bandwidthLeft?: number | null
 }
+
+/** ADR 0050: what lending needs to know, read from the chain / an estimate. */
+export interface LendFacts {
+  /** energy per 1 TRX of delegated stake (TotalEnergyLimit / TotalEnergyWeight) */
+  energyPerTrx: number
+  /** bandwidth per 1 TRX of delegated stake (TotalNetLimit / TotalNetWeight) */
+  netPerTrx: number
+  /** energy one token transfer of a member uses (estimate) */
+  tokenEnergy: number
+  /** bytes of one token transfer */
+  tokenBytes: number
+  /** stake the payer can delegate now, TRX (getCanDelegatedMaxSize) */
+  maxEnergyTrx: number
+  maxBandwidthTrx: number
+}
+
+export type GasMode = 'topup' | 'lend'
 
 export interface GroupSweepInput {
   members: SweepMember[]
@@ -311,25 +330,33 @@ export interface GroupSweepInput {
   tokenFeeTrx: number
   /** estimated TRX burned by the final TRX transfer (0 when free bandwidth covers it) */
   trxFeeTrx: number
-  /** signable key that pays gas top-ups */
+  /** signable key that pays gas top-ups / lends its resources */
   payer?: { id: number; address: string; trx: number | null }
+  /** 'topup' (default): send TRX for fees; 'lend': activate + delegate energy, reclaim after (ADR 0050) */
+  gas?: GasMode
+  lend?: LendFacts
 }
 
-export type SweepStepKind = 'topup' | 'token' | 'trx'
+export type SweepStepKind = 'topup' | 'activate' | 'lend' | 'token' | 'trx' | 'reclaim'
+
+/** resource assets of lend / reclaim steps */
+export const ENERGY = 'energy'
+export const BANDWIDTH = 'bandwidth'
 
 export interface SweepStep {
   /** `<kind>:<asset>:<member address>` */
   id: string
   kind: SweepStepKind
   memberId: number
-  /** key that signs this step (the payer for a top-up, the member otherwise) */
+  /** key that signs this step (the payer for top-up / activate / lend / reclaim, the member otherwise) */
   signerId: number
   from: string
   to: string
+  /** 'trx', a token id, or ENERGY / BANDWIDTH for lend and reclaim ('trx' for activate) */
   asset: string
   symbol: string
   decimals: number
-  /** planned amount (decimal string). The TRX step is recomputed at run time from a fresh balance. */
+  /** planned amount (decimal string): TRX, token units, or TRX of stake for lend / reclaim; '1' (fee) for activate */
   amount: string
 }
 
@@ -343,6 +370,8 @@ export interface MemberSweep {
   topUp: number
   /** top-up that stays on the member (TRX not swept) */
   leftover: number
+  /** gas for this member is lent (ADR 0050) */
+  lent?: boolean
 }
 
 export interface GroupSweepPlan {
@@ -353,12 +382,31 @@ export interface GroupSweepPlan {
   /** expected arrivals at the destination, by asset */
   totals: { asset: string; symbol: string; amount: number }[]
   topUps: { count: number; trx: number; activations: number }
+  /** ADR 0050: members whose gas is lent; largest single energy delegation (TRX of stake); payer txs; fallbacks */
+  lend: { count: number; maxEnergyTrx: number; bandwidth: number; activations: number; payerTxs: number; fallback: number }
   /** expected TRX burned by the members' own transfers */
   memberFeesTrx: number
+  /** expected TRX the payer burns: activations, plus its own txs' bandwidth when its free / staked bandwidth runs out */
+  payerCostTrx: number
 }
 
 const ceil1 = (x: number) => Math.ceil(Math.round(x * 1e6) / 1e5) / 10
 export const floor6 = (x: number) => Math.floor(Math.round(x * 1e7) / 10) / 1e6
+
+/** energy lent above the estimate (the estimate is for one exact call; balances change) */
+export const LEND_MARGIN = 1.1
+/** createAccount fee paid by the payer when it activates a member (its bandwidth on top) */
+export const ACTIVATE_FEE_TRX = 1
+/** bandwidth burn of one payer tx when its free / staked bandwidth is used up (~300 bytes at 1000 sun) */
+export const PAYER_TX_TRX = 0.3
+/** free bandwidth of an account per day */
+export const FREE_BANDWIDTH = 600
+
+/** TRX of stake to delegate for `amount` resource units at `perTrx` units per TRX (whole TRX, at least 1). */
+export function stakeFor(amount: number, perTrx: number, margin = LEND_MARGIN): number {
+  if (!(perTrx > 0) || !(amount > 0)) return 0
+  return Math.max(1, Math.ceil((amount * margin) / perTrx))
+}
 
 /** Exact-enough decimal string of a float token balance with at most `decimals` places, rounded down. */
 export function balanceString(n: number, decimals: number): string {
@@ -382,6 +430,8 @@ export function planGroupSweep(input: GroupSweepInput): GroupSweepPlan {
   const warnings: string[] = []
   const wantTrx = input.assets.includes(TRX)
   const tokenIds = input.assets.filter((a) => a !== TRX)
+  const lendMode = input.gas === 'lend'
+  const L = input.lend
   if (!input.assets.length) errors.push('Pick at least one asset to sweep')
   if (!/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(input.to)) errors.push('Destination is not a valid address')
   const totals = new Map<string, { asset: string; symbol: string; amount: number }>()
@@ -393,6 +443,10 @@ export function planGroupSweep(input: GroupSweepInput): GroupSweepPlan {
   const members: MemberSweep[] = []
   let memberFees = 0
   let activations = 0
+  // lending budget (ADR 0050): stake the payer can still delegate; what a member uses comes back as payer usage
+  let energyBudget = L?.maxEnergyTrx ?? 0
+  let bandwidthBudget = L?.maxBandwidthTrx ?? 0
+  const lend = { count: 0, maxEnergyTrx: 0, bandwidth: 0, activations: 0, payerTxs: 0, fallback: 0 }
   for (const m of input.members) {
     const base = { memberId: m.id, address: m.address, label: m.label, steps: [] as SweepStep[], topUp: 0, leftover: 0 }
     if (m.address === input.to) { members.push({ ...base, skip: 'the destination itself' }); continue }
@@ -404,28 +458,69 @@ export function planGroupSweep(input: GroupSweepInput): GroupSweepPlan {
       members.push({ ...base, skip: wantTrx && trxHeld > 0 ? 'only dust left' : 'nothing to sweep' })
       continue
     }
+    const step = (kind: SweepStepKind, asset: string, symbol: string, amount: string, from: string, to: string, signerId: number, decimals = 6): SweepStep =>
+      ({ id: `${kind}:${asset}:${m.address}`, kind, memberId: m.id, signerId, from, to, asset, symbol, decimals, amount })
+    const tokenSteps = () => toks.map((t) => {
+      add(t.id, t.symbol, t.balance!)
+      return step('token', t.id, t.symbol, balanceString(t.balance!, t.decimals), m.address, input.to, m.id, t.decimals)
+    })
+
+    // ---- lend (ADR 0050): activate if needed, delegate energy (+ bandwidth), transfers, reclaim ----
+    if (lendMode && toks.length && input.payer && L && L.energyPerTrx > 0 && L.tokenEnergy > 0) {
+      const energy = toks.length * L.tokenEnergy
+      const eStake = stakeFor(energy, L.energyPerTrx)
+      const bytes = toks.length * L.tokenBytes
+      const freeBw = m.activated === false ? FREE_BANDWIDTH : (m.bandwidthLeft ?? FREE_BANDWIDTH)
+      const bStake = bytes > freeBw ? stakeFor(bytes, L.netPerTrx) : 0
+      const fits = eStake <= energyBudget && (bStake === 0 || (L.netPerTrx > 0 && bStake <= bandwidthBudget))
+      if (fits) {
+        energyBudget -= energy / L.energyPerTrx
+        if (bStake) bandwidthBudget -= bytes / L.netPerTrx
+        const p = input.payer
+        const steps: SweepStep[] = []
+        if (m.activated === false) {
+          steps.push(step('activate', TRX, 'TRX', String(ACTIVATE_FEE_TRX), p.address, m.address, p.id))
+          lend.activations++
+        }
+        steps.push(step('lend', ENERGY, 'TRX of energy', String(eStake), p.address, m.address, p.id))
+        if (bStake) steps.push(step('lend', BANDWIDTH, 'TRX of bandwidth', String(bStake), p.address, m.address, p.id))
+        steps.push(...tokenSteps())
+        if (wantTrx) {
+          const amount = sweepTrxAmount(trxHeld, input.trxFeeTrx)
+          if (amount > 0) {
+            steps.push(step('trx', TRX, 'TRX', String(amount), m.address, input.to, m.id))
+            add(TRX, 'TRX', amount)
+            memberFees += input.trxFeeTrx
+          }
+        }
+        if (bStake) steps.push(step('reclaim', BANDWIDTH, 'TRX of bandwidth', String(bStake), p.address, m.address, p.id))
+        steps.push(step('reclaim', ENERGY, 'TRX of energy', String(eStake), p.address, m.address, p.id))
+        lend.count++
+        lend.maxEnergyTrx = Math.max(lend.maxEnergyTrx, eStake)
+        if (bStake) lend.bandwidth++
+        lend.payerTxs += steps.filter((s) => s.signerId === p.id).length
+        members.push({ ...base, steps, lent: true })
+        continue
+      }
+      lend.fallback++
+    }
+
+    // ---- top-up (ADR 0049) ----
     const topUp = topUpFor(trxHeld, toks.length, input.tokenFeeTrx)
     const steps: SweepStep[] = []
     if (topUp > 0) {
       if (!input.payer) { members.push({ ...base, skip: 'needs a TRX top-up for fees: pick a gas payer' }); continue }
       if (m.activated === false) activations++
-      steps.push({
-        id: `topup:${TRX}:${m.address}`, kind: 'topup', memberId: m.id, signerId: input.payer.id,
-        from: input.payer.address, to: m.address, asset: TRX, symbol: 'TRX', decimals: 6, amount: String(topUp)
-      })
+      steps.push(step('topup', TRX, 'TRX', String(topUp), input.payer.address, m.address, input.payer.id))
     }
-    for (const t of toks) {
-      const amount = balanceString(t.balance!, t.decimals)
-      steps.push({ id: `token:${t.id}:${m.address}`, kind: 'token', memberId: m.id, signerId: m.id, from: m.address, to: input.to, asset: t.id, symbol: t.symbol, decimals: t.decimals, amount })
-      add(t.id, t.symbol, t.balance!)
-      memberFees += input.tokenFeeTrx
-    }
+    steps.push(...tokenSteps())
+    memberFees += toks.length * input.tokenFeeTrx
     const remaining = trxHeld + topUp - toks.length * input.tokenFeeTrx
     let leftover = 0
     if (wantTrx) {
       const amount = sweepTrxAmount(remaining, input.trxFeeTrx)
       if (amount > 0) {
-        steps.push({ id: `trx:${TRX}:${m.address}`, kind: 'trx', memberId: m.id, signerId: m.id, from: m.address, to: input.to, asset: TRX, symbol: 'TRX', decimals: 6, amount: String(amount) })
+        steps.push(step('trx', TRX, 'TRX', String(amount), m.address, input.to, m.id))
         add(TRX, 'TRX', amount)
         memberFees += input.trxFeeTrx
       }
@@ -435,12 +530,18 @@ export function planGroupSweep(input: GroupSweepInput): GroupSweepPlan {
   const steps = members.flatMap((m) => m.steps)
   const topUps = members.filter((m) => m.topUp > 0)
   const topUpTrx = topUps.reduce((s, m) => s + m.topUp, 0)
-  if (input.payer && topUps.length) {
+  const payerCost = lend.activations * ACTIVATE_FEE_TRX + lend.payerTxs * PAYER_TX_TRX
+  if (input.payer && (topUps.length || lend.count)) {
     if (input.members.some((m) => m.address === input.payer!.address)) errors.push('The gas payer is in the group: pick a payer outside it')
-    const cost = topUpTrx + activations * ACTIVATION_TRX
+    const cost = topUpTrx + activations * ACTIVATION_TRX + payerCost
     if (input.payer.trx !== null && input.payer.trx < cost) {
-      errors.push(`The gas payer holds ${floor6(input.payer.trx)} TRX but the top-ups need about ${floor6(cost)} TRX`)
+      errors.push(`The gas payer holds ${floor6(input.payer.trx)} TRX but ${lend.count ? 'the activations and its own fees' : 'the top-ups'}${topUps.length && lend.count ? ' and top-ups' : ''} need about ${floor6(cost)} TRX`)
     }
+  }
+  if (lendMode && L && !(L.energyPerTrx > 0 && L.maxEnergyTrx >= 1) && members.some((m) => m.topUp > 0)) {
+    warnings.push('The gas payer has no staked energy it can lend: stake TRX for energy, or the members get TRX top-ups.')
+  } else if (lend.fallback) {
+    warnings.push(`The payer's delegatable energy covers ${lend.count} of ${lend.count + lend.fallback} members today; the other ${lend.fallback} get TRX top-ups.`)
   }
   if (!wantTrx && topUps.length) warnings.push('TRX is not swept: what is left of the top-ups stays on the members.')
   if (!steps.length && !errors.length) errors.push('Nothing to sweep in this group')
@@ -451,7 +552,9 @@ export function planGroupSweep(input: GroupSweepInput): GroupSweepPlan {
     warnings,
     totals: [...totals.values()].map((t) => ({ ...t, amount: t.asset === TRX ? floor6(t.amount) : t.amount })),
     topUps: { count: topUps.length, trx: floor6(topUpTrx), activations },
-    memberFeesTrx: floor6(memberFees)
+    lend,
+    memberFeesTrx: floor6(memberFees),
+    payerCostTrx: floor6(payerCost)
   }
 }
 
@@ -476,6 +579,9 @@ export const distributionApproval = (funder: string, rows: DistributionRow[]): A
 export function sweepApproval(plan: GroupSweepPlan, input: Pick<GroupSweepInput, 'members'>): ApprovalItem[] {
   const trxOf = new Map(input.members.map((m) => [m.address, m.trx ?? 0]))
   return plan.steps.map((s) => {
+    if (s.kind === 'activate') return { from: s.from, to: s.to, asset: 'activate', amount: s.amount }
+    if (s.kind === 'lend') return { from: s.from, to: s.to, asset: `delegate:${s.asset}`, amount: s.amount }
+    if (s.kind === 'reclaim') return { from: s.from, to: s.to, asset: `reclaim:${s.asset}`, amount: s.amount }
     if (s.kind !== 'trx') return { from: s.from, to: s.to, asset: s.asset, amount: s.amount }
     const top = plan.members.find((m) => m.address === s.from)?.topUp ?? 0
     return { from: s.from, to: s.to, asset: TRX, amount: String(floor6((trxOf.get(s.from) ?? 0) + top)) }

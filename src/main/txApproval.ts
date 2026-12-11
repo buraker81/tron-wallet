@@ -4,6 +4,10 @@
  * allowance. `confirmSigning` then consumes a matching item instead of opening its own dialog. Anything that does not
  * match exactly (owner, recipient, asset, amount ≤ max, unused) still gets the per-tx dialog.
  *
+ * ADR 0050 adds resource actions of a group sweep: `activate` (createAccount), `delegate:<energy|bandwidth>` and
+ * `reclaim:<energy|bandwidth>` (amount = TRX of stake). Their receivers must be signable keys of this app, and a
+ * delegation with a lock never matches.
+ *
  * The core is pure (context passed in) so it can be unit tested; confirm.ts owns the dialog.
  */
 import { randomBytes } from 'node:crypto'
@@ -40,6 +44,10 @@ interface Approval {
 
 const approvals = new Map<string, Approval>()
 
+/** ADR 0050 resource actions; amounts in TRX (6 decimals) */
+export const RESOURCE_ASSETS = ['activate', 'delegate:energy', 'delegate:bandwidth', 'reclaim:energy', 'reclaim:bandwidth'] as const
+const isResource = (a: string) => (RESOURCE_ASSETS as readonly string[]).includes(a)
+
 const B58 = /^T[1-9A-HJ-NP-Za-km-z]{33}$/
 const validAddress = (a: unknown): a is string => typeof a === 'string' && B58.test(a) && TronWeb.isAddress(a)
 
@@ -62,7 +70,8 @@ export function prepareApproval(req: TxApprovalRequest, ctx: ApprovalContext): P
     if (!own.has(it?.from)) throw new Error(`Sender ${String(it?.from)} is not a key this app can sign with`)
     if (!validAddress(it.to)) throw new Error(`Recipient ${String(it.to)} is not a valid address`)
     if (it.to === it.from) throw new Error('A transfer to its own sender is not allowed')
-    const decimals = it.asset === 'trx' ? 6 : tokens.get(it.asset)?.decimals
+    if (isResource(it.asset) && !own.has(it.to)) throw new Error(`Resources are only lent to your own keys: ${it.to} is not one`)
+    const decimals = it.asset === 'trx' || isResource(it.asset) ? 6 : tokens.get(it.asset)?.decimals
     if (decimals === undefined) throw new Error(`Unknown asset ${String(it.asset)}: add the token first`)
     let max: bigint
     try {
@@ -91,24 +100,35 @@ export function prepareApproval(req: TxApprovalRequest, ctx: ApprovalContext): P
   }
   const senders = [...new Set(entries.map((e) => e.from))]
   const recipients = [...new Set(entries.map((e) => e.to))]
+  const transfers = [...totals].filter(([a]) => !isResource(a))
+  const count = (a: string) => entries.filter((e) => e.asset === a).length
+  const stake = (kind: 'energy' | 'bandwidth') => {
+    const lent = entries.filter((e) => e.asset === `delegate:${kind}`)
+    if (!lent.length) return []
+    const most = lent.reduce((m, e) => (e.max > m ? e.max : m), 0n)
+    return [`lends staked ${kind}: ${lent.length} time${lent.length === 1 ? '' : 's'}, at most ${fromRawUnits(most, 6)} TRX of stake each, no lock, reclaimed after use`]
+  }
   const external = recipients.filter((a) => !own.has(a))
   if (external.length > MAX_EXTERNAL_RECIPIENTS) {
     throw new Error(`Too many outside recipients for one approval (${external.length}, max ${MAX_EXTERNAL_RECIPIENTS}): each transaction will ask`)
   }
   const sym = (asset: string) => (asset === 'trx' ? 'TRX' : tokens.get(asset)!.symbol)
-  const dec = (asset: string) => (asset === 'trx' ? 6 : tokens.get(asset)!.decimals)
+  const dec = (asset: string) => (asset === 'trx' || isResource(asset) ? 6 : tokens.get(asset)!.decimals)
   const purpose = String(req.purpose ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 80).trim()
   const lines = [
     ...(purpose ? [`purpose: ${purpose}`] : []),
     `network: ${ctx.network}`,
     ...describe(senders, 'from'),
     ...describe(recipients, 'to'),
-    `total at most: ${[...totals].map(([a, raw]) => `${fromRawUnits(raw, dec(a))} ${sym(a)}`).join(', ')}`,
+    ...(transfers.length ? [`total at most: ${transfers.map(([a, raw]) => `${fromRawUnits(raw, dec(a))} ${sym(a)}`).join(', ')}`] : []),
+    ...(count('activate') ? [`activates ${count('activate')} of your addresses (1 TRX fee each)`] : []),
+    ...stake('energy'),
+    ...stake('bandwidth'),
     '',
     `Valid for ${APPROVAL_TTL_MS / 60_000} minutes. Each transfer can be signed once, up to its amount.`,
     'Any other transaction still asks.'
   ]
-  return { entries, title: `Approve ${entries.length} transfer${entries.length === 1 ? '' : 's'}`, lines }
+  return { entries, title: `Approve ${entries.length} transaction${entries.length === 1 ? '' : 's'}`, lines }
 }
 
 /** Keep an accepted approval. Returns its id. */
@@ -134,7 +154,10 @@ const toB58 = (hex: unknown): string | undefined => {
   }
 }
 
-/** The transfer a tx makes, in approval terms, or undefined for anything that is not a plain listed-asset transfer. */
+/**
+ * What a tx does in approval terms: a plain listed-asset transfer, or an ADR 0050 resource action (activate,
+ * delegate / reclaim without lock). Undefined for anything else.
+ */
 export function transferOf(tx: any, ctx: Pick<ApprovalContext, 'network' | 'tokens'>): { from: string; to: string; asset: string; raw: bigint } | undefined {
   const cs = tx?.raw_data?.contract
   if (!Array.isArray(cs) || cs.length !== 1) return undefined
@@ -153,6 +176,18 @@ export function transferOf(tx: any, ctx: Pick<ApprovalContext, 'network' | 'toke
       const tok = tokens.find((t) => t.type === 'trc10' && t.address === id)
       const to = toB58(v.to_address)
       return tok && to ? { from, to, asset: tok.id, raw: BigInt(v.amount) } : undefined
+    }
+    if (c.type === 'AccountCreateContract') {
+      const to = toB58(v.account_address)
+      return to ? { from, to, asset: 'activate', raw: 0n } : undefined
+    }
+    if (c.type === 'DelegateResourceContract' || c.type === 'UnDelegateResourceContract') {
+      if (c.type === 'DelegateResourceContract' && (v.lock === true || Number(v.lock_period ?? 0) > 0)) return undefined
+      const to = toB58(v.receiver_address)
+      // protobuf JSON omits the default enum value: no resource = BANDWIDTH
+      const kind = v.resource === 'ENERGY' || v.resource === 1 ? 'energy' : v.resource === undefined || v.resource === 'BANDWIDTH' || v.resource === 0 ? 'bandwidth' : undefined
+      if (!to || !kind) return undefined
+      return { from, to, asset: `${c.type === 'DelegateResourceContract' ? 'delegate' : 'reclaim'}:${kind}`, raw: BigInt(v.balance) }
     }
     if (c.type === 'TriggerSmartContract') {
       if (Number(v.call_value ?? 0) !== 0 || Number(v.call_token_value ?? 0) !== 0) return undefined
@@ -182,7 +217,8 @@ export function consumeApproval(tx: any, ctx: Pick<ApprovalContext, 'network' | 
     if (a.network !== ctx.network) continue
     t ??= transferOf(tx, ctx)
     if (!t) return false
-    const hit = a.entries.find((e) => !e.used && e.from === t!.from && e.to === t!.to && e.asset === t!.asset && t!.raw > 0n && t!.raw <= e.max)
+    // an activation carries no amount; everything else must move something, at most the approved amount
+    const hit = a.entries.find((e) => !e.used && e.from === t!.from && e.to === t!.to && e.asset === t!.asset && (t!.asset === 'activate' || t!.raw > 0n) && t!.raw <= e.max)
     if (hit) {
       hit.used = true
       if (a.entries.every((e) => e.used)) approvals.delete(id)

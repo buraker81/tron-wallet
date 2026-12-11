@@ -431,6 +431,7 @@ export const IPC_SCHEMAS: Record<string, ArgsSchema> = {
   srRewards: [opt(bool)],
   getPermissions: [A],
   delegationInfo: [A],
+  stakeRatios: [A],
   getMemoFee: none,
   rewardInfo: [A],
   prices: none,

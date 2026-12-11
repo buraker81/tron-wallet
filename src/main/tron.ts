@@ -22,8 +22,7 @@ import type {
   TokenConfig,
   TxAction,
   TxOptions,
-  TxResult
-} from '../shared/types'
+  TxResult, StakeRatios } from '../shared/types'
 
 export { getNetwork, setNetwork }
 
@@ -176,6 +175,13 @@ export async function delegationInfo(address: string): Promise<DelegationInfo> {
     maxDelegatable: { energy: (maxE?.max_size ?? 0) / SUN, bandwidth: (maxB?.max_size ?? 0) / SUN },
     maxLockPeriodBlocks: params.find((p: any) => p.key === 'getMaxDelegateLockPeriod')?.value ?? 86400
   }
+}
+
+/** ADR 0050: energy / bandwidth per TRX of stake (network-wide ratios, read through the account's resources). */
+export async function stakeRatios(address: string): Promise<StakeRatios> {
+  const r: any = await tw().trx.getAccountResources(address)
+  const ratio = (a: unknown, b: unknown) => (Number(b) > 0 ? Number(a) / Number(b) : 0)
+  return { energyPerTrx: ratio(r?.TotalEnergyLimit, r?.TotalEnergyWeight), netPerTrx: ratio(r?.TotalNetLimit, r?.TotalNetWeight) }
 }
 
 export async function getPermissions(address: string): Promise<AccountPermissions> {

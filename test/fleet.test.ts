@@ -18,6 +18,7 @@ import {
   seededRng,
   shuffle,
   sweepApproval,
+  stakeFor,
   sweepTrxAmount,
   topUpFor,
   type DistributionInput,
@@ -280,5 +281,72 @@ describe('membersCsv', () => {
   it('fileSafe', () => {
     expect(fileSafe(' air drop/1 ')).toBe('air-drop-1')
     expect(fileSafe('///')).toBe('group')
+  })
+})
+
+describe('planGroupSweep: lend energy (ADR 0050)', () => {
+  // 100 energy per TRX of stake: a 65k transfer needs ceil(65000 × 1.1 / 100) = 715 TRX of stake
+  const lendFacts = { energyPerTrx: 100, netPerTrx: 1, tokenEnergy: 65_000, tokenBytes: 345, maxEnergyTrx: 2000, maxBandwidthTrx: 1000 }
+  const base = { to: DEST, assets: [TRX, USDT.id], tokenFeeTrx: 13, trxFeeTrx: 0.3, payer, gas: 'lend' as const, lend: lendFacts }
+
+  it('stakeFor rounds up to whole TRX, at least 1', () => {
+    expect(stakeFor(65_000, 100)).toBe(715)
+    expect(stakeFor(10, 100)).toBe(1)
+    expect(stakeFor(10, 0)).toBe(0)
+  })
+  it('new member: activate, lend, token, reclaim; nothing burned by the member', () => {
+    const p = planGroupSweep({ ...base, members: [sm(1, { activated: false }, 4)] })
+    expect(p.errors).toEqual([])
+    expect(p.steps.map((s) => `${s.kind}:${s.asset}:${s.amount}`)).toEqual([
+      'activate:trx:1', 'lend:energy:715', `token:${USDT.id}:4`, 'reclaim:energy:715'
+    ])
+    expect(p.steps.filter((s) => s.kind !== 'token').every((s) => s.signerId === payer.id && s.to === A(1))).toBe(true)
+    expect(p.lend).toMatchObject({ count: 1, activations: 1, maxEnergyTrx: 715, fallback: 0, payerTxs: 3 })
+    expect(p.topUps.count).toBe(0)
+    expect(p.memberFeesTrx).toBe(0)
+    expect(p.payerCostTrx).toBeCloseTo(1 + 3 * 0.3, 6)
+    expect(p.members[0].lent).toBe(true)
+  })
+  it('member with TRX: no activation, the TRX goes after the token and before the reclaim', () => {
+    const p = planGroupSweep({ ...base, members: [sm(1, { trx: 5 }, 4)] })
+    expect(p.steps.map((s) => s.kind)).toEqual(['lend', 'token', 'trx', 'reclaim'])
+    expect(p.steps[2].amount).toBe('4.7')
+  })
+  it('two tokens do not fit the free bandwidth: bandwidth is lent too and reclaimed first', () => {
+    const tokens = [{ id: USDT.id, symbol: 'USDT', decimals: 6, balance: 3 }, { id: 'shasta:trc20:K', symbol: 'K', decimals: 6, balance: 9 }]
+    const p = planGroupSweep({ ...base, assets: [TRX, USDT.id, 'shasta:trc20:K'], members: [sm(1, { tokens })] })
+    expect(p.steps.map((s) => `${s.kind}:${s.asset}`)).toEqual([
+      'lend:energy', 'lend:bandwidth', `token:${USDT.id}`, 'token:shasta:trc20:K', 'reclaim:bandwidth', 'reclaim:energy'
+    ])
+    expect(p.steps[0].amount).toBe('1430') // 2 × 65k
+    expect(p.steps[1].amount).toBe('760') // 690 bytes × 1.1 / 1, rounded up
+  })
+  it('budget: used energy stays on the payer, members beyond it fall back to top-ups (warned)', () => {
+    const members = [1, 2, 3, 4].map((i) => sm(i, {}, 3))
+    const p = planGroupSweep({ ...base, lend: { ...lendFacts, maxEnergyTrx: 2100 }, members })
+    // each lends 715 but uses 650 of the stake for a day: 2100 → 1450 → 800 → 150 < 715: three lent, one topped up
+    expect(p.members.map((m) => (m.lent ? 'lend' : m.topUp ? 'topup' : '?'))).toEqual(['lend', 'lend', 'lend', 'topup'])
+    expect(p.lend.fallback).toBe(1)
+    expect(p.warnings.join()).toMatch(/covers 3 of 4 members today/)
+  })
+  it('no staked energy: everyone tops up, said once', () => {
+    const p = planGroupSweep({ ...base, lend: { ...lendFacts, maxEnergyTrx: 0 }, members: [sm(1, {}, 3), sm(2, {}, 3)] })
+    expect(p.lend.count).toBe(0)
+    expect(p.topUps.count).toBe(2)
+    expect(p.warnings.join()).toMatch(/no staked energy it can lend/)
+  })
+  it('members holding only TRX need nothing lent', () => {
+    const p = planGroupSweep({ ...base, members: [sm(1, { trx: 9 })] })
+    expect(p.steps.map((s) => s.kind)).toEqual(['trx'])
+    expect(p.lend.count).toBe(0)
+  })
+  it('payer short of TRX for activations and its own fees', () => {
+    const p = planGroupSweep({ ...base, payer: { ...payer, trx: 1 }, members: [sm(1, { activated: false }, 3)] })
+    expect(p.errors.join()).toMatch(/activations and its own fees need about 1.9 TRX/)
+  })
+  it('approval items name the resource actions', () => {
+    const members = [sm(1, { activated: false }, 4)]
+    const p = planGroupSweep({ ...base, members })
+    expect(sweepApproval(p, { members }).map((i) => `${i.asset}:${i.amount}`)).toEqual(['activate:1', 'delegate:energy:715', `${USDT.id}:4`, 'reclaim:energy:715'])
   })
 })

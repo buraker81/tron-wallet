@@ -291,6 +291,27 @@ const tx = async (...args: any[]) => {
 const fleetAddrs = new Set<string>()
 /** what a member burns for one USDT transfer in the mock (64,895 energy at 100 sun) */
 const FLEET_TOKEN_FEE = 6.4895
+const FLEET_TOKEN_ENERGY = 64_895
+/** ADR 0050: energy per TRX of stake for group lending in the mock (kept high so #1's stake covers a few members) */
+const FLEET_ENERGY_PER_TRX = 100
+const fleetEnergy: Record<string, number> = {}
+const okTx = (c = 'e') => wait({ txid: Math.random().toString(16).slice(2).padEnd(64, c), ok: true }, 250)
+const failTx = (message: string) => wait({ txid: Math.random().toString(16).slice(2).padEnd(64, '0'), ok: false, message }, 250)
+/** delegate / undelegate / activate toward a group member move mock state; anything else is the generic tx */
+const fleetResource = (kind: 'delegate' | 'undelegate' | 'activate', id: number, to: string, amount = 0, resource = 'ENERGY'): Promise<any> | undefined => {
+  if (!fleetAddrs.has(to)) return undefined
+  const b = balances[to] ?? bal(to, 0, 0, false)
+  if (kind === 'activate') {
+    if (b.activated) return failTx('CONTRACT_VALIDATE_ERROR: Account has existed')
+    const p = balances[addrOf(id)]
+    if (p) balances[addrOf(id)] = bal(p.address, Math.round((p.trx - 1) * 1e6) / 1e6, p.usdt ?? 0, true)
+    balances[to] = bal(to, b.trx, b.usdt ?? 0, true)
+    return okTx('d')
+  }
+  if (!b.activated) return failTx('CONTRACT_VALIDATE_ERROR: Account does not exist')
+  if (resource === 'ENERGY') fleetEnergy[to] = Math.max(0, (fleetEnergy[to] ?? 0) + (kind === 'delegate' ? 1 : -1) * amount * FLEET_ENERGY_PER_TRX)
+  return okTx('d')
+}
 const addrOf = (id: number) => keys().find((k) => k.id === id)?.address ?? ''
 const setBal = (a: string, trx: number, usdt: number) => (balances[a] = bal(a, Math.round(trx * 1e6) / 1e6, Math.round(usdt * 1e6) / 1e6, true))
 const fleetTx = (id: number, to: string, asset: 'trx' | string, amount: number): Promise<any> | undefined => {
@@ -304,8 +325,11 @@ const fleetTx = (id: number, to: string, asset: 'trx' | string, amount: number):
     setBal(from, a.trx - amount - (b.activated ? 0 : 1.1), a.usdt ?? 0)
     setBal(to, b.trx + amount, b.usdt ?? 0)
   } else if (isUsdt) {
-    if (amount > (a.usdt ?? 0) || (fleetAddrs.has(from) && a.trx < FLEET_TOKEN_FEE)) return wait({ txid: Math.random().toString(16).slice(2).padEnd(64, 'c'), ok: false, message: 'Out of energy: not enough trx for the fee' }, 300)
-    setBal(from, a.trx - (fleetAddrs.has(from) ? FLEET_TOKEN_FEE : 0), (a.usdt ?? 0) - amount)
+    // lent energy (ADR 0050) pays first; otherwise the member burns TRX
+    const lent = (fleetEnergy[from] ?? 0) >= FLEET_TOKEN_ENERGY
+    if (amount > (a.usdt ?? 0) || (fleetAddrs.has(from) && !lent && a.trx < FLEET_TOKEN_FEE)) return wait({ txid: Math.random().toString(16).slice(2).padEnd(64, 'c'), ok: false, message: 'Out of energy: not enough trx for the fee' }, 300)
+    if (lent) fleetEnergy[from] -= FLEET_TOKEN_ENERGY
+    setBal(from, a.trx - (fleetAddrs.has(from) && !lent ? FLEET_TOKEN_FEE : 0), (a.usdt ?? 0) - amount)
     balances[to] = bal(to, b.trx, (b.usdt ?? 0) + amount, b.activated)
   }
   return wait({ txid: Math.random().toString(16).slice(2).padEnd(64, 'f'), ok: true }, 250)
@@ -918,7 +942,10 @@ export function installMockApi() {
         maxDelegatable: a === fileKeys[0].address ? { energy: 1500, bandwidth: 500 } : { energy: 0, bandwidth: 0 },
         maxLockPeriodBlocks: 864000
       }),
-    delegate: tx, undelegate: tx, cancelUnstakes: tx,
+    delegate: (id: number, to: string, amount: number, resource: string, lock: number, opts?: any) => fleetResource('delegate', id, to, amount, resource) ?? tx(id, to, amount, resource, lock, opts),
+    undelegate: (id: number, to: string, amount: number, resource: string, opts?: any) => fleetResource('undelegate', id, to, amount, resource) ?? tx(id, to, amount, resource, opts),
+    stakeRatios: () => wait({ energyPerTrx: FLEET_ENERGY_PER_TRX, netPerTrx: 1.2 }, 150),
+    cancelUnstakes: tx,
     rentalInfo: (address: string, extra: string[] = []): Promise<RentalInfo> => {
       if (network !== 'mainnet') return wait({ network, energyPerTrx: MOCK_ENERGY_PER_TRX, orders: [] })
       const mine = new Set([address, ...keys().map((k: any) => k.address), ...extra])
@@ -1384,7 +1411,7 @@ export function installMockApi() {
       return wait({ address, activated: known, name: address === fileKeys[1].address ? 'treasury' : '' }, 250)
     },
     setAccountName: tx,
-    activateAccount: tx,
+    activateAccount: (id: number, address: string, opts?: any) => fleetResource('activate', id, address) ?? tx(id, address, opts),
     approvals: (_address: string, extra: { token: string; spender: string }[] = [], _fresh?: boolean) => {
       const now = Date.now()
       const rows = mockApprovals.map((a) => {
@@ -1527,7 +1554,7 @@ export function installMockApi() {
   // offline mode: everything that would reach a node fails like in main (ADR 0011)
   const NEEDS_NETWORK = [
     'balances', 'listSRs', 'getPermissions', 'sendTrx', 'sendToken', 'stake', 'unstake', 'withdrawUnfrozen', 'vote',
-    'cancelUnstakes', 'delegate', 'undelegate', 'claimRewards', 'updatePermissions', 'delegationInfo', 'rewardInfo',
+    'cancelUnstakes', 'delegate', 'undelegate', 'claimRewards', 'updatePermissions', 'delegationInfo', 'stakeRatios', 'rewardInfo',
     'getMemoFee', 'estimateTx', 'prices', 'historySync', 'balanceHistory', 'portfolioHistory', 'txReceipt', 'approvals', 'governance', 'advice', 'checkup',
     'checkRecipient', 'historyLabels', 'broadcastTx', 'testNode', 'checkNode', 'contractRead', 'contractCall', 'liveSet', 'setAccountName', 'activateAccount', 'accountInfo',
     'sendNft', 'rentEnergy', 'returnEnergy', 'rentalInfo', 'nftHoldings', 'nftAddCollection', 'nftMetadata', 'nftImage', 'lookupTx'

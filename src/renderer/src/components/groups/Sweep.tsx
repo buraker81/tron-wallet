@@ -1,8 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
-import type { Balances, NetworkId, PublicKey, TokenConfig, TxResult } from '../../../../shared/types'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { Balances, Delegation, DelegationInfo, NetworkId, PublicKey, StakeRatios, TokenConfig, TxResult } from '../../../../shared/types'
 import {
+  BANDWIDTH,
   TRX,
   balanceString,
+  type GasMode,
+  type LendFacts,
   planGroupSweep,
   resultsCsv,
   sweepApproval,
@@ -35,7 +38,22 @@ interface Props {
 const TRX_FEE_PLAN = 0.3
 /** used until an estimate is in (about one USDT transfer to an existing holder at 100 sun per energy, with margin) */
 const DEFAULT_TOKEN_FEE = 15
-const verb = (s: SweepStep) => (s.kind === 'topup' ? 'top-up' : 'send')
+/** until an estimate is in: one USDT transfer to an existing holder */
+const DEFAULT_TOKEN_ENERGY = 65_000
+const DEFAULT_TOKEN_BYTES = 345
+const LS_GAS = 'fleet-gas'
+const payerStep = (s: SweepStep) => s.kind === 'topup' || s.kind === 'activate' || s.kind === 'lend' || s.kind === 'reclaim'
+const resourceOf = (asset: string) => (asset === BANDWIDTH ? 'BANDWIDTH' : 'ENERGY') as 'ENERGY' | 'BANDWIDTH'
+/** how a step reads in the table */
+function stepText(s: SweepStep, amount = s.amount): string {
+  switch (s.kind) {
+    case 'topup': return `top-up ${amount} TRX`
+    case 'activate': return 'activate (1 trx fee)'
+    case 'lend': return `lend ${fmt(Number(amount), 0)} trx of ${s.asset}`
+    case 'reclaim': return `reclaim ${fmt(Number(amount), 0)} trx of ${s.asset}`
+    default: return `send ${amount} ${s.symbol}`
+  }
+}
 
 /** ADR 0049: move what a group holds to one address; members short of TRX for token fees get a top-up first. */
 export function Sweep({ from, group, members, keys, tokens, balances, network, runTx, busy, onRefresh }: Props) {
@@ -50,12 +68,23 @@ export function Sweep({ from, group, members, keys, tokens, balances, network, r
   )
   const [assets, setAssets] = useState<Set<string>>(() => new Set([TRX, ...tokens.map((t) => t.id)]))
   const [tokenFee, setTokenFee] = useState<string>(String(DEFAULT_TOKEN_FEE))
+  const [tokenEnergy, setTokenEnergy] = useState(DEFAULT_TOKEN_ENERGY)
+  const [tokenBytes, setTokenBytes] = useState(DEFAULT_TOKEN_BYTES)
+  // ADR 0050: pay members' token fees with TRX top-ups, or lend the payer's staked energy
+  const [gas, setGasState] = useState<GasMode>(() => (localStorage.getItem(LS_GAS) === 'lend' ? 'lend' : 'topup'))
+  const setGas = (g: GasMode) => (setGasState(g), localStorage.setItem(LS_GAS, g))
+  const [ratios, setRatios] = useState<StakeRatios>()
+  const [deleg, setDeleg] = useState<DelegationInfo>()
+  const [lendErr, setLendErr] = useState<string>()
+  const [lendSeq, setLendSeq] = useState(0)
   const [feeNote, setFeeNote] = useState<string>('default, not estimated yet')
   const [estimating, setEstimating] = useState(false)
   const [reviewing, setReviewing] = useState(false)
   const [stopOnError, setStopOnError] = useState(true)
   const [frozen, setFrozen] = useState<GroupSweepPlan>()
   const runner = useRunner()
+  /** lend steps sent in this session (results can lag a render behind inside one member's loop) */
+  const runnerSent = useRef(new Set<string>())
   const { results, running } = runner
   // the senders are the members: check the destination as seen from one of them (not from the gas payer)
   const guard = useRecipientGuard(members.find((m) => m.canSign)?.address ?? from.address, to, 'trx')
@@ -68,6 +97,25 @@ export function Sweep({ from, group, members, keys, tokens, balances, network, r
   }, [payers.map((k) => k.id).join(), from.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const sweepMembers = useMemo(() => members.map((k) => sweepMember(k, balances[k.address], tokens)), [members, balances, tokens])
+
+  // the payer's ratios and delegations: for lending, and to find delegations to this group still out (any mode)
+  useEffect(() => {
+    setDeleg(undefined)
+    setLendErr(undefined)
+    if (!payer) return
+    let alive = true
+    Promise.all([window.api.stakeRatios(payer.address), window.api.delegationInfo(payer.address)]).then(
+      ([r, d]) => alive && (setRatios(r), setDeleg(d)),
+      (e: Error) => alive && setLendErr(e.message)
+    )
+    return () => {
+      alive = false
+    }
+  }, [payer?.address, network, lendSeq]) // eslint-disable-line react-hooks/exhaustive-deps
+  const outstanding: Delegation[] = deleg ? deleg.out.filter((d) => inGroup.has(d.address) && !d.lockedUntil) : []
+  const lendFacts: LendFacts | undefined = ratios && deleg
+    ? { energyPerTrx: ratios.energyPerTrx, netPerTrx: ratios.netPerTrx, tokenEnergy, tokenBytes, maxEnergyTrx: deleg.maxDelegatable.energy, maxBandwidthTrx: deleg.maxDelegatable.bandwidth }
+    : undefined
   const live = useMemo(
     () =>
       planGroupSweep({
@@ -76,9 +124,11 @@ export function Sweep({ from, group, members, keys, tokens, balances, network, r
         assets: [...assets].filter((a) => a === TRX || held.some((t) => t.id === a)),
         tokenFeeTrx: Math.max(0, Number(tokenFee) || 0),
         trxFeeTrx: TRX_FEE_PLAN,
-        payer: payer ? { id: payer.id, address: payer.address, trx: balances[payer.address]?.trx ?? null } : undefined
+        payer: payer ? { id: payer.id, address: payer.address, trx: balances[payer.address]?.trx ?? null } : undefined,
+        gas,
+        lend: lendFacts
       }),
-    [sweepMembers, to, assets, held, tokenFee, payer, balances]
+    [sweepMembers, to, assets, held, tokenFee, payer, balances, gas, lendFacts?.energyPerTrx, lendFacts?.maxEnergyTrx, lendFacts?.maxBandwidthTrx, tokenEnergy, tokenBytes] // eslint-disable-line react-hooks/exhaustive-deps
   )
   const plan = frozen ?? live
   const active = plan.members.filter((m) => m.steps.length)
@@ -97,6 +147,8 @@ export function Sweep({ from, group, members, keys, tokens, balances, network, r
           ? await window.api.estimateTx('sendToken', payer.id, [tok.id, to, '0.000001'])
           : undefined
       if (!e) return
+      if (e.energy.required > 0) setTokenEnergy(e.energy.required)
+      if (e.bytes > 0) setTokenBytes(e.bytes)
       // a member has no staked energy: its estimate is what it burns. The payer may have some: price it as burned.
       const short_ = e.energy.required - e.energy.available
       const fee = m ? e.totalTrx : short_ > 0 ? (e.energy.burnTrx / short_) * e.energy.required + e.bandwidth.burnTrx : 0
@@ -115,8 +167,21 @@ export function Sweep({ from, group, members, keys, tokens, balances, network, r
     if (!running && !frozen && to.length === 34 && held.some((t) => assets.has(t.id))) estimate()
   }, [estKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const stepsOf = (m: MemberSweep) => m.steps
-  const pendingSteps = (m: MemberSweep) => stepsOf(m).filter((s) => results[s.id]?.state !== 'sent' && results[s.id]?.state !== 'skipped')
+  const done = (s: SweepStep) => results[s.id]?.state === 'sent' || results[s.id]?.state === 'skipped'
+  const reclaimOf = (m: MemberSweep, lend: SweepStep) => m.steps.find((x) => x.kind === 'reclaim' && x.asset === lend.asset)
+  /** lent and not reclaimed yet, as of the last render (earlier attempts) */
+  const isOut = (m: MemberSweep, lend: SweepStep) => done(lend) && !done(reclaimOf(m, lend)!)
+  /**
+   * What a member still has to do. With lending (ADR 0050): while transfers are left, lend again whatever is not out
+   * (a cleanup may have reclaimed it) and always reclaim at the end; with no transfers left, only the reclaims left.
+   */
+  const pendingSteps = (m: MemberSweep): SweepStep[] => {
+    if (!m.lent) return m.steps.filter((s) => !done(s))
+    const work = m.steps.filter((s) => (s.kind === 'token' || s.kind === 'trx') && !done(s))
+    if (!work.length) return m.steps.filter((s) => s.kind === 'reclaim' && !done(s))
+    return m.steps.filter((s) =>
+      s.kind === 'activate' ? !done(s) : s.kind === 'lend' ? !isOut(m, s) : s.kind === 'reclaim' ? true : !done(s))
+  }
   const failedMembers = active.filter((m) => m.steps.some((s) => results[s.id]?.state === 'failed'))
   // resume = members not failed with work left (a stopped run leaves them part-way); failed ones go through retry
   const todoMembers = active.filter((m) => !failedMembers.includes(m) && pendingSteps(m).length > 0)
@@ -131,15 +196,65 @@ export function Sweep({ from, group, members, keys, tokens, balances, network, r
   }
   const fail = (steps: SweepStep[], message: string) => steps.forEach((s) => runner.set(s.id, { state: 'failed', message }))
 
-  /** one member: top-up (wait until it arrived), token transfers (wait for each receipt), then the TRX left */
+  /** payer → member resource txs (ADR 0050): activate, lend, reclaim. Waits for the block so the next step sees it. */
+  const resourceTx = async (s: SweepStep, m: MemberSweep, label: string): Promise<boolean> => {
+    const touch = [s.from, m.address]
+    const amt = Number(s.amount)
+    const r =
+      s.kind === 'activate'
+        ? await runCaptured((fn) => runTx(`Group ${group}: activate ${label}`, fn, { action: 'activateAccount', to: m.address, preconfirmed: true, touch, args: [m.address] }), () => window.api.activateAccount(s.signerId, m.address))
+        : s.kind === 'lend'
+          ? await runCaptured((fn) => runTx(`Group ${group}: lend ${amt} trx of ${s.asset} → ${label}`, fn, { action: 'delegate', to: m.address, amount: s.amount, asset: 'TRX', preconfirmed: true, touch, args: [m.address, amt, resourceOf(s.asset), 0] }), () => window.api.delegate(s.signerId, m.address, amt, resourceOf(s.asset), 0))
+          : await runCaptured((fn) => runTx(`Group ${group}: reclaim ${amt} trx of ${s.asset} from ${label}`, fn, { action: 'undelegate', to: m.address, amount: s.amount, asset: 'TRX', preconfirmed: true, touch, args: [m.address, amt, resourceOf(s.asset)] }), () => window.api.undelegate(s.signerId, m.address, amt, resourceOf(s.asset)))
+    if (!result(s, r)) return false
+    if (s.kind !== 'reclaim') {
+      const got = await waitReceipt(r.res!.txid)
+      if (got !== 'SUCCESS') {
+        runner.set(s.id, { state: 'failed', txid: r.res!.txid, message: got ? `failed on chain: ${got.toLowerCase()}` : 'not in a block yet' })
+        return false
+      }
+    }
+    return true
+  }
+
+  /** one member: gas (top-up, or activate + lend), token transfers (wait for each receipt), the TRX left, reclaim */
   const sweepOne = async (m: MemberSweep): Promise<boolean> => {
     const steps = pendingSteps(m)
     const label = m.label ?? short(m.address)
+    // reclaim what this member was lent, also after a failure or a stop: the payer's stake must come back
+    for (const x of m.steps) runnerSent.current.delete(x.id)
+    const cleanup = async (after: SweepStep[]) => {
+      for (const c of after.filter((x) => x.kind === 'reclaim')) {
+        const lend = m.steps.find((x) => x.kind === 'lend' && x.asset === c.asset)
+        // lent in this attempt, or still out from an earlier one; otherwise there is nothing to reclaim
+        if (lend && !runnerSent.current.has(lend.id) && !isOut(m, lend)) {
+          runner.set(c.id, { state: 'skipped', message: 'nothing lent' })
+          continue
+        }
+        runner.set(c.id, { state: 'sending' })
+        await resourceTx(c, m, label)
+      }
+    }
     for (let i = 0; i < steps.length; i++) {
-      if (runner.stopRef.current) return true
       const s = steps[i]
       const rest = steps.slice(i + 1)
+      if (runner.stopRef.current) {
+        await cleanup([s, ...rest])
+        return true
+      }
       runner.set(s.id, { state: 'sending' })
+      if (s.kind === 'activate' || s.kind === 'lend' || s.kind === 'reclaim') {
+        const ok = await resourceTx(s, m, label)
+        if (ok && s.kind === 'lend') runnerSent.current.add(s.id)
+        if (!ok && s.kind !== 'reclaim') {
+          await cleanup(rest)
+          fail(rest.filter((x) => x.kind !== 'reclaim'), 'an earlier step failed')
+          return false
+        }
+        if (!ok) return false
+        if (s.kind === 'activate') await waitBalance(m.address, (b) => b.activated)
+        continue
+      }
       if (s.kind === 'topup') {
         const before = (await window.api.balances(m.address, true, 'high').catch(() => undefined))?.trx ?? 0
         const amt = Number(s.amount)
@@ -164,8 +279,12 @@ export function Sweep({ from, group, members, keys, tokens, balances, network, r
         const r = await runCaptured((fn) => runTx(`Group ${group}: ${amount} ${s.symbol} ${label} → ${short(s.to)}`, fn, {
           action: 'sendToken', kind: 'token', tokenId: s.asset, to: s.to, amount, asset: s.symbol, args: [s.asset, s.to, amount], preconfirmed: true, touch: [m.address, s.to]
         }), () => window.api.sendToken(m.memberId, s.asset, s.to, amount))
-        if (!result(s, r, amount)) return fail(rest, 'an earlier step failed'), false
-        // the TRX step reads the balance after the energy burn: wait for the block
+        if (!result(s, r, amount)) {
+          await cleanup(rest)
+          fail(rest.filter((x) => x.kind !== 'reclaim'), 'an earlier step failed')
+          return false
+        }
+        // the next step reads the balance after the energy use: wait for the block
         if (rest.length) await waitReceipt(r.res!.txid)
         continue
       }
@@ -179,9 +298,28 @@ export function Sweep({ from, group, members, keys, tokens, balances, network, r
       const r = await runCaptured((fn) => runTx(`Group ${group}: ${amount} trx ${label} → ${short(s.to)}`, fn, {
         action: 'sendTrx', kind: 'trx', to: s.to, amount: String(amount), asset: 'TRX', args: [s.to, amount], preconfirmed: true, touch: [m.address, s.to]
       }), () => window.api.sendTrx(m.memberId, s.to, amount))
-      if (!result(s, r, String(amount))) return false
+      if (!result(s, r, String(amount))) {
+        await cleanup(rest)
+        return false
+      }
     }
     return true
+  }
+
+  /** delegations from the payer to this group still out (a stopped run, a crash): reclaim them in one approval */
+  const reclaimOutstanding = async () => {
+    if (!payer) return
+    const items = outstanding.map((d) => ({ from: payer.address, to: d.address, asset: `reclaim:${d.resource === 'ENERGY' ? 'energy' : 'bandwidth'}`, amount: String(d.amount) }))
+    await runner.run(`reclaim from group ${group}`, items, async () => {
+      for (const d of outstanding) {
+        if (runner.stopRef.current) break
+        const k = members.find((x) => x.address === d.address)
+        await runCaptured((fn) => runTx(`Group ${group}: reclaim ${d.amount} trx of ${d.resource.toLowerCase()} from ${k?.label ?? short(d.address)}`, fn, {
+          action: 'undelegate', to: d.address, amount: String(d.amount), asset: 'TRX', preconfirmed: true, touch: [payer.address, d.address], args: [d.address, d.amount, d.resource]
+        }), () => window.api.undelegate(payer.id, d.address, d.amount, d.resource))
+      }
+    })
+    setLendSeq((n) => n + 1)
   }
 
   const send = async (list: MemberSweep[]) => {
@@ -197,6 +335,7 @@ export function Sweep({ from, group, members, keys, tokens, balances, network, r
       }
     })
     onRefresh([to, ...(payer ? [payer.address] : []), ...list.map((m) => m.address)])
+    setLendSeq((n) => n + 1)
   }
 
   const newPlan = () => {
@@ -234,8 +373,26 @@ export function Sweep({ from, group, members, keys, tokens, balances, network, r
           {held.length === 0 && <span className="muted small">no member holds a listed token</span>}
         </div>
         {held.some((t) => assets.has(t.id)) && (
+          <div className="row center">
+            <span className="muted small">gas for token transfers</span>
+            <div className="seg" role="group" aria-label="gas for token transfers">
+              <button type="button" className={gas === 'topup' ? 'on' : ''} aria-pressed={gas === 'topup'} onClick={() => setGas('topup')} title="Send TRX to members that lack it; they burn it for energy">top up trx</button>
+              <button type="button" className={gas === 'lend' ? 'on' : ''} aria-pressed={gas === 'lend'} onClick={() => setGas('lend')} title="Activate members and delegate the payer's staked energy (Stake 2.0), reclaimed after each member">lend energy</button>
+            </div>
+            {gas === 'lend' && payer && (
+              <span className="muted small fleet-pool">
+                {lendErr
+                  ? `could not read the payer's resources: ${lendErr}`
+                  : lendFacts
+                    ? `#${payer.id} can lend ${fmt(lendFacts.maxEnergyTrx, 0)} trx of staked energy (≈ ${fmt(lendFacts.maxEnergyTrx * lendFacts.energyPerTrx, 0)} energy) · one transfer ≈ ${fmt(tokenEnergy, 0)} energy`
+                    : 'reading the payer’s stake…'}
+              </span>
+            )}
+          </div>
+        )}
+        {held.some((t) => assets.has(t.id)) && (
           <div className="row">
-            <Field label="gas payer (top-ups)">
+            <Field label="gas payer">
               <select value={payerId ?? ''} onChange={(e) => setPayerId(Number(e.target.value))}>
                 {payers.length === 0 && <option value="">no signable key outside the group</option>}
                 {payers.map((k) => (
@@ -254,6 +411,13 @@ export function Sweep({ from, group, members, keys, tokens, balances, network, r
         )}
       </fieldset>
 
+      {outstanding.length > 0 && !running && (
+        <div className="warn small" role="status">
+          {outstanding.length} delegation{outstanding.length === 1 ? '' : 's'} from #{payer?.id} to this group still out
+          ({fmt(outstanding.reduce((s2, d) => s2 + d.amount, 0), 0)} trx of stake).{' '}
+          <button className="link" disabled={busy} onClick={reclaimOutstanding}>reclaim all</button>
+        </div>
+      )}
       {plan.errors.map((e) => (
         <div key={e} className="warn small">! {e}</div>
       ))}
@@ -278,8 +442,8 @@ export function Sweep({ from, group, members, keys, tokens, balances, network, r
                     </td>
                     <td>
                       {m.steps.map((s) => (
-                        <div key={s.id} className={s.kind === 'topup' ? 'muted' : ''}>
-                          {verb(s)} {results[s.id]?.amount ?? s.amount} {s.symbol}
+                        <div key={s.id} className={payerStep(s) ? 'muted' : ''}>
+                          {stepText(s, results[s.id]?.amount ?? s.amount)}
                           {s.kind === 'trx' && !results[s.id]?.amount && <span className="muted"> (≈, exact at send)</span>}
                         </div>
                       ))}
@@ -317,6 +481,13 @@ export function Sweep({ from, group, members, keys, tokens, balances, network, r
                   gas top-ups: {plan.topUps.count} × from #{payer?.id} = {fmt(plan.topUps.trx, 2)} trx
                   {plan.topUps.activations > 0 && ` + ${plan.topUps.activations} activation${plan.topUps.activations === 1 ? '' : 's'} (1.1 trx each)`}
                   {assets.has(TRX) && <span className="muted"> · what the fees don't burn comes back with the trx</span>}
+                </span>
+              )}
+              {plan.lend.count > 0 && (
+                <span>
+                  lent energy: {plan.lend.count} member{plan.lend.count === 1 ? '' : 's'} · up to {fmt(plan.lend.maxEnergyTrx, 0)} trx of #{payer?.id}'s stake at a time, reclaimed after each
+                  {plan.lend.activations > 0 && ` · ${plan.lend.activations} activation${plan.lend.activations === 1 ? '' : 's'} (1 trx each)`}
+                  <span className="muted"> · #{payer?.id} burns ≈ {fmt(plan.payerCostTrx, 2)} trx at most (activations, its own bandwidth if it runs out)</span>
                 </span>
               )}
               <span className="muted">fees burned by the members ≈ {fmt(plan.memberFeesTrx, 2)} trx</span>
@@ -358,6 +529,15 @@ export function Sweep({ from, group, members, keys, tokens, balances, network, r
             <div className="review-row"><span className="muted">arrives</span><span>{totalsText} <span className="muted">(trx after fees, exact at send)</span></span></div>
             {plan.topUps.count > 0 && (
               <div className="review-row"><span className="muted">gas</span><span>{plan.topUps.count} top-ups, {fmt(plan.topUps.trx, 2)} trx from #{payer?.id}</span></div>
+            )}
+            {plan.lend.count > 0 && (
+              <div className="review-row">
+                <span className="muted">lend</span>
+                <span>
+                  #{payer?.id} lends staked energy to {plan.lend.count} members (up to {fmt(plan.lend.maxEnergyTrx, 0)} trx of stake, no lock) and reclaims it after each
+                  {plan.lend.activations > 0 && `; activates ${plan.lend.activations} (1 trx each)`}
+                </span>
+              </div>
             )}
             <div className="review-row"><span className="muted">transfers</span><span>{todoMembers.reduce((s, m) => s + pendingSteps(m).length, 0)}, one after another</span></div>
           </div>

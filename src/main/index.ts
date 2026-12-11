@@ -335,6 +335,7 @@ app.whenReady().then(() => {
   handle('vote', tron.vote)
   handle('cancelUnstakes', tron.cancelUnstakes)
   handle('delegationInfo', tron.delegationInfo)
+  handle('stakeRatios', tron.stakeRatios)
   handle('getMemoFee', multisig.getMemoFee)
   handle('estimateTx', estimateTx)
   handle('rewardInfo', tron.rewardInfo)

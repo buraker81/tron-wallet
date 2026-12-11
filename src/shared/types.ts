@@ -145,6 +145,12 @@ export interface Delegation {
   lockedUntil: number
 }
 
+/** ADR 0050: resource units per TRX of stake */
+export interface StakeRatios {
+  energyPerTrx: number
+  netPerTrx: number
+}
+
 export interface DelegationInfo {
   out: Delegation[]
   in: Delegation[]
@@ -932,6 +938,7 @@ export interface Api {
   withdrawUnfrozen(id: number, opts?: TxOptions): Promise<TxResult>
   cancelUnstakes(id: number, opts?: TxOptions): Promise<TxResult>
   delegationInfo(address: string): Promise<DelegationInfo>
+  stakeRatios(address: string): Promise<StakeRatios>
   getMemoFee(): Promise<number>
   estimateTx(action: TxAction, id: number, args: unknown[], opts?: TxOptions): Promise<FeeEstimate>
   rewardInfo(address: string): Promise<RewardInfo>
