@@ -588,6 +588,8 @@ export interface HistoryEngineEvent {
 
 export interface TxReceipt {
   found: boolean
+  /** read from the solidity node (irreversible); otherwise from the full node: in a block, not yet solidified */
+  solid?: boolean
   result?: string
   feeTrx?: number
   energy?: number

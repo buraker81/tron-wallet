@@ -59,7 +59,7 @@ export async function runCaptured<T>(runTx: (fn: () => Promise<T>) => Promise<T 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** Wait until a tx is in a block (receipt found) or the timeout passes. Resolves to the receipt result or undefined. */
-export async function waitReceipt(txid: string, timeoutMs = 45_000): Promise<string | undefined> {
+export async function waitReceipt(txid: string, timeoutMs = 90_000): Promise<string | undefined> {
   const end = Date.now() + timeoutMs
   while (Date.now() < end) {
     await sleep(3000)

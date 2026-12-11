@@ -29,6 +29,8 @@ import type { HistoryFilterRequest } from './components/Counterparties'
 import { parseTxRef } from '../../shared/txlookup'
 import type { CheckupFix } from '../../shared/checkup'
 import type { GroupsPanel } from './components/groups/Groups'
+import { receiptPollDelay, touchedAddresses } from '../../shared/txWait'
+import { emitOwnTx } from './ownTx'
 
 // Tabs and modals load on first use (W42, ADR 0039): the entry chunk holds only the shell and the default tab.
 const Settings = lazy(() => import('./components/Settings').then((m) => ({ default: m.Settings })))
@@ -80,6 +82,10 @@ interface LogEntry {
   url?: string
   /** filled in once the tx is found in a block */
   receipt?: TxReceipt
+  /** addresses the tx touches (for the refresh once it is in a block) */
+  touch?: string[]
+  /** not found in a block within the polling window (~3 min) */
+  missing?: boolean
   /** seen in a new block by live mode */
   live?: LiveActivity
   /** a live alert (W6) */
@@ -572,8 +578,11 @@ export default function App() {
         return result
       }
       const url = result.txid ? await window.api.explorerUrl(result.txid) : undefined
-      setLog((l) => [{ time, network: net, label, result, url }, ...l])
-      if (result.ok) pollReceipt(result.txid)
+      // a signed tx from the sign-tx tab can be anyone's: unknown addresses (every history view syncs)
+      const sender = review?.action === 'broadcast' ? undefined : keysRef.current.find((k) => k.id === selectedRef.current)?.address
+      const touched = review?.action === 'broadcast' ? [] : touchedAddresses({ touch: review?.touch, from: sender, to: review?.to })
+      setLog((l) => [{ time, network: net, label, result, url, touch: touched }, ...l])
+      if (result.ok) pollReceipt(result.txid, net, touched)
       else setActionError({ label, message: result.message ?? 'the transaction was rejected' })
       // give the node a moment to include the tx before refreshing
       const touch = review?.touch
@@ -588,19 +597,30 @@ export default function App() {
     }
   }
 
-  /** Poll for the mined receipt (real fee / energy / result) for up to ~30 s. */
-  const pollReceipt = (txid: string) => {
-    let tries = 0
+  /**
+   * Poll until the tx is in a block (real fee / energy / result): every 3 s, then every 10 s, ~3 min in all. Once
+   * found, the touched balances are read again (the refresh right after the broadcast can be a block too early) and
+   * history views are told to sync (the feed is read at the latest block). Not found in time: the log says so and offers a check.
+   */
+  const pollReceipt = (txid: string, net: NetworkId, touched: string[]) => {
+    setLog((l) => l.map((e) => (e.result?.txid === txid ? { ...e, missing: false } : e)))
+    let attempt = 0
     const tick = async () => {
-      tries++
       const r = await window.api.txReceipt(txid).catch(() => undefined)
       if (r?.found) {
-        setLog((l) => l.map((e) => (e.result?.txid === txid ? { ...e, receipt: r } : e)))
+        setLog((l) => l.map((e) => (e.result?.txid === txid ? { ...e, receipt: r, missing: false } : e)))
+        if (networkRef.current === net) {
+          if (touched.length) touched.forEach((a) => refreshOne(a, 'normal', true))
+          else refresh(keysRef.current, true)
+        }
+        emitOwnTx({ txid, network: net, addresses: touched })
         return
       }
-      if (tries < 10) setTimeout(tick, 3000)
+      const delay = receiptPollDelay(++attempt)
+      if (delay === undefined) setLog((l) => l.map((e) => (e.result?.txid === txid ? { ...e, missing: true } : e)))
+      else setTimeout(tick, delay)
     }
-    setTimeout(tick, 3000)
+    setTimeout(tick, receiptPollDelay(0))
   }
 
   const [reminders, setReminders] = useState<Reminder[]>([])
@@ -1052,7 +1072,13 @@ export default function App() {
               {e.result && !e.result.pending && (
                 <>
                   {!e.result.ok && <span className="error">err {e.result.message}</span>}
-                  {e.result.ok && !e.receipt && <span className="ok">sent · confirming…</span>}
+                  {e.result.ok && !e.receipt && !e.missing && <span className="ok">sent · confirming…</span>}
+                  {e.result.ok && !e.receipt && e.missing && (
+                    <span className="warn">
+                      sent · not in a block yet{' '}
+                      <button className="link" onClick={() => pollReceipt(e.result!.txid, e.network, e.touch ?? [])}>check again</button>
+                    </span>
+                  )}
                   {e.receipt && e.receipt.result === 'SUCCESS' && (
                     <span className="ok">
                       confirmed

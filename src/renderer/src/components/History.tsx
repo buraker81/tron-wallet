@@ -2,6 +2,8 @@ import { ANOMALY_RULES, SEVERITY_ORDER, type AnomalyRule, type Severity } from '
 import { loadAnomalyParams } from '../anomalyParams'
 import { usePublicLabels } from '../intelSettings'
 import { Fragment, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { onOwnTx } from '../ownTx'
+import { HISTORY_SYNC_DELAYS_MS } from '../../../shared/txWait'
 import type {
   Balances,
   BalancePoint,
@@ -137,8 +139,8 @@ function useHistory(
     []
   )
 
-  // live mode saw a tx of this address: it is stored once confirmed (~1 min), so sync a bit after that.
-  // Several txs in a row share one sync.
+  // live mode saw a tx of this address in a new block: the feed has it within seconds (latest block). Several txs in
+  // a row share one sync.
   const syncRef = useRef(sync)
   syncRef.current = sync
   useEffect(() => {
@@ -146,11 +148,26 @@ function useHistory(
     const off = window.api.onLiveActivity((hits) => {
       if (!hits.some((x) => x.address === address && x.network === network)) return
       if (timer) clearTimeout(timer)
-      timer = setTimeout(() => syncRef.current(), 75_000)
+      timer = setTimeout(() => syncRef.current(), HISTORY_SYNC_DELAYS_MS[0])
     })
     return () => {
       off()
       if (timer) clearTimeout(timer)
+    }
+  }, [address, network])
+
+  // a tx sent from this app is in a block: the feed (read at the latest block) has it within seconds. Sync then and
+  // once more later; several txs in a row share the syncs. No live mode needed.
+  useEffect(() => {
+    const timers: ReturnType<typeof setTimeout>[] = []
+    const off = onOwnTx((t) => {
+      if (t.network !== network || (t.addresses.length && !t.addresses.includes(address))) return
+      timers.splice(0).forEach(clearTimeout)
+      for (const ms of HISTORY_SYNC_DELAYS_MS) timers.push(setTimeout(() => syncRef.current(), ms))
+    })
+    return () => {
+      off()
+      timers.forEach(clearTimeout)
     }
   }, [address, network])
 

@@ -58,7 +58,8 @@ export async function fetchPageText(
   const { node, fallback } = source()
   const url = new URL(`${nodeUrl(node)}/v1/accounts/${address}/transactions${feed === 'all' ? '' : '/trc20'}`)
   url.searchParams.set('limit', String(PAGE))
-  url.searchParams.set('only_confirmed', 'true')
+  // latest, not only solidified: a tx shows up ~3 s after its block instead of ~1 min. Forward sync re-reads the
+  // last 2 min (OVERLAP_MS in historyEngine.ts), so a row first read before solidification is read again.
   if (q.fingerprint) url.searchParams.set('fingerprint', q.fingerprint)
   if (feed === 'usdt') url.searchParams.set('contract_address', NETWORKS[getNetwork()].usdt)
   if (q.min !== undefined) url.searchParams.set('min_timestamp', String(Math.floor(q.min)))
@@ -120,10 +121,19 @@ export async function balanceHistory(address: string, days: number): Promise<Bal
 
 /** Receipt of a mined tx (fee, energy, bandwidth). found=false while it is not in a block yet. */
 export async function txReceipt(txid: string): Promise<TxReceipt> {
-  const info: any = await tw().trx.getTransactionInfo(txid)
+  // the full node knows the tx once it is in a block (~3 s); the solidity node only after ~19 blocks (~1 min),
+  // which is longer than callers wait. Ask the full node first, the solidity node for anything it doesn't return.
+  const t = tw()
+  let info: any = await t.trx.getUnconfirmedTransactionInfo(txid)
+  let solid = false
+  if (!info?.id) {
+    info = await t.trx.getTransactionInfo(txid)
+    solid = true
+  }
   if (!info || !info.id) return { found: false }
   return {
     found: true,
+    solid,
     result: info.receipt?.result ?? (info.result === 'FAILED' ? 'FAILED' : 'SUCCESS'),
     feeTrx: Number(info.fee ?? 0) / SUN,
     energy: Number(info.receipt?.energy_usage_total ?? 0),
