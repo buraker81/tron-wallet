@@ -158,9 +158,12 @@ session merges, rebuilds, tests and updates these files. Hot shared files take a
 - Chain params: activation 1 TRX + 0.1 TRX bandwidth, memo 1 TRX, multisig 1 TRX, permission update 100 TRX,
   bandwidth 1000 sun/byte, energy 100 sun (Shasta), max delegate lock 864000 blocks.
 - Packaged app needs an ad-hoc signature (`mac.identity: "-"`), otherwise arm64 macOS rejects the modified bundle;
-  `hardenedRuntime: false` (no notarization). Smoke-test a packaged build with
-  `dist/mac-arm64/tron-wallet.app/Contents/MacOS/tron-wallet --user-data-dir=<scratch>` so the real data folder
-  (shared with `npm run dev`) isn't touched.
+  `hardenedRuntime: false` (no notarization). Smoke-test a packaged build with `KEYS_FILE=<scratch>/keys.json`
+  (nodes / vault / cache follow it): `--user-data-dir` is **ignored** by the packaged app (it still opens
+  `~/Library/Application Support/tron-wallet`). The bundle is `dist/mac-arm64/Tron Wallet.app`.
+- Build-tool security fixes live in `package.json` `overrides` (tar 8, @electron/asar 4 + glob 14, minimatch 11,
+  rimraf 6 under temp): `npm audit` must stay at 0. After changing them run `npm run dist:mac` (asar, file matching,
+  node-hid rebuild) and the Windows package workflow.
 - Windows: "Electron failed to install" = postinstall download didn't run (`node node_modules\electron\install.js`).
 
 - **Watch-only is not trust.** A watch-only entry can be anyone's address (exchange, friend, an attacker being
