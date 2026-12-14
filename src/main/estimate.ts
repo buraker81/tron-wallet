@@ -21,6 +21,9 @@ import { revertReason } from '../shared/abi'
 import type { FeeEstimate, TxAction, TxOptions } from '../shared/types'
 import { bandwidthCost, energyBurnTrx, txBytes } from './feeModel'
 
+/** full-node hosts that answered "does not support estimate energy" */
+const NO_ESTIMATE_ENERGY = new Set<string>()
+
 export async function estimateTx(action: TxAction, id: number, args: any[], opts?: TxOptions): Promise<FeeEstimate> {
   const t = tw()
   const owner = getAddress(id)
@@ -105,18 +108,24 @@ export async function estimateTx(action: TxAction, id: number, args: any[], opts
   if (call) {
     const reverts = (m: string) =>
       warnings.push(`${what} reverts (${m || 'revert'}): ${why}. The tx would fail and still burn energy`)
+    const host = String(t.fullNode?.host ?? '')
     try {
+      // TronGrid mainnet has no /wallet/estimateenergy: go straight to the constant call there (saves a request)
+      if (NO_ESTIMATE_ENERGY.has(host)) throw new Error('this node does not support estimate energy')
       const e: any = await t.transactionBuilder.estimateEnergy(...(call as any as [string, string, object, any[], string]))
       required = Number(e?.energy_required ?? 0)
     } catch (err: any) {
       const msg = String(err?.message ?? err)
+      if (/not support estimate energy/i.test(msg)) NO_ESTIMATE_ENERGY.add(host)
       if (/revert/i.test(msg)) reverts((await callRevertReason(t, call)) || msg)
       else {
         // nodes without /wallet/estimateenergy: fall back to a constant call
         const c: any = await t.transactionBuilder
           .triggerConstantContract(...(call as any as [string, string, object, any[], string]))
           .catch((e2: any) => ({ result: { result: false, message: Buffer.from(String(e2?.message ?? e2)).toString('hex') } }))
-        required = Number(c?.energy_used ?? 0) + Number(c?.energy_penalty ?? 0)
+        // energy_used already includes energy_penalty (USDT on mainnet: used 64,895 = 29,650 + penalty 35,245,
+        // matching receipts' energy_usage_total): adding the penalty again overcounted by ~1.8x
+        required = Number(c?.energy_used ?? 0)
         if (c?.result?.result === false || c?.result?.message) {
           reverts(revertReason(c?.constant_result?.[0], c.result.message))
         } else warnings.push('energy from a constant call (node has no estimateenergy), may be low')
@@ -142,6 +151,12 @@ export async function estimateTx(action: TxAction, id: number, args: any[], opts
     energy: { required, available: availEnergy, burnTrx: energyBurn },
     fees,
     totalTrx,
-    warnings
+    warnings,
+    createsAccount,
+    prices: {
+      bandwidthSun: p('getTransactionFee', 1000),
+      energySun: p('getEnergyFee', 100),
+      createAccountBandwidthSun: p('getCreateAccountFee', 100_000)
+    }
   }
 }

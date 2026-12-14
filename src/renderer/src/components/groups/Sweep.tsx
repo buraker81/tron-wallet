@@ -19,6 +19,7 @@ import { Actions, AddressInput, Addr, Field, Section, fmt, short } from '../../u
 import { useRecipientGuard } from '../RecipientGuard'
 import { Modal } from '../Vault'
 import { RunProgress, RunTag } from './parts'
+import { sendAllAmount } from '../../../../shared/feeRun'
 import { downloadCsv, runCaptured, stamp, sweepMember, tokenBalance, useRunner, waitBalance, waitReceipt } from './runner'
 
 interface Props {
@@ -144,7 +145,9 @@ export function Sweep({ from, group, members, keys, tokens, balances, network, r
       const e = m
         ? await window.api.estimateTx('sendToken', m.id, [tok.id, to, balanceString(tokenBalance(balances[m.address], tok.id)!, tok.decimals)])
         : payer
-          ? await window.api.estimateTx('sendToken', payer.id, [tok.id, to, '0.000001'])
+          // a transfer to oneself is far cheaper (Shasta USDT: 19.5k vs 35k energy): when the payer is the
+          // destination, price payer -> a member holding the token instead (an existing holder, like the destination)
+          ? await window.api.estimateTx('sendToken', payer.id, [tok.id, to === payer.address ? (sweepMembers.find((x) => (tokenBalance(balances[x.address], tok.id) ?? 0) > 0)?.address ?? to) : to, '0.000001'])
           : undefined
       if (!e) return
       if (e.energy.required > 0) setTokenEnergy(e.energy.required)
@@ -288,9 +291,11 @@ export function Sweep({ from, group, members, keys, tokens, balances, network, r
         if (rest.length) await waitReceipt(r.res!.txid)
         continue
       }
-      // TRX: what is there now minus the fee of this very transfer
-      const e = await window.api.estimateTx('sendTrx', m.memberId, [s.to, 0.000001]).catch(() => undefined)
-      const amount = sweepTrxAmount(b.trx, e ? e.totalTrx : TRX_FEE_PLAN)
+      // TRX: what is there now minus the fee of this very transfer. Earlier token transfers used most of the free
+      // bandwidth, so this one usually burns its whole size: price it padded for the real amount (shared/feeRun.ts)
+      const probe = Math.max(0.000001, Math.floor((b.trx - 1.2) * 1e6) / 1e6)
+      const e = await window.api.estimateTx('sendTrx', m.memberId, [s.to, probe]).catch(() => undefined)
+      const amount = e ? sendAllAmount(b.trx, e, probe) : sweepTrxAmount(b.trx, TRX_FEE_PLAN)
       if (!(amount > 0)) {
         runner.set(s.id, { state: 'skipped', message: 'nothing left after the fee' })
         continue

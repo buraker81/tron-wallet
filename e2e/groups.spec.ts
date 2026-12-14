@@ -80,7 +80,8 @@ test('distribute random amounts, then sweep everything back with gas top-ups', a
   // members are empty again
   await page.getByRole('button', { name: 'members' }).click()
   await page.getByRole('button', { name: 'refresh balances' }).click()
-  await expect(page.getByText(/6 addresses · 0 trx · 0 USDT/)).toBeVisible({ timeout: 10_000 })
+  // at most one byte of bandwidth (0.001 TRX) stays per member that burned for its TRX transfer (feeRun.sendAllAmount)
+  await expect(page.getByText(/6 addresses · 0(\.00\d+)? trx · 0 USDT/)).toBeVisible({ timeout: 10_000 })
 })
 
 test('members: rename, move to another group, relabel; groups tab has no axe violations', async ({ page }) => {

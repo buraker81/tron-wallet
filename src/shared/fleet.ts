@@ -533,7 +533,8 @@ export function planGroupSweep(input: GroupSweepInput): GroupSweepPlan {
   const payerCost = lend.activations * ACTIVATE_FEE_TRX + lend.payerTxs * PAYER_TX_TRX
   if (input.payer && (topUps.length || lend.count)) {
     if (input.members.some((m) => m.address === input.payer!.address)) errors.push('The gas payer is in the group: pick a payer outside it')
-    const cost = topUpTrx + activations * ACTIVATION_TRX + payerCost
+    // each top-up is a payer tx too: past its free bandwidth it burns its size (~0.27 TRX); activations include it
+    const cost = topUpTrx + activations * ACTIVATION_TRX + (topUps.length - activations) * PAYER_TX_TRX + payerCost
     if (input.payer.trx !== null && input.payer.trx < cost) {
       errors.push(`The gas payer holds ${floor6(input.payer.trx)} TRX but ${lend.count ? 'the activations and its own fees' : 'the top-ups'}${topUps.length && lend.count ? ' and top-ups' : ''} need about ${floor6(cost)} TRX`)
     }

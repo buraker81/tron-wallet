@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { Balances, NetworkId, PublicKey, TokenConfig } from '../../../../shared/types'
+import type { Balances, FeeEstimate, NetworkId, PublicKey, TokenConfig } from '../../../../shared/types'
+import { runFees } from '../../../../shared/feeRun'
 import {
   TRX,
   defaultSplit,
@@ -116,26 +117,31 @@ export function Distribute({ from, group, members, tokens, balances, network, ru
     setFeeBusy(true)
     setFeeError(undefined)
     try {
-      const shapes = new Map<string, { label: string; rows: DistributionRow[] }>()
+      const shapes = new Map<string, { label: string; rows: DistributionRow[]; est?: FeeEstimate }>()
+      const keyOf = new Map<DistributionRow, string>()
       for (const r of plan.rows) {
         const m = fleet.find((x) => x.address === r.address)
         const holds = r.asset !== TRX && (m?.token ?? 0) > 0
         const key = `${r.asset}|${r.activated === true}|${holds}`
         const label = r.asset === TRX ? `trx to ${r.activated ? 'active' : 'new'} address` : `${r.symbol} to ${holds ? 'holder' : 'new holder'}`
         shapes.set(key, { label, rows: [...(shapes.get(key)?.rows ?? []), r] })
+        keyOf.set(r, key)
       }
-      const parts: FeeResult['parts'] = []
       const warnings = new Set<string>()
-      for (const { label, rows } of shapes.values()) {
-        const r = rows[0]
-        const e =
+      for (const shape of shapes.values()) {
+        const r = shape.rows[0]
+        shape.est =
           r.asset === TRX
             ? await window.api.estimateTx('sendTrx', from.id, [r.address, Number(r.amount)])
             : await window.api.estimateTx('sendToken', from.id, [r.asset, r.address, r.amount])
-        parts.push({ label, count: rows.length, each: e.totalTrx })
-        e.warnings.forEach((w) => warnings.add(w))
+        shape.est.warnings.forEach((w) => warnings.add(w))
       }
-      setFee({ sig, total: parts.reduce((s, p) => s + p.count * p.each, 0), parts, warnings: [...warnings] })
+      // replay the run in send order: the free bandwidth and staked energy cover the first txs only (feeRun.ts)
+      const run = runFees(plan.rows.map((r) => shapes.get(keyOf.get(r)!)!.est!))
+      const byKey = new Map<string, number>()
+      plan.rows.forEach((r, i) => byKey.set(keyOf.get(r)!, (byKey.get(keyOf.get(r)!) ?? 0) + run.each[i]))
+      const parts: FeeResult['parts'] = [...shapes.entries()].map(([k, sh]) => ({ label: sh.label, count: sh.rows.length, each: byKey.get(k)! / sh.rows.length }))
+      setFee({ sig, total: run.total, parts, warnings: [...warnings] })
     } catch (e: any) {
       setFeeError(e.message)
     } finally {

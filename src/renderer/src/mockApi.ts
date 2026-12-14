@@ -1,4 +1,5 @@
 // Dev-only fake API for previewing the UI in a browser. Never used inside Electron.
+import { varintLen } from '../../shared/feeRun'
 import { permissionHealth } from '../../shared/permissionHealth'
 import { normalizeAbi } from '../../shared/abi'
 import { BACKUP_SECTIONS, type BackupSectionId, type RestoreSelection } from '../../shared/types'
@@ -295,6 +296,15 @@ const FLEET_TOKEN_ENERGY = 64_895
 /** ADR 0050: energy per TRX of stake for group lending in the mock (kept high so #1's stake covers a few members) */
 const FLEET_ENERGY_PER_TRX = 100
 const fleetEnergy: Record<string, number> = {}
+/** free daily bandwidth left per member (600 a day, nothing staked): like the chain, a tx the rest can't cover burns
+ * its whole size at 1,000 sun a byte, and its size grows with the amount (varint) */
+const fleetFreeBw: Record<string, number> = {}
+const fleetBytes = (asset: 'trx' | string, amount: number) => (asset === 'trx' ? 263 + varintLen(Math.round(amount * 1e6)) : 345)
+/** bandwidth fee of a member's tx right now (TRX) */
+const fleetBwFee = (from: string, bytes: number) => ((fleetFreeBw[from] ?? 600) >= bytes ? 0 : bytes / 1000)
+const fleetUseBw = (from: string, bytes: number) => {
+  if ((fleetFreeBw[from] ?? 600) >= bytes) fleetFreeBw[from] = (fleetFreeBw[from] ?? 600) - bytes
+}
 const okTx = (c = 'e') => wait({ txid: Math.random().toString(16).slice(2).padEnd(64, c), ok: true }, 250)
 const failTx = (message: string) => wait({ txid: Math.random().toString(16).slice(2).padEnd(64, '0'), ok: false, message }, 250)
 /** delegate / undelegate / activate toward a group member move mock state; anything else is the generic tx */
@@ -320,16 +330,21 @@ const fleetTx = (id: number, to: string, asset: 'trx' | string, amount: number):
   const a = balances[from] ?? bal(from, 0, 0, false)
   const b = balances[to] ?? bal(to, 0, 0, false)
   const isUsdt = asset !== 'trx' && !!tokenState.tokens.find((t) => t.id === asset && t.builtin)
+  const member = fleetAddrs.has(from)
+  const bytes = fleetBytes(asset, amount)
+  const bwFee = member ? fleetBwFee(from, bytes) : 0
   if (asset === 'trx') {
-    if (amount > a.trx) return wait({ txid: Math.random().toString(16).slice(2).padEnd(64, 'b'), ok: false, message: 'CONTRACT_VALIDATE_ERROR: balance is not sufficient' }, 300)
-    setBal(from, a.trx - amount - (b.activated ? 0 : 1.1), a.usdt ?? 0)
+    if (amount + bwFee > a.trx + 1e-9) return wait({ txid: Math.random().toString(16).slice(2).padEnd(64, 'b'), ok: false, message: 'CONTRACT_VALIDATE_ERROR: balance is not sufficient' }, 300)
+    if (member) fleetUseBw(from, bytes)
+    setBal(from, a.trx - amount - bwFee - (b.activated ? 0 : 1.1), a.usdt ?? 0)
     setBal(to, b.trx + amount, b.usdt ?? 0)
   } else if (isUsdt) {
     // lent energy (ADR 0050) pays first; otherwise the member burns TRX
     const lent = (fleetEnergy[from] ?? 0) >= FLEET_TOKEN_ENERGY
-    if (amount > (a.usdt ?? 0) || (fleetAddrs.has(from) && !lent && a.trx < FLEET_TOKEN_FEE)) return wait({ txid: Math.random().toString(16).slice(2).padEnd(64, 'c'), ok: false, message: 'Out of energy: not enough trx for the fee' }, 300)
+    if (amount > (a.usdt ?? 0) || (member && a.trx < (lent ? 0 : FLEET_TOKEN_FEE) + bwFee)) return wait({ txid: Math.random().toString(16).slice(2).padEnd(64, 'c'), ok: false, message: 'Out of energy: not enough trx for the fee' }, 300)
     if (lent) fleetEnergy[from] -= FLEET_TOKEN_ENERGY
-    setBal(from, a.trx - (fleetAddrs.has(from) && !lent ? FLEET_TOKEN_FEE : 0), (a.usdt ?? 0) - amount)
+    if (member) fleetUseBw(from, bytes)
+    setBal(from, a.trx - (member && !lent ? FLEET_TOKEN_FEE : 0) - bwFee, (a.usdt ?? 0) - amount)
     balances[to] = bal(to, b.trx, (b.usdt ?? 0) + amount, b.activated)
   }
   return wait({ txid: Math.random().toString(16).slice(2).padEnd(64, 'f'), ok: true }, 250)
@@ -989,8 +1004,15 @@ export function installMockApi() {
       const energy = trc20
         ? member ? { required: 64895, available: 0, burnTrx: FLEET_TOKEN_FEE } : { required: 64895, available: 50800, burnTrx: 1.4095 }
         : { required: 0, available: member ? 0 : 50800, burnTrx: 0 }
-      const total = energy.burnTrx + fees.reduce((x, f) => x + f.trx, 0)
-      return wait({ bytes: trc20 ? 345 : 267, bandwidth: { source: 'staked', available: { staked: 390, free: 600 }, burnTrx: 0 }, energy, fees, totalTrx: total, warnings: [] }, 250)
+      // members: no staked bandwidth, the free 600 a day shrinks with every tx (see fleetFreeBw)
+      const bytes = action === 'sendTrx' ? fleetBytes('trx', Number(args[1]) || 0) : trc20 ? 345 : 267
+      const bwBurn = member ? fleetBwFee(addrOf(id), bytes) : 0
+      const bandwidth = member
+        ? { source: bwBurn ? 'burn' : 'free', available: { staked: 0, free: fleetFreeBw[addrOf(id)] ?? 600 }, burnTrx: bwBurn }
+        : { source: 'staked', available: { staked: 390, free: 600 }, burnTrx: 0 }
+      const total = energy.burnTrx + bwBurn + fees.reduce((x, f) => x + f.trx, 0)
+      const createsAccount = fees.some((f) => f.label === 'activate new account')
+      return wait({ bytes, bandwidth, energy, fees, totalTrx: total, warnings: [], createsAccount, prices: { bandwidthSun: 1000, energySun: 100, createAccountBandwidthSun: 100_000 } }, 250)
     },
     rewardInfo: () => wait({ claimable: 12.483921, lastClaim: Date.now() - 3 * 86400e3, nextClaim: Date.now() - 2 * 86400e3 }),
     claimRewards: plainTx,

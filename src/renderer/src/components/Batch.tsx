@@ -1,9 +1,10 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
-import type { Balances, NetworkId, PublicKey, RecipientCheck, TokenConfig, TxOptions } from '../../../shared/types'
+import type { Balances, FeeEstimate, NetworkId, PublicKey, RecipientCheck, TokenConfig, TxOptions } from '../../../shared/types'
+import { runFees } from '../../../shared/feeRun'
 import {
   feeShapes,
   parseBatch,
-  sumShapeFees,
+  rowShapeKeys,
   toResultCsv,
   totalNumber,
   totalsByAsset,
@@ -144,16 +145,22 @@ export function Batch({ from, keys, tokens, balances, network, runTx, busy, pres
       const activated: Record<string, boolean | null> = {}
       for (const r of active) activated[r.address] = checkOf(r)?.facts.activated ?? null
       const shapes = feeShapes(active, activated)
-      const perShape: Record<string, number> = {}
+      const ests: Record<string, FeeEstimate> = {}
       const warnings = new Set<string>()
       for (const s of shapes) {
         const r = active[s.sample]
         const { action, args } = rowArgs(r)
         const e = await window.api.estimateTx(action, from.id, args, rowOpts(r))
-        perShape[s.key] = e.totalTrx
+        ests[s.key] = e
         e.warnings.forEach((w) => warnings.add(w))
       }
-      setFee({ sig, shapes, perShape, total: sumShapeFees(shapes, perShape), warnings: [...warnings] })
+      // replay the run in row order: the free bandwidth and staked energy cover the first rows only (feeRun.ts)
+      const keys = rowShapeKeys(active, activated)
+      const run = runFees(keys.map((k) => ests[k]))
+      const perShape: Record<string, number> = {}
+      keys.forEach((k, i) => (perShape[k] = (perShape[k] ?? 0) + run.each[i]))
+      for (const s of shapes) perShape[s.key] /= s.count
+      setFee({ sig, shapes, perShape, total: run.total, warnings: [...warnings] })
     } catch (e: any) {
       setFeeError(e.message)
     } finally {

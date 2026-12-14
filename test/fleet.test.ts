@@ -209,6 +209,15 @@ describe('planGroupSweep', () => {
     expect(p.members[0].leftover).toBeCloseTo(2.5, 6)
     expect(p.warnings.join()).toMatch(/stays on the members/)
   })
+  it("the payer's own fee for each top-up to an active member counts against its TRX", () => {
+    const members = [sm(1, { trx: 0 }, 3), sm(2, { trx: 0 }, 3)]
+    const run = (trx: number) => planGroupSweep({ members, to: DEST, assets: [USDT.id], tokenFeeTrx: 13, trxFeeTrx: 0, payer: { ...payer, trx } })
+    const topUps = run(1000).topUps.trx
+    // holding exactly the top-ups is not enough: each top-up burns ~0.27 TRX of bandwidth past the free 600
+    expect(run(topUps).errors.join()).toMatch(/gas payer holds/)
+    expect(run(topUps + 0.6).errors).toEqual([])
+  })
+
   it('payer problems: missing, inside the group, not enough TRX', () => {
     expect(planGroupSweep({ members: [sm(1, {}, 3)], to: DEST, assets: [USDT.id], tokenFeeTrx: 13, trxFeeTrx: 0 }).members[0].skip).toMatch(/pick a gas payer/)
     const inside = planGroupSweep({ members: [sm(1, {}, 3), sm(2, { address: FUNDER, trx: 100 })], to: DEST, assets: [USDT.id, TRX], tokenFeeTrx: 13, trxFeeTrx: 0, payer })

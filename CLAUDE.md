@@ -141,6 +141,13 @@ session merges, rebuilds, tests and updates these files. Hot shared files take a
 - `trx.getTransactionInfo` reads the **solidity** node (~19 blocks / ~1 min late): use `getUnconfirmedTransactionInfo`
   for "is it in a block". Delegate tx JSON omits `resource` for BANDWIDTH and has `lock: true` only when locked.
   Activation can't be delegated (`delegateResource` to a missing account fails): `createAccount` first.
+- TronGrid **mainnet has no `/wallet/estimateenergy`** ("does not support estimate energy"): estimates use
+  `triggerconstantcontract`, whose `energy_used` already **includes** `energy_penalty` (USDT 64,895 = 29,650 + 35,245,
+  same as receipts' `energy_usage_total`); never add the penalty again.
+- Fees of a run of txs from one sender: one estimate × N undercounts (the free 600 bandwidth covers only the first
+  one or two, then each tx burns its whole size); replay with `shared/feeRun.ts` `runFees`. A "send everything" TRX
+  transfer must be priced for its real amount (`sendAllAmount`: varint size of the amount; a few bytes decide
+  between free and ~0.27 TRX burned, else "balance is not sufficient").
 - TRC10 `asset_name` in txs is the token id hex encoded (`31303030363535` = `1000655`): use `trc10Id()`.
 - `triggerConstantContract` throws on revert and drops `constant_result`: `contract.ts` re-posts the encoded data to
   `wallet/triggerconstantcontract` to read the `Error(string)` reason.

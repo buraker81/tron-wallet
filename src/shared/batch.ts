@@ -194,13 +194,22 @@ export interface FeeShape {
  * not activated pays the activation fee on its first row only; later rows to it count as activated.
  * `activated[address]`: false = not activated, true / null / missing = treat as activated.
  */
-export function feeShapes(rows: BatchRow[], activated: Record<string, boolean | null | undefined>): FeeShape[] {
-  const shapes = new Map<string, FeeShape>()
+/** the shape key of every row, in row order (a new address is new only for its first row) */
+export function rowShapeKeys(rows: BatchRow[], activated: Record<string, boolean | null | undefined>): string[] {
   const activatedNow = new Set<string>()
-  rows.forEach((r, i) => {
+  return rows.map((r) => {
     const isNew = activated[r.address] === false && !activatedNow.has(r.address)
     activatedNow.add(r.address)
-    const key = `${r.asset}|${isNew ? 'n' : 'a'}`
+    return `${r.asset}|${isNew ? 'n' : 'a'}`
+  })
+}
+
+export function feeShapes(rows: BatchRow[], activated: Record<string, boolean | null | undefined>): FeeShape[] {
+  const shapes = new Map<string, FeeShape>()
+  const keys = rowShapeKeys(rows, activated)
+  rows.forEach((r, i) => {
+    const key = keys[i]
+    const isNew = key.endsWith('|n')
     const s = shapes.get(key)
     if (s) s.count++
     else shapes.set(key, { key, asset: r.asset, activated: !isNew, count: 1, sample: i })

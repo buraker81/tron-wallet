@@ -353,6 +353,10 @@ export interface FeeEstimate {
   fees: { label: string; trx: number }[]
   totalTrx: number
   warnings: string[]
+  /** the tx creates the receiving account (no free bandwidth for it) */
+  createsAccount?: boolean
+  /** chain prices the estimate used, for replaying a run of txs (shared/feeRun.ts) */
+  prices?: { bandwidthSun: number; energySun: number; createAccountBandwidthSun: number }
 }
 
 /** Tx type key used by the history filters, see shared/txtypes.ts (e.g. 'transfer', 'delegate', 'account-create'). */
