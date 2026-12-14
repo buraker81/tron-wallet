@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   DAY,
   EMPTY_FILTERS,
+  INCOMING_TOP_SENDERS,
   OTHER_TOKENS,
   applyFilters,
   cutSeries,
@@ -282,5 +283,71 @@ describe('sliced variants (same result as the one-shot functions)', () => {
     const xs = many(400).sort((a, b) => b.time - a.time)
     for (const days of [0, 1, 2, 30, 1000]) expect(inRangeSorted(xs, days, NOW)).toEqual(inRange(xs, days, NOW))
     expect(inRangeSorted([], 5, NOW)).toEqual([])
+  })
+})
+
+describe('deposit fees (burned by senders of incoming txs)', () => {
+  const USDT = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t'
+  const A = 'TAaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+  const B = 'TBbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+  const usdtIn = (txid: string, from: string, fee: number | undefined, p: Partial<HistoryItem> = {}) =>
+    item({
+      txid, kind: 'trc20', type: 'USDT transfer', direction: 'in', sign: 1, value: 10, unit: 'usdt', counterparty: from,
+      tokenContract: USDT, isUsdt: true,
+      ...(fee === undefined ? {} : { receipt: true, feeTrx: fee, fees: { ...ZERO_FEES, energy: fee }, energy: 64285, bandwidth: 345 }),
+      ...p
+    })
+  const trxIn = (txid: string, from: string, fee: number, value = 100) =>
+    item({ txid, direction: 'in', sign: 1, value, unit: 'trx', counterparty: from, feeTrx: fee, fees: { ...ZERO_FEES, bandwidth: fee }, bandwidth: 268 })
+
+  it('breaks the sender fees down per sender and per asset, once per txid, without unknown receipts', () => {
+    const inc = totals([
+      usdtIn('u1', A, 13.39),
+      usdtIn('u1', A, 13.39), // same tx twice (two feeds)
+      usdtIn('u2', A, 27.33, { time: NOW - DAY }),
+      usdtIn('u3', B, 0), // the sender used staked energy
+      usdtIn('u4', B, undefined), // no receipt yet
+      trxIn('t1', B, 0.268, 50),
+      item({ txid: 'd1', type: 'DelegateResource', kind: 'delegate', direction: 'in', counterparty: A }), // other incoming
+      item({ txid: 'o1', direction: 'out', paidByMe: true, feeTrx: 1, counterparty: A }) // ours: not a deposit
+    ]).incoming
+    expect(inc.txs).toBe(5)
+    expect(inc.unknown).toBe(1)
+    expect(inc.fee).toBeCloseTo(40.988)
+    expect(inc.zeroFee).toBe(2) // u3 and the delegation
+    expect(inc.max).toEqual({ txid: 'u2', fee: 27.33, time: NOW - DAY })
+    expect(inc.bySender.map((s) => [s.address, s.txs, +s.fee.toFixed(3)])).toEqual([
+      [A, 3, 40.72],
+      [B, 2, 0.268]
+    ])
+    expect(inc.byAsset.map((a) => [a.asset, a.unit, a.txs, +a.fee.toFixed(3), a.amount])).toEqual([
+      [USDT, 'usdt', 3, 40.72, 30],
+      ['trx', 'trx', 1, 0.268, 50],
+      ['other', '', 1, 0, 0]
+    ])
+    expect(inc.otherSenders).toEqual({ senders: 0, txs: 0, fee: 0 })
+  })
+
+  it('keeps the top senders and adds up the rest', () => {
+    const xs = Array.from({ length: INCOMING_TOP_SENDERS + 3 }, (_, i) => trxIn(`t${i}`, `TSender${String(i).padStart(2, '0')}`, i + 1))
+    const inc = totals(xs).incoming
+    expect(inc.bySender).toHaveLength(INCOMING_TOP_SENDERS)
+    expect(inc.bySender[0].fee).toBe(INCOMING_TOP_SENDERS + 3)
+    expect(inc.otherSenders).toEqual({ senders: 3, txs: 3, fee: 1 + 2 + 3 })
+  })
+
+  it('failed deposits count their fee but no amount', () => {
+    const inc = totals([usdtIn('f1', A, 5, { result: 'REVERT' })]).incoming
+    expect(inc.byAsset[0]).toMatchObject({ txs: 1, fee: 5, amount: 0 })
+  })
+
+  it('feeBuckets add the sender fees per day next to ours', () => {
+    const days = dayList(3, NOW)
+    const b = feeBuckets([usdtIn('u1', A, 13), usdtIn('u1', A, 13), usdtIn('u2', B, undefined), trxIn('t1', B, 0.5, 1), item({ paidByMe: true, feeTrx: 2, time: NOW - DAY })], days)
+    expect(b.map((x) => [x.start, x.fee, x.inFee, x.inTxs])).toEqual([
+      ['2026-06-13', 0, 0, 0],
+      ['2026-06-14', 2, 0, 0],
+      ['2026-06-15', 0, 13.5, 2]
+    ])
   })
 })

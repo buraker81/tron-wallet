@@ -164,7 +164,98 @@ export interface IncomingFees {
   activations: number
   /** incoming token transfers whose receipt isn't loaded yet (fees unknown) */
   unknown: number
+  /** deposits whose sender burned nothing (it used staked or free resources) */
+  zeroFee: number
+  /** the deposit with the largest sender fee */
+  max?: { txid: string; fee: number; time: number }
+  /** senders by fee burned, largest first (top INCOMING_TOP_SENDERS) */
+  bySender: SenderFees[]
+  /** the senders past the top list, together */
+  otherSenders: { senders: number; txs: number; fee: number }
+  /** per asset received: 'trx' (TRX transfers), a token contract / TRC10 id, or 'other' (other incoming txs) */
+  byAsset: AssetFees[]
 }
+
+export interface SenderFees {
+  address: string
+  txs: number
+  fee: number
+  energy: number
+  bandwidth: number
+}
+
+export interface AssetFees {
+  asset: string
+  unit: string
+  txs: number
+  fee: number
+  /** amount received (successful transfers) */
+  amount: number
+}
+
+export const INCOMING_TOP_SENDERS = 15
+
+/** one deposit with a known sender fee, as both history implementations see it */
+export interface IncomingRow {
+  txid: string
+  time: number
+  sender: string
+  asset: string
+  unit: string
+  amount: number
+  fee: number
+  energy: number
+  bandwidth: number
+}
+
+export const emptyIncoming = (): IncomingFees => ({
+  txs: 0, fee: 0, fees: { ...ZERO_FEES }, energy: 0, bandwidth: 0, activations: 0, unknown: 0,
+  zeroFee: 0, bySender: [], otherSenders: { senders: 0, txs: 0, fee: 0 }, byAsset: []
+})
+
+/**
+ * Per sender / per asset / largest deposit, shared by `totalsBuilder` (items) and `totalsAcc` (columns) so both give
+ * the same numbers: rows come in the same order and are added the same way. Totals and the fee split stay with the
+ * callers (they already add them).
+ */
+export function incomingBreakdown(): { add(r: IncomingRow): void; finish(inc: IncomingFees): void } {
+  const senders = new Map<string, SenderFees>()
+  const assets = new Map<string, AssetFees>()
+  let zeroFee = 0
+  let max: IncomingFees['max']
+  return {
+    add(r) {
+      if (!(r.fee > 0)) zeroFee++
+      if (r.fee > 0 && (!max || r.fee > max.fee)) max = { txid: r.txid, fee: r.fee, time: r.time }
+      let s = senders.get(r.sender)
+      if (!s) senders.set(r.sender, (s = { address: r.sender, txs: 0, fee: 0, energy: 0, bandwidth: 0 }))
+      s.txs++
+      s.fee += r.fee
+      s.energy += r.energy
+      s.bandwidth += r.bandwidth
+      let a = assets.get(r.asset)
+      if (!a) assets.set(r.asset, (a = { asset: r.asset, unit: r.unit, txs: 0, fee: 0, amount: 0 }))
+      a.txs++
+      a.fee += r.fee
+      a.amount += r.amount
+    },
+    finish(inc) {
+      const bySize = <T extends { fee: number; txs: number }>(key: (x: T) => string) => (x: T, y: T) =>
+        y.fee - x.fee || y.txs - x.txs || (key(x) < key(y) ? -1 : key(x) > key(y) ? 1 : 0)
+      const all = [...senders.values()].sort(bySize((x) => x.address))
+      inc.bySender = all.slice(0, INCOMING_TOP_SENDERS)
+      const rest = all.slice(INCOMING_TOP_SENDERS)
+      inc.otherSenders = { senders: rest.length, txs: rest.reduce((n, x) => n + x.txs, 0), fee: rest.reduce((n, x) => n + x.fee, 0) }
+      inc.byAsset = [...assets.values()].sort(bySize((x) => x.asset))
+      inc.zeroFee = zeroFee
+      inc.max = max
+    }
+  }
+}
+
+/** the asset key of an incoming row: token contract / TRC10 id, 'trx' for TRX transfers, else 'other' */
+export const incomingAsset = (tokenContract: string | undefined, type: string): string =>
+  tokenContract ?? (type === 'Transfer' ? 'trx' : 'other')
 
 export interface TokenFlow {
   contract: string
@@ -198,10 +289,11 @@ export function totalsBuilder(): { add(items: HistoryItem[]): void; result(): To
     usdtOut: 0,
     tokens: [],
     failed: 0,
-    incoming: { txs: 0, fee: 0, fees: { ...ZERO_FEES }, energy: 0, bandwidth: 0, activations: 0, unknown: 0 }
+    incoming: emptyIncoming()
   }
   const flows = new Map<string, TokenFlow>()
   const seenIn = new Set<string>()
+  const breakdown = incomingBreakdown()
   const add = (items: HistoryItem[]): void => {
     t.txs += items.length
     for (const x of items) {
@@ -216,6 +308,18 @@ export function totalsBuilder(): { add(items: HistoryItem[]): void; result(): To
           inc.energy += x.energy
           inc.bandwidth += x.bandwidth
           if (x.createdAccount) inc.activations++
+          const asset = incomingAsset(x.tokenContract, x.type)
+          breakdown.add({
+            txid: x.txid,
+            time: x.time,
+            sender: x.counterparty ?? '',
+            asset,
+            unit: asset === 'trx' ? 'trx' : x.unit ?? '',
+            amount: x.result === 'SUCCESS' && x.sign > 0 && x.value ? x.value : 0,
+            fee: x.feeTrx,
+            energy: x.energy,
+            bandwidth: x.bandwidth
+          })
         }
       }
       if (x.result !== 'SUCCESS') t.failed++
@@ -251,6 +355,7 @@ export function totalsBuilder(): { add(items: HistoryItem[]): void; result(): To
     add,
     result: () => {
       t.tokens = [...flows.values()]
+      breakdown.finish(t.incoming)
       return t
     }
   }
@@ -312,21 +417,35 @@ export interface FeeBucket {
   fee: number
   fees: FeeSplit
   txs: number
+  /** fees burned by the senders of incoming txs (once per txid, receipt known) */
+  inFee: number
+  inTxs: number
 }
 
-/** Fees this address paid, per day (ranges up to 120 days) or per week (longer ranges). */
+/** Fees this address paid and fees the senders of its incoming txs burned, per day (ranges up to 120 days) or per week. */
 export function feeBuckets(items: HistoryItem[], days: string[]): FeeBucket[] {
   const weekly = days.length > 120
   const size = weekly ? 7 : 1
   const buckets: FeeBucket[] = []
   const index = new Map<string, FeeBucket>()
   for (let i = 0; i < days.length; i += size) {
-    const b: FeeBucket = { key: days[i], start: days[i], fee: 0, fees: { ...ZERO_FEES }, txs: 0 }
+    const b: FeeBucket = { key: days[i], start: days[i], fee: 0, fees: { ...ZERO_FEES }, txs: 0, inFee: 0, inTxs: 0 }
     buckets.push(b)
     for (let j = i; j < Math.min(i + size, days.length); j++) index.set(days[j], b)
   }
+  const seenIn = new Set<string>()
   for (const x of items) {
-    if (!x.paidByMe) continue
+    if (!x.paidByMe) {
+      // same rule as the incoming totals: once per txid, token transfers only with a receipt
+      if (x.direction !== 'in' || seenIn.has(x.txid)) continue
+      seenIn.add(x.txid)
+      if (x.kind === 'trc20' && !x.receipt) continue
+      const b = index.get(dayKey(x.time))
+      if (!b) continue
+      b.inFee += x.feeTrx
+      b.inTxs++
+      continue
+    }
     const b = index.get(dayKey(x.time))
     if (!b) continue
     b.fee += x.feeTrx

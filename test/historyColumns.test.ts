@@ -284,7 +284,14 @@ describe('columnar history index', () => {
           expect(s.buckets).toEqual(feeBuckets(want, list))
           expect(s.counts).toEqual([...kindCounts(ranged)])
         }
-        expect(runSync(rangeTotalsSteps(m.cols, v, NOW - days * DAY, 50))).toEqual(totals(ranged))
+        const all = runSync(rangeTotalsSteps(m.cols, v, NOW - days * DAY, 50))
+        expect(all).toEqual(totals(ranged))
+        // the fixture has deposits with sender fees, so the breakdown is compared on real data
+        if (days === 1000) {
+          expect(all.incoming.bySender.length).toBeGreaterThan(1)
+          expect(all.incoming.byAsset.length).toBeGreaterThan(1)
+          expect(all.incoming.max).toBeDefined()
+        }
       })
     }
 

@@ -203,7 +203,14 @@ The `migrate` tab moves an account to new keys in one of two ways:
     count, contract type, new-account transfer) using the network's current fee parameters
   - **totals**: energy and bandwidth used, failed txs, TRX and USDT in / out / net; with a token filter, also in /
     out / net of the selected token (or of each unlisted token)
-  - **fees per day** (per week for ranges over 120 days) bar chart
+  - **deposits · fees burned by senders**: what the senders of incoming txs paid to send them (their cost, not
+    yours): total, deposits with a known fee, average per deposit, the largest one (opens it in tx lookup), deposits
+    sent without burning anything (the sender used staked or free resources), split by cause, a table **per asset**
+    (TRX, each token, other incoming txs: deposits, amount received, fees, average) and **per sender** (top 15 plus
+    the rest; a click lists that sender's deposits). Token deposits count once their receipt is read; a sync reads
+    300, *load all* keeps going until every pending one is read (~3 per second on keyless mainnet)
+  - **fees per day** (per week for ranges over 120 days) bar chart: fees paid by this address, or fees burned by the
+    senders of its deposits
   - **filters**: one chip per tx type with counts (trx transfer, account create, trc20 transfer, contract call,
     stake, unstake, cancel unstakes, withdraw unstaked, delegate, undelegate, vote, claim rewards, permission update,
     …), direction, result, token (all / one listed token / other tokens = transfers of tokens not in the list),
@@ -442,7 +449,8 @@ The `insights` tab works on the cached history (sync it in `history` first) and 
   runway, reclaimable delegations.
 - **Incoming fees**: what the senders of incoming txs burned (bandwidth / energy / activation). Incoming TRC20
   transfers need their receipt; they are read in the background after each sync (budgeted, stored in
-  `cache.sqlite`). The history fee column shows the sender's fee in italics.
+  `cache.sqlite`). The history fee column shows the sender's fee in italics; the history tab breaks them down per
+  sender, per asset and per day.
 - **Anomalies**: address poisoning (lookalike of an address you own or paid, same first 3 / last 4 characters),
   zero-value token transfers by third parties, fake tokens (listed symbol, other contract), dust, large outflows
   (vs your median), sweeper pattern (funds leave right after arriving), bursts, odd hours, high fees, failed txs

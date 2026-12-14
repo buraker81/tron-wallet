@@ -30,6 +30,7 @@ import { RENTAL_CONTRACTS, prepay, type RentalInfo, type RentalOrder, type Renta
 import type { Contact, ContactInput, ContactState, RecurringState } from '../../shared/types'
 import { diffContacts, normalizeTags, parseContactsFile, selectable, type ImportRow } from '../../shared/contactsIo'
 import { formatUnits, parseTxRef, type TxLookup } from '../../shared/txlookup'
+import { ZERO_FEES } from '../../shared/txtypes'
 import { applyFilters, cutSeries, dayList, feeBuckets, inRange, kindCounts, mergeFeeds, tokenSeries, totals } from '../../shared/historyData'
 
 const MOCK_REWARD_PARAMS = [
@@ -491,6 +492,28 @@ for (const x of mockAll) if (x.type === 'UnfreezeBalanceV2') x.kind = 'unstake'
   // W18: incoming USDT from a blacklisted sender (same address as MOCK_BLACKLISTED, defined further down)
   mockTrc20.push(base({ time: t - 3600e3, type: 'USDT transfer', kind: 'trc20', direction: 'in', sign: 1, value: 75, unit: 'usdt', amount: '75 usdt', counterparty: 'TBad' + 'B'.repeat(30), paidByMe: false, isUsdt: true, tokenContract: USDT, bandwidth: 0 }))
   for (const x of mockTrc20) if (x.direction === 'in' && rnd() < 0.7) Object.assign(x, { receipt: true, feeTrx: 13.39, fees: { ...x.fees, energy: 13.0455, bandwidth: 0.345 }, energy: 64285, bandwidth: 345 })
+  // deposit fee summary: USDT deposits from many senders (more than the top list), some paid with staked energy
+  // (nothing burned), a few to-a-new-holder sized, some without a receipt yet; TRX deposits burning bandwidth
+  const payers = Array.from({ length: 19 }, (_, i) => `TDep${String(i).padStart(2, '0')}${'d'.repeat(28)}`)
+  for (let i = 0; i < 46; i++) {
+    const time = Date.now() - Math.floor(rnd() * 80 * 864e5)
+    const from = payers[Math.floor(rnd() * rnd() * payers.length)]
+    const v = Math.round(rnd() * 400 * 100) / 100 + 5
+    const r = rnd()
+    const known = r < 0.85
+    const fee = r < 0.2 ? 0 : r < 0.3 ? 27.3285 : 13.39
+    mockTrc20.push(base({
+      time, type: 'USDT transfer', kind: 'trc20', direction: 'in', sign: 1, value: v, unit: 'usdt', amount: `${v} usdt`,
+      counterparty: from, paidByMe: false, isUsdt: true, tokenContract: USDT, bandwidth: 0,
+      ...(known ? { receipt: true, feeTrx: fee, fees: { ...ZERO_FEES, energy: Math.max(0, fee - 0.345), bandwidth: fee ? 0.345 : 0 }, energy: fee > 20 ? 130285 : 64285, bandwidth: 345 } : {})
+    }))
+  }
+  for (let i = 0; i < 12; i++) {
+    const time = Date.now() - Math.floor(rnd() * 60 * 864e5)
+    const v = Math.round(rnd() * 300) + 10
+    const burn = rnd() < 0.6
+    mockAll.push(base({ time, type: 'Transfer', kind: 'transfer', direction: 'in', sign: 1, value: v, unit: 'trx', amount: `${v} trx`, counterparty: payers[i % 5], paidByMe: false, feeTrx: burn ? 0.268 : 0, fees: { ...ZERO_FEES, bandwidth: burn ? 0.268 : 0 }, bandwidth: 268 }))
+  }
 }
 mockAll.sort((a, b) => b.time - a.time)
 const mockAnomalies = (params?: any) =>
@@ -1214,7 +1237,13 @@ export function installMockApi() {
     },
     accountingExport: (_a: string, r: { from: string; to: string }) =>
       wait({ path: `/Users/you/Documents/tron-wallet-accounting-${r.from}-${r.to}.csv`, summaryPath: `/Users/you/Documents/tron-wallet-accounting-${r.from}-${r.to}-summary.csv`, rows: 42 }),
-    historySync: () => wait([], 1200),
+    historySync: (_a: string, opts?: { allReceipts?: boolean }) => {
+      // "load all receipts": every incoming token transfer gets its sender fee
+      if (opts?.allReceipts)
+        for (const x of mockTrc20)
+          if (x.direction === 'in' && !x.receipt) Object.assign(x, { receipt: true, feeTrx: 13.39, fees: { ...ZERO_FEES, energy: 13.045, bandwidth: 0.345 }, energy: 64285, bandwidth: 345 })
+      return wait([], opts?.allReceipts ? 2000 : 1200)
+    },
     historyStop: () => wait(undefined),
     historyClear: () => wait(undefined),
     onHistoryProgress: () => () => {},

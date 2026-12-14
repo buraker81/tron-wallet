@@ -534,3 +534,38 @@ test('settings diagnostics: live numbers, copy report without addresses, reset, 
   expect(await calls()).toBe(closed)
   expect(errors).toEqual([])
 })
+
+test('history: deposit fees per sender / asset, sender filter, load all receipts, chart toggle', async ({ page }) => {
+  const errors = await open(page)
+  await page.locator('nav[aria-label="tab groups"] button').nth(3).click()
+  await page.locator('nav[aria-label="tabs"] button', { hasText: 'history' }).click()
+  const panel = page.locator('.deposits-panel')
+  await expect(panel).toBeVisible()
+  const total = panel.locator('.panel-head .big')
+  const before = await total.textContent()
+  await expect(panel.getByRole('table', { name: 'deposit fees by asset' }).locator('tbody tr', { hasText: 'usdt' }).first()).toBeVisible()
+  const senders = panel.getByRole('table', { name: 'deposit fees by sender' })
+  await expect(senders.locator('tbody tr')).toHaveCount(16) // the top list + "other senders"
+  // addresses keep their case
+  await expect(senders.locator('tbody tr').first().getByRole('button')).toHaveText(/^T[A-Z]/)
+
+  // a sender: the tx table lists its deposits and the panel only counts them
+  await senders.locator('tbody tr').first().getByRole('button').click()
+  await expect(page.getByRole('textbox', { name: 'search history' })).toHaveValue(/^T/)
+  await expect(senders.locator('tbody tr')).toHaveCount(1)
+  await page.getByRole('textbox', { name: 'search history' }).fill('')
+  await page.getByRole('group', { name: 'direction' }).getByRole('button', { name: 'all' }).click()
+  await expect(total).toHaveText(before!)
+
+  // receipts still pending: load them all, the total grows and the line goes away
+  const pending = panel.locator('.deposits-pending')
+  await expect(pending).toContainText('without a receipt yet')
+  await pending.getByRole('button', { name: /load all/ }).click()
+  await expect(pending).toBeHidden({ timeout: 10_000 })
+  await expect(total).not.toHaveText(before!)
+
+  // the per-day chart switches to the fees burned by senders
+  await page.getByRole('group', { name: 'fees of' }).getByRole('button', { name: 'burned by senders' }).click()
+  await expect(page.getByText('incoming txs, fees their senders burned')).toBeVisible()
+  expect(errors.filter((e) => !/Failed to load resource|favicon/i.test(e))).toEqual([])
+})

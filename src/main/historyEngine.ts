@@ -383,14 +383,19 @@ async function syncFeed(network: string, address: string, feed: Feed, job: { sto
 const REUSE_SYNC_MS = 5_000
 const finished = new Map<string, number>()
 
-/** Fetch new rows and continue the backfill for every feed. Concurrent calls for the same account share one run. */
-export function syncHistory(address: string): Promise<HistoryFeedStatus[]> {
+/**
+ * Fetch new rows and continue the backfill for every feed. Concurrent calls for the same account share one run.
+ * `allReceipts`: keep reading receipts of incoming token transfers until none is left (not just one batch).
+ */
+export function syncHistory(address: string, opts?: { allReceipts?: boolean }): Promise<HistoryFeedStatus[]> {
   const network = getNetwork()
   const key = `${network}:${address}`
   const existing = running.get(key)
-  if (existing) return existing.done
+  const all = !!opts?.allReceipts
+  // a plain sync shares the running one; "load all receipts" waits for it, then runs with the flag
+  if (existing) return all ? existing.done.catch(() => undefined).then(() => syncHistory(address, opts)) : existing.done
   const doneAt = finished.get(key)
-  if (doneAt !== undefined && Date.now() - doneAt < REUSE_SYNC_MS) {
+  if (!all && doneAt !== undefined && Date.now() - doneAt < REUSE_SYNC_MS) {
     host().saved('history-sync')
     return Promise.resolve(FEEDS.map((f) => state(network, address, f)))
   }
@@ -401,7 +406,7 @@ export function syncHistory(address: string): Promise<HistoryFeedStatus[]> {
         if (job.stop) break
         await syncFeed(network, address, feed, job)
       }
-      if (!job.stop) await enrichIncoming(network, address, job).catch(() => undefined)
+      if (!job.stop) await enrichIncoming(network, address, job, all).catch(() => undefined)
       if (!job.stop) await enrichBlacklist(network, address, job).catch(() => undefined)
       if (!job.stop) finished.set(key, Date.now())
       return FEEDS.map((f) => state(network, address, f))
@@ -582,26 +587,46 @@ const RECEIPT_BUDGET = 300
 
 /**
  * Read the receipts of incoming token transfers (newest first, budgeted) so the fees their senders burned are known.
- * Stored per network; applied to the in-memory index as they arrive.
+ * Stored per network; applied to the in-memory index as they arrive. `all`: batch after batch until none is left
+ * (a tx the node doesn't know is tried once per run, so the loop ends).
  */
-async function enrichIncoming(network: string, address: string, job: { stop: boolean }): Promise<void> {
+async function enrichIncoming(network: string, address: string, job: { stop: boolean }, all = false): Promise<void> {
   const acc = await account(network, address)
   const c = acc.cols
-  const todo: string[] = []
-  const seen = new Set<number>()
-  // the incoming transfers without a receipt, newest first (stable: insertion order on ties, as before)
-  const pending: number[] = []
-  for (let r = 0; r < c.n; r++) if (c.flags[r] & F_TOKEN && c.isIncoming(r) && !(c.flags[r] & F_RECEIPT)) pending.push(r)
-  for (const r of await sliced(sortStable(pending, (a, b) => c.time[b] - c.time[a]))) {
-    const tid = c.tx[r]
-    if (seen.has(tid)) continue
-    seen.add(tid)
-    todo.push(c.txids.str(tid))
-    if (todo.length >= RECEIPT_BUDGET) break
-  }
   const ins = open().prepare(
     'INSERT OR REPLACE INTO receipts (network, txid, fee, net_fee, energy_fee, energy, bandwidth) VALUES (?, ?, ?, ?, ?, ?, ?)'
   )
+  const tried = new Set<number>()
+  let done = 0
+  for (;;) {
+    const todo: string[] = []
+    // the incoming transfers without a receipt, newest first (stable: insertion order on ties, as before)
+    const pending: number[] = []
+    for (let r = 0; r < c.n; r++) if (c.flags[r] & F_TOKEN && c.isIncoming(r) && !(c.flags[r] & F_RECEIPT)) pending.push(r)
+    for (const r of await sliced(sortStable(pending, (a, b) => c.time[b] - c.time[a]))) {
+      const tid = c.tx[r]
+      if (tried.has(tid)) continue
+      tried.add(tid)
+      todo.push(c.txids.str(tid))
+      if (todo.length >= RECEIPT_BUDGET) break
+    }
+    done += await readReceipts(network, address, c, acc, ins, todo, job, done)
+    if (!all || job.stop || getNetwork() !== network || todo.length < RECEIPT_BUDGET) break
+  }
+  if (done) progress(address, network, 'receipts', done, 'older')
+}
+
+/** one batch of receipts; returns how many were stored */
+async function readReceipts(
+  network: string,
+  address: string,
+  c: Awaited<ReturnType<typeof account>>['cols'],
+  acc: Awaited<ReturnType<typeof account>>,
+  ins: ReturnType<ReturnType<typeof open>['prepare']>,
+  todo: string[],
+  job: { stop: boolean },
+  before: number
+): Promise<number> {
   let done = 0
   for (const txid of todo) {
     if (job.stop || getNetwork() !== network) break
@@ -619,9 +644,9 @@ async function enrichIncoming(network: string, address: string, job: { stop: boo
     if (tid >= 0) for (const row of c.tokenRows(tid)) if (c.isIncoming(row) && !(c.flags[row] & F_RECEIPT)) c.patchReceipt(row, r)
     acc.anomaliesStale = true // the sync keeps serving the previous flags until it ends (see accountAnomalies)
     done++
-    if (done % 10 === 0) progress(address, network, 'receipts', done, 'older')
+    if ((before + done) % 10 === 0) progress(address, network, 'receipts', before + done, 'older')
   }
-  if (done) progress(address, network, 'receipts', done, 'older')
+  return done
 }
 
 /** distinct counterparties of incoming USDT transfers (newest first), own keys excluded; cached per index version */

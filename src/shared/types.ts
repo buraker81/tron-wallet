@@ -950,7 +950,8 @@ export interface Api {
   /** one page of cached history plus totals / chart data for the range and filters (instant, from the cache) */
   historyQuery(address: string, q: HistoryQuery): Promise<HistoryQueryResult>
   /** fetch new txs and continue loading older ones; resolves when done */
-  historySync(address: string): Promise<HistoryFeedStatus[]>
+  /** `allReceipts`: read every pending incoming-transfer receipt, not one batch (deposit fee summary) */
+  historySync(address: string, opts?: { allReceipts?: boolean }): Promise<HistoryFeedStatus[]>
   historyStop(address: string): Promise<void>
   historyClear(address: string): Promise<void>
   onHistoryProgress(cb: (p: HistoryProgress) => void): () => void

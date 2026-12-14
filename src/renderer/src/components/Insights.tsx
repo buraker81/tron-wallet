@@ -221,6 +221,11 @@ export function Insights({
             <span className="big">{fmt(inc.fee, 4)} trx</span>
             <span className="spacer" />
             <span className="muted small">last {advice!.windowDays} days</span>
+            {onTab && (
+              <button className="link" onClick={() => onTab('history')} title="per sender, per asset and per day in the history tab">
+                details in history →
+              </button>
+            )}
           </div>
           <dl className="kv">
             <div className="kv-row">

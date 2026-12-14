@@ -14,7 +14,7 @@
  */
 import type { Counterparty, CounterpartyFlow, CounterpartySort, HistoryItem } from './types'
 import { ZERO_FEES, type FeeSplit } from './txtypes'
-import { OTHER_TOKENS, DAY, type FeeBucket, type Filters, type Totals, type TokenFlow, type SeriesPoint } from './historyData'
+import { OTHER_TOKENS, DAY, emptyIncoming, incomingAsset, incomingBreakdown, type FeeBucket, type Filters, type Totals, type TokenFlow, type SeriesPoint } from './historyData'
 import type { AnomalyInput } from './anomaly'
 import type { Steps } from './chunked'
 
@@ -838,11 +838,14 @@ const emptyTotals = (): Totals => ({
   usdtOut: 0,
   tokens: [],
   failed: 0,
-  incoming: { txs: 0, fee: 0, fees: { ...ZERO_FEES }, energy: 0, bandwidth: 0, activations: 0, unknown: 0 }
+  incoming: emptyIncoming()
 })
 
-/** Totals accumulator over merged rows (same numbers and order of additions as totalsBuilder). */
-export function totalsAcc(c: HistoryColumns): { add(b: number, o: number): void; result(): Totals } {
+/**
+ * Totals accumulator over merged rows (same numbers and order of additions as totalsBuilder). `add` returns the
+ * sender fee when the row counts as an incoming tx with a known fee (once per txid), else -1 (for the fee buckets).
+ */
+export function totalsAcc(c: HistoryColumns): { add(b: number, o: number): number; result(): Totals } {
   const t = emptyTotals()
   const flows = new Map<string, TokenFlow>()
   const seenIn = new Uint8Array(c.txids.n)
@@ -851,9 +854,11 @@ export function totalsAcc(c: HistoryColumns): { add(b: number, o: number): void;
   const feeTxs = t.feeTxs as unknown as Record<string, number>
   const inc = t.incoming
   const incFees = inc.fees as unknown as Record<string, number>
+  const breakdown = incomingBreakdown()
   return {
     add(b, o) {
       const s = o >= 0 ? o : b
+      let inFee = -1
       t.txs++
       const fb = c.flags[b]
       const ref = c.feeRef[b]
@@ -863,14 +868,32 @@ export function totalsAcc(c: HistoryColumns): { add(b: number, o: number): void;
         if ((o >= 0 || c.kind[b] === TRC20) && !(fb & F_RECEIPT)) inc.unknown++
         else {
           inc.txs++
+          const fee = ref >= 0 ? c.fees[ref * 8] : 0
           if (ref >= 0) {
             const off = ref * 8
             inc.fee += c.fees[off]
             for (let k = 0; k < NF; k++) incFees[FEE_KEYS[k]] += c.fees[off + 1 + k]
           }
-          inc.energy += c.energyOf(b)
-          inc.bandwidth += c.bandwidthOf(b)
+          const energy = c.energyOf(b)
+          const bandwidth = c.bandwidthOf(b)
+          inc.energy += energy
+          inc.bandwidth += bandwidth
           if (fb & F_CREATED) inc.activations++
+          const tok = c.token[s]
+          const asset = incomingAsset(tok >= 0 ? c.strings.list[tok] : undefined, c.str(c.type[s]) ?? '')
+          const v = c.value[s]
+          breakdown.add({
+            txid: c.txid(b),
+            time: c.time[b],
+            sender: c.str(c.cp[s]) ?? '',
+            asset,
+            unit: asset === 'trx' ? 'trx' : c.str(c.unit[s]) ?? '',
+            amount: c.result[b] === SUCCESS && c.sign[s] > 0 && v ? v : 0,
+            fee,
+            energy,
+            bandwidth
+          })
+          inFee = fee
         }
       }
       if (c.result[b] !== SUCCESS) t.failed++
@@ -890,7 +913,7 @@ export function totalsAcc(c: HistoryColumns): { add(b: number, o: number): void;
         t.bandwidth += c.bandwidthOf(b)
       }
       const value = c.value[s]
-      if (c.result[b] !== SUCCESS || !value) return
+      if (c.result[b] !== SUCCESS || !value) return inFee
       const sign = c.sign[s]
       if (c.type[s] === transferType && transferType >= 0) {
         if (sign > 0) t.trxIn += value
@@ -908,9 +931,11 @@ export function totalsAcc(c: HistoryColumns): { add(b: number, o: number): void;
         if (sign > 0) fl.in += value
         else fl.out += value
       }
+      return inFee
     },
     result() {
       t.tokens = [...flows.values()]
+      breakdown.finish(inc)
       return t
     }
   }
@@ -923,7 +948,7 @@ function bucketsFor(days: string[], dayNums: number[]): { buckets: FeeBucket[]; 
   const buckets: FeeBucket[] = []
   const index = new Map<number, number>()
   for (let i = 0; i < days.length; i += size) {
-    buckets.push({ key: days[i], start: days[i], fee: 0, fees: { ...ZERO_FEES }, txs: 0 })
+    buckets.push({ key: days[i], start: days[i], fee: 0, fees: { ...ZERO_FEES }, txs: 0, inFee: 0, inTxs: 0 })
     for (let j = i; j < Math.min(i + size, days.length); j++) index.set(dayNums[j], buckets.length - 1)
   }
   return { buckets, index }
@@ -951,7 +976,14 @@ export function* scanQuerySteps(c: HistoryColumns, v: MergedView, inp: ScanInput
     kindN.set(k, (kindN.get(k) ?? 0) + 1)
     if (!filter || filter(b, o)) {
       filtered[total++] = i
-      tot.add(b, o)
+      const inFee = tot.add(b, o)
+      if (inFee >= 0) {
+        const bi = index.get(Math.floor(time[b] / DAY))
+        if (bi !== undefined) {
+          buckets[bi].inFee += inFee
+          buckets[bi].inTxs++
+        }
+      }
       if (c.flags[b] & F_PAID) {
         const bi = index.get(Math.floor(time[b] / DAY))
         if (bi !== undefined) {

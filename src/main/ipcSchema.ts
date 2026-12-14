@@ -469,7 +469,7 @@ export const IPC_SCHEMAS: Record<string, ArgsSchema> = {
   portfolioHistory: [oneOf('30d', '90d', '1y'), bool],
   accountingPreview: [A, accountingRange],
   accountingExport: [A, accountingRange],
-  historySync: [A],
+  historySync: [A, optional(obj({ allReceipts: optional(bool) }))],
   historyStop: [A],
   historyClear: [A],
   balanceHistory: [A, num({ int: true, min: 1, max: 36500 })],

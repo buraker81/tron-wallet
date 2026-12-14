@@ -201,7 +201,9 @@ per network in `shared/rental.ts`), UI primitives `Section` / `Actions` / `Addr`
 `--s1..--s6` (ADR 0036: use them in new UI), invoices (`invoices.ts`), accounting export (`accounting.ts`,
 `priceHistory.ts`: Binance + CoinGecko, token + date only), address groups (`groups` tab: create up to 200 HD
 addresses per step, distribute random amounts, sweep with gas top-ups or lent staked energy (ADR 0050), members
-CSV export with a column picker, one-dialog mainnet approval; ADR 0049), live receipts / history at the latest block.
+CSV export with a column picker, one-dialog mainnet approval; ADR 0049), live receipts / history at the latest block,
+deposit fee summary (history: fees burned by senders per sender / asset / day, `incomingBreakdown` shared by both
+totals implementations; `historySync(addr, { allReceipts })` reads every pending receipt).
 
 ## Goals / open items
 

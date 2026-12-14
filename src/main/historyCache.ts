@@ -164,9 +164,9 @@ async function call<T>(method: string, args: unknown[], full = false, stream = f
 // ---------- the history API (same signatures as the in-process engine) ----------
 
 /** Fetch new rows and continue the backfill for every feed. Concurrent calls for the same account share one run. */
-export function syncHistory(address: string): Promise<HistoryFeedStatus[]> {
+export function syncHistory(address: string, opts?: { allReceipts?: boolean }): Promise<HistoryFeedStatus[]> {
   clearStopped(getNetwork(), address)
-  return call('syncHistory', [address], true)
+  return call('syncHistory', opts ? [address, opts] : [address], true)
 }
 
 export async function stopHistorySync(address: string): Promise<void> {

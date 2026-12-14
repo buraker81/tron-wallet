@@ -17,6 +17,7 @@ import type {
 import { Status, TxContext, fmt, fmtTimeShort, short } from '../ui'
 import { Bars, LineChart } from './history/charts'
 import { AccountingExport } from './AccountingExport'
+import { Deposits } from './history/Deposits'
 import { FEE_PARTS, typeLabel, typeOrder, type FeeSplit } from '../../../shared/txtypes'
 import { buildLabels } from '../../../shared/labels'
 import {
@@ -49,6 +50,8 @@ function useHistory(
   const [res, setRes] = useState<HistoryQueryResult>()
   const [syncing, setSyncing] = useState(false)
   const [added, setAdded] = useState({ new: 0, older: 0 })
+  /** "load all receipts" running, and receipts read so far */
+  const [receipts, setReceipts] = useState({ running: false, done: 0 })
   const [error, setError] = useState<string>()
   const current = useRef(`${network}:${address}`)
   current.current = `${network}:${address}`
@@ -66,18 +69,20 @@ function useHistory(
     }
   }
 
-  const sync = async () => {
+  const sync = async (opts?: { allReceipts?: boolean }) => {
     const key = `${network}:${address}`
     setSyncing(true)
     setError(undefined)
     setAdded({ new: 0, older: 0 })
+    if (opts?.allReceipts) setReceipts({ running: true, done: 0 })
     try {
-      await window.api.historySync(address)
+      await window.api.historySync(address, opts)
     } catch (e: any) {
       if (current.current === key) setError(e.message)
     } finally {
       if (current.current === key) {
         setSyncing(false)
+        if (opts?.allReceipts) setReceipts((r) => ({ ...r, running: false }))
         await load()
       }
     }
@@ -86,7 +91,7 @@ function useHistory(
   // new account / network: show the cache, then sync
   useEffect(() => {
     setRes(undefined)
-    load().then(sync)
+    load().then(() => sync())
   }, [address, network])
 
   // range / filters / page changed: re-query (search is debounced by the caller)
@@ -105,7 +110,8 @@ function useHistory(
     let timer: ReturnType<typeof setTimeout> | undefined
     const off = window.api.onHistoryProgress((p) => {
       if (p.address !== address || p.network !== network) return
-      setAdded((a) => ({ ...a, [p.phase]: Math.max(a[p.phase], p.added) }))
+      if (p.feed === 'receipts') setReceipts((r) => (r.running ? { ...r, done: Math.max(r.done, p.added) } : r))
+      else setAdded((a) => ({ ...a, [p.phase]: Math.max(a[p.phase], p.added) }))
       timer ??= setTimeout(() => {
         timer = undefined
         load()
@@ -148,7 +154,7 @@ function useHistory(
     const off = window.api.onLiveActivity((hits) => {
       if (!hits.some((x) => x.address === address && x.network === network)) return
       if (timer) clearTimeout(timer)
-      timer = setTimeout(() => syncRef.current(), HISTORY_SYNC_DELAYS_MS[0])
+      timer = setTimeout(() => void syncRef.current(), HISTORY_SYNC_DELAYS_MS[0])
     })
     return () => {
       off()
@@ -163,7 +169,7 @@ function useHistory(
     const off = onOwnTx((t) => {
       if (t.network !== network || (t.addresses.length && !t.addresses.includes(address))) return
       timers.splice(0).forEach(clearTimeout)
-      for (const ms of HISTORY_SYNC_DELAYS_MS) timers.push(setTimeout(() => syncRef.current(), ms))
+      for (const ms of HISTORY_SYNC_DELAYS_MS) timers.push(setTimeout(() => void syncRef.current(), ms))
     })
     return () => {
       off()
@@ -175,9 +181,11 @@ function useHistory(
     res,
     syncing,
     added,
+    receipts,
     error,
     reloading,
-    sync,
+    sync: () => sync(),
+    loadAllReceipts: () => sync({ allReceipts: true }),
     stop: () => window.api.historyStop(address),
     clear: async () => {
       await window.api.historyClear(address)
@@ -206,6 +214,8 @@ export function History({ from, keys, network, balances, onLookup, request }: {
   const [page, setPage] = useState(0)
   const [explorer, setExplorer] = useState('')
   const [accounting, setAccounting] = useState(false)
+  /** fee chart: fees burned by the senders of incoming txs instead of this address's */
+  const [senderFees, setSenderFees] = useState(false)
   const [trxDaily, setTrxDaily] = useState<{ points: BalancePoint[]; source: string; error?: string }>()
   const days = RANGES.find((r) => r.id === range)!.days
 
@@ -304,6 +314,8 @@ export function History({ from, keys, network, balances, onLookup, request }: {
   const first = points[0]?.value ?? 0
   const last = points[points.length - 1]?.value ?? 0
   const change = last - first
+
+  const filtersOn = filters.kinds.length > 0 || !!filters.token || filters.direction !== 'all' || filters.result !== 'all' || !!filters.search.trim()
 
   const toggleKind = (k: HistoryKind) =>
     setFilters((f) => ({ ...f, kinds: f.kinds.includes(k) ? f.kinds.filter((x) => x !== k) : [...f.kinds, k] }))
@@ -435,6 +447,18 @@ export function History({ from, keys, network, balances, onLookup, request }: {
 
       {/* totals */}
       <FeesPanel t={t} />
+      <Deposits
+        inc={t.incoming}
+        labels={labels}
+        symbolOf={symbolOf}
+        receipts={{ ...h.receipts, loadAll: () => void h.loadAllReceipts() }}
+        onSender={(a) => {
+          setSearch(a)
+          setFilters((f) => ({ ...f, search: a, direction: 'in' }))
+        }}
+        onShowDeposits={() => setFilters((f) => ({ ...f, direction: 'in' }))}
+        onLookup={onLookup}
+      />
       <section className="totals">
         <div className="panel">
           <div className="panel-title">resources used</div>
@@ -474,10 +498,21 @@ export function History({ from, keys, network, balances, onLookup, request }: {
         <div className="panel-head">
           <span className="panel-title">fees burned per {weekly ? 'week' : 'day'}</span>
           <span className="spacer" />
-          <span className="muted small">txs sent by this address{filters.kinds.length ? ', filtered' : ''}</span>
+          <div className="seg" role="group" aria-label="fees of">
+            <button className={!senderFees ? 'on' : ''} aria-pressed={!senderFees} onClick={() => setSenderFees(false)}>
+              paid by this address
+            </button>
+            <button className={senderFees ? 'on' : ''} aria-pressed={senderFees} onClick={() => setSenderFees(true)}>
+              burned by senders
+            </button>
+          </div>
+          <span className="muted small">
+            {senderFees ? 'incoming txs, fees their senders burned' : 'txs sent by this address'}
+            {filtersOn ? ', filtered' : ''}
+          </span>
         </div>
         <Bars
-          buckets={buckets.map((b) => ({ key: b.key, start: b.start, value: b.fee }))}
+          buckets={buckets.map((b) => ({ key: b.key, start: b.start, value: senderFees ? b.inFee : b.fee }))}
           label="fees burned per period"
           tip={(i) => {
             const b = buckets[i]
@@ -487,13 +522,22 @@ export function History({ from, keys, network, balances, onLookup, request }: {
                   {weekly ? 'week of ' : ''}
                   {b.start}
                 </div>
-                <b>{fmt(b.fee, 4)} trx</b>
-                {feeLines(b.fees).map(([label, v]) => (
-                  <div key={label} className="muted">
-                    {label} {fmt(v, 4)}
-                  </div>
-                ))}
-                <div className="muted">{b.txs} txs</div>
+                {senderFees ? (
+                  <>
+                    <b>{fmt(b.inFee, 4)} trx</b>
+                    <div className="muted">{b.inTxs} deposits, burned by their senders</div>
+                  </>
+                ) : (
+                  <>
+                    <b>{fmt(b.fee, 4)} trx</b>
+                    {feeLines(b.fees).map(([label, v]) => (
+                      <div key={label} className="muted">
+                        {label} {fmt(v, 4)}
+                      </div>
+                    ))}
+                    <div className="muted">{b.txs} txs</div>
+                  </>
+                )}
               </>
             )
           }}
@@ -766,27 +810,6 @@ function FeesPanel({ t }: { t: Totals }) {
         <span className="muted small">{fmt(t.fee - shortage, 4)} trx</span>
       </div>
       {fixed.filter((k) => k !== 'other' || t.fees.other > 0).map((k) => row(k, true))}
-      {t.incoming && (t.incoming.txs > 0 || t.incoming.unknown > 0) && (
-        <>
-          <div className="fee-group" title="TRX the senders of incoming txs burned (not your cost)">
-            <span className="fee-group-title">burned by senders of incoming txs</span>
-            <span className="muted small">
-              {fmt(t.incoming.fee, 4)} trx · {fmt(t.incoming.txs, 0)} txs
-              {t.incoming.unknown > 0 && ` · ${fmt(t.incoming.unknown, 0)} token transfers without receipt yet`}
-            </span>
-          </div>
-          {feeLines(t.incoming.fees).map(([l, v]) => (
-            <div key={l} className="fee-row indent">
-              <span className="fee-label">{l}</span>
-              <span className="fee-value">{fmt(v, 4)} trx</span>
-              <span className="fee-count muted">
-                {l === 'account creation' && t.incoming.activations > 0 ? 'this account was activated by its sender' : ''}
-              </span>
-              <span />
-            </div>
-          ))}
-        </>
-      )}
     </div>
   )
 }
