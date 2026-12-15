@@ -56,6 +56,7 @@ import {
 } from '../shared/historyColumns'
 import type { CounterpartyResult, CounterpartySort } from '../shared/types'
 import { CSV_HEADER, historyCsvLine } from '../shared/historyCsv'
+import { runPool } from '../shared/pool'
 import { runYielding, sortStable, type Steps } from '../shared/chunked'
 import { ANOMALY_CAP, DEFAULT_ANOMALY_PARAMS, capAnomalies, detectAnomaliesAscSteps, severityCounts, type Anomaly, type AnomalyParams, type AnomalyResult } from '../shared/anomaly'
 import { buildAccounting, neededDays, rowsCsv, summaryCsv, type PriceMap } from '../shared/accounting'
@@ -315,7 +316,12 @@ export const insertRows = insert
 
 // ---------- sync ----------
 
-const running = new Map<string, { stop: boolean; done: Promise<HistoryFeedStatus[]> }>()
+interface SyncJob {
+  stop: boolean
+  /** the account's cache was cleared: rows and state of this run must not be written any more */
+  cleared?: boolean
+}
+const running = new Map<string, SyncJob & { done: Promise<HistoryFeedStatus[]> }>()
 let lastSource: { host: string; fallback: boolean } | undefined
 
 function progress(address: string, network: string, feed: Feed | 'receipts', added: number, phase: 'new' | 'older'): void {
@@ -334,7 +340,7 @@ async function fetchRaw(
   return { rows, next: fingerprint, source: page.source, fallback: page.fallback }
 }
 
-async function syncFeed(network: string, address: string, feed: Feed, job: { stop: boolean }): Promise<void> {
+async function syncFeed(network: string, address: string, feed: Feed, job: SyncJob): Promise<void> {
   const s = state(network, address, feed)
 
   // 1) forward: everything newer than what we have (bounded by nature: it's only what happened since last sync)
@@ -344,15 +350,20 @@ async function syncFeed(network: string, address: string, feed: Feed, job: { sto
     // fixed for the whole run: TronGrid rejects a fingerprint whose query params changed (HTTP 400, "fingerprint
     // does not match current set of params"), and s.newest moves forward with the first page
     const min = s.newest - OVERLAP_MS
+    // pages come newest first, so `newest` moves only once the last one is in: stopping (or failing) halfway would
+    // otherwise leave the pages not read yet as a hole no later sync looks at
+    let newest = s.newest
     do {
       const page = await fetchRaw(network, address, feed, { fingerprint: fp, min })
+      if (job.cleared) return
       lastSource = { host: page.source, fallback: page.fallback }
       const r = await insert(network, address, feed, page.rows)
-      if (r.max !== undefined) s.newest = Math.max(s.newest, r.max)
+      if (r.max !== undefined) newest = Math.max(newest, r.max)
       added += r.added
       if (r.added) progress(address, network, feed, added, 'new')
       fp = page.next
     } while (fp && !job.stop)
+    if (!fp) s.newest = newest
   }
 
   // 2) backfill: older rows, up to the budget; the rest continues next time
@@ -363,6 +374,7 @@ async function syncFeed(network: string, address: string, feed: Feed, job: { sto
     const max = s.oldest // undefined on the very first sync = start from now
     do {
       const page = await fetchRaw(network, address, feed, { fingerprint: fp, max })
+      if (job.cleared) return
       lastSource = { host: page.source, fallback: page.fallback }
       const r = await insert(network, address, feed, page.rows)
       fetched += page.rows.length
@@ -372,9 +384,12 @@ async function syncFeed(network: string, address: string, feed: Feed, job: { sto
       if (r.added) progress(address, network, feed, added, 'older')
       fp = page.next
       if (!fp) s.complete = true // reached the account's first tx
+      // the stored range has no holes at this point: a later failure resumes here instead of reading it all again
+      else if (!job.stop) saveState(network, address, s)
     } while (fp && !job.stop && fetched < BUDGET[feed])
   }
 
+  if (job.cleared) return
   s.syncedAt = Date.now()
   saveState(network, address, s)
 }
@@ -399,13 +414,13 @@ export function syncHistory(address: string, opts?: { allReceipts?: boolean }): 
     host().saved('history-sync')
     return Promise.resolve(FEEDS.map((f) => state(network, address, f)))
   }
-  const job = { stop: false, done: undefined as unknown as Promise<HistoryFeedStatus[]> }
+  const job: SyncJob & { done: Promise<HistoryFeedStatus[]> } = { stop: false, done: undefined as unknown as Promise<HistoryFeedStatus[]> }
   job.done = (async () => {
     try {
-      for (const feed of FEEDS) {
-        if (job.stop) break
-        await syncFeed(network, address, feed, job)
-      }
+      // the feeds are independent: side by side (the host queue paces them). A failed one doesn't cut the others short
+      const feeds = await Promise.allSettled(FEEDS.map((feed) => syncFeed(network, address, feed, job)))
+      const failed = feeds.find((f) => f.status === 'rejected')
+      if (failed) throw failed.reason
       if (!job.stop) await enrichIncoming(network, address, job, all).catch(() => undefined)
       if (!job.stop) await enrichBlacklist(network, address, job).catch(() => undefined)
       if (!job.stop) finished.set(key, Date.now())
@@ -584,6 +599,8 @@ async function itemsOf(rows: ArrayLike<number>, make: (r: number) => HistoryItem
 
 /** receipts fetched per sync run (keyless mainnet TronGrid does ~3 req/s) */
 const RECEIPT_BUDGET = 300
+/** receipts read at once: half of a keyed node's queue (nodes.ts), the rest stays free for the selected account */
+const RECEIPT_PARALLEL = 4
 
 /**
  * Read the receipts of incoming token transfers (newest first, budgeted) so the fees their senders burned are known.
@@ -628,10 +645,10 @@ async function readReceipts(
   before: number
 ): Promise<number> {
   let done = 0
-  for (const txid of todo) {
-    if (job.stop || getNetwork() !== network) break
+  const stopped = (): boolean => job.stop || getNetwork() !== network
+  const read = async (txid: string): Promise<void> => {
     const info: any = await host().txInfo(network, txid)
-    if (!info?.id) continue // not found on this node: try again next run
+    if (!info?.id) return // not found on this node: try again next run
     const r: ReceiptRow = {
       fee: Number(info.fee ?? 0),
       net_fee: Number(info.receipt?.net_fee ?? 0),
@@ -646,6 +663,7 @@ async function readReceipts(
     done++
     if ((before + done) % 10 === 0) progress(address, network, 'receipts', before + done, 'older')
   }
+  await runPool(todo, RECEIPT_PARALLEL, read, stopped)
   return done
 }
 
@@ -801,6 +819,8 @@ export async function historyQuery(address: string, q: HistoryQuery): Promise<Hi
 /** Forget an account's cached history on the current network (next sync starts from scratch). */
 export function clearHistory(address: string): void {
   stopHistorySync(address)
+  const job = running.get(`${getNetwork()}:${address}`)
+  if (job) job.cleared = true
   finished.delete(`${getNetwork()}:${address}`)
   const network = getNetwork()
   accounts.delete(`${network}:${address}`)

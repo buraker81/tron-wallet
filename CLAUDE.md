@@ -39,6 +39,9 @@ plain CSS (`src/renderer/src/styles.css`, CSS variables, light/dark themes). No 
   - `historyCache.ts` is a proxy: the engine (`historyEngine.ts`) runs in an Electron `utilityProcess`
     (`historyWorker.ts`, `historyHost.ts`, protocol `shared/rpc.ts`); it makes no network requests itself (main fetches
     through the per-host queues) and never sees keys / vault / node URLs. Outside Electron it runs in-process. ADR 0047
+  - Sync: the 3 feeds run side by side, receipts 4 at a time (`shared/pool.ts`); pages of one feed are sequential
+    (fingerprint). `newest` moves only when a forward sync read its last page, `oldest` is saved per backfill page.
+    SQLite writes are not the bottleneck (~3 ms per 200-row page, network ~600 ms on Shasta)
   - `historyColumns.ts` (shared) columnar history index per account: typed arrays + string tables, no `HistoryItem`
     objects kept; items are rebuilt only for rows leaving main (page, export batches). ADR 0042
   - `historyStore.ts` processed history items persisted (`items` table, `ITEMS_SCHEMA` + context hash per feed:
