@@ -17,3 +17,20 @@ export async function runPool<T>(items: readonly T[], size: number, fn: (item: T
   await Promise.all(Array.from({ length: Math.min(size, items.length) }, worker))
   if (errors.length) throw errors[0]
 }
+
+/** At most `size` calls at once over everything sharing the limiter; the others wait in order. */
+export function limiter(size: number): <T>(fn: () => Promise<T>) => Promise<T> {
+  let active = 0
+  const waiting: (() => void)[] = []
+  return async (fn) => {
+    if (active >= size) await new Promise<void>((r) => waiting.push(r))
+    else active++
+    try {
+      return await fn()
+    } finally {
+      const next = waiting.shift()
+      if (next) next() // hands its place over
+      else active--
+    }
+  }
+}

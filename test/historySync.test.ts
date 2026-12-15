@@ -2,6 +2,7 @@
 // a fingerprint sent with different min / max timestamps is rejected with HTTP 400.
 import { rmTemp } from './tmp'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -52,7 +53,8 @@ function fakePage(feed: string, q: { fingerprint?: string; min?: number; max?: n
   return JSON.stringify({ success: true, data, meta: more ? { fingerprint: JSON.stringify([params, offset + PAGE]) } : {} })
 }
 
-let onPage: (feed: string) => Promise<void> = async () => {}
+let parallel = 1
+let onPage: (feed: string, q: { min?: number; max?: number }) => Promise<void> = async () => {}
 let txInfo: (txid: string) => Promise<any> = async () => undefined
 
 setRowsEnv({ network: () => 'shasta', tokens: () => [], chainParameters: async () => [] })
@@ -66,8 +68,8 @@ engine.setHost({
   fetchPage: async (_n, _a, feed, q) => {
     await new Promise((r) => setTimeout(r, 1)) // a request never answers synchronously
     const text = fakePage(feed, q)
-    await onPage(feed)
-    return { text, source: 'fake', fallback: false }
+    await onPage(feed, q)
+    return { text, source: 'fake', fallback: false, parallel }
   },
   txInfo: (_n, txid) => txInfo(txid),
   checkSenders: async () => 0,
@@ -80,6 +82,7 @@ afterAll(() => rmTemp(dir))
 beforeEach(() => {
   requests.length = 0
   tokenRows = []
+  parallel = 1
   onPage = async () => {}
   txInfo = async () => undefined
 })
@@ -131,7 +134,7 @@ describe('history sync paging', () => {
     onPage = async () => {}
     requests.length = 0
     const done = allFeed(await engine.syncHistory(me))
-    expect(requests.some((r) => r.max === base + 100 * 1000)).toBe(true) // the oldest row of page 2
+    expect(requests.some((r) => r.max === base + 101 * 1000)).toBe(true) // the oldest row of page 2 (it starts at page 1's oldest)
     expect(done).toMatchObject({ count: 500, complete: true, oldest: base, newest: base + 499 * 1000 })
   })
 
@@ -183,5 +186,105 @@ describe('history sync paging', () => {
     expect(most).toBe(4)
     expect(asked.length).toBe(30)
     expect(new Set(asked).size).toBe(30)
+  })
+})
+
+describe('parallel backfill (ADR 0051)', () => {
+  /** uneven history: quiet years, bursts, many rows in one block */
+  const uneven = (n: number, seed: number): any[] => {
+    let x = seed
+    const rnd = (): number => (x = (x * 1103515245 + 12345) % 2147483648) / 2147483648
+    let t = base
+    return Array.from({ length: n }, (_, i) => {
+      const k = rnd()
+      t += k < 0.6 ? 3000 : k < 0.7 ? 0 : k < 0.995 ? Math.floor(rnd() * 1000) * 3000 : 40 * 86_400_000
+      return tx(i, t)
+    })
+  }
+  const storedIds = (me: string): string[] => {
+    const d = new DatabaseSync(join(dir, 'cache.sqlite'), { readOnly: true })
+    const ids = d.prepare("SELECT uid FROM rows WHERE address=? AND feed='all'").all(me) as { uid: string }[]
+    d.close()
+    return ids.map((r) => r.uid)
+  }
+  /** every row at or above the recorded `oldest` is stored: a later sync only looks below it */
+  const expectNoHole = (me: string): void => {
+    const d = new DatabaseSync(join(dir, 'cache.sqlite'), { readOnly: true })
+    const s = d.prepare("SELECT oldest FROM sync WHERE address=? AND feed='all'").get(me) as { oldest: number } | undefined
+    const n = s ? (d.prepare("SELECT COUNT(*) AS n FROM rows WHERE address=? AND feed='all' AND time > ?").get(me, s.oldest) as { n: number }).n : 0
+    d.close()
+    if (s) expect(n).toBe(chain.filter((r) => r.block_timestamp > s.oldest).length)
+  }
+
+  it.each([1, 2, 3, 4])('reads the whole of an uneven history, several windows at once (seed %i)', async (seed) => {
+    const me = account(0x40 + seed)
+    chain = uneven(3500, seed)
+    parallel = 8
+    let active = 0
+    let most = 0
+    onPage = async () => {
+      most = Math.max(most, ++active)
+      await new Promise((r) => setTimeout(r, 2))
+      active--
+    }
+    const done = allFeed(await engine.syncHistory(me))
+    expect(done).toMatchObject({ count: 3500, complete: true, oldest: chain[0].block_timestamp, newest: chain[3499].block_timestamp })
+    expect(new Set(storedIds(me)).size).toBe(3500)
+    expect(most).toBeGreaterThan(3)
+    expect(most).toBeLessThanOrEqual(6)
+  }, 20_000)
+
+  it('more rows in one block than a round reads: still gets below it', async () => {
+    const me = account(0x46)
+    chain = [...Array.from({ length: 50 }, (_, i) => tx(i, base + i * 3000)), ...Array.from({ length: 2500 }, (_, i) => tx(1000 + i, base + 900_000))]
+    parallel = 8
+    expect(allFeed(await engine.syncHistory(me))).toMatchObject({ count: 2550, complete: true, oldest: base })
+  }, 20_000)
+
+  it('stopped anywhere: no hole above the recorded position, and the next sync completes', async () => {
+    for (const at of [2, 4, 7, 11]) {
+      const me = account(0x50 + at)
+      chain = uneven(3000, at)
+      parallel = 8
+      let n = 0
+      onPage = async (feed) => {
+        if (feed === 'all' && ++n === at) engine.stopHistorySync(me)
+      }
+      await engine.syncHistory(me)
+      expectNoHole(me)
+      onPage = async () => {}
+      expect(allFeed(await engine.syncHistory(me))).toMatchObject({ count: 3000, complete: true })
+    }
+  }, 30_000)
+
+  it('a window that fails: goes on one request at a time', async () => {
+    const me = account(0x61)
+    chain = uneven(3000, 9)
+    parallel = 8
+    let n = 0
+    onPage = async (feed) => {
+      if (feed === 'all' && ++n === 4) throw new Error('rate limited')
+    }
+    expect(allFeed(await engine.syncHistory(me))).toMatchObject({ count: 3000, complete: true })
+  }, 20_000)
+
+  it('the node stays down: the error is reported, nothing is skipped', async () => {
+    const me = account(0x62)
+    chain = uneven(3000, 10)
+    parallel = 8
+    let n = 0
+    onPage = async (feed) => {
+      if (feed === 'all' && ++n >= 6) throw new Error('down')
+    }
+    await expect(engine.syncHistory(me)).rejects.toThrow('down')
+    expectNoHole(me)
+    onPage = async () => {}
+    expect(allFeed(await engine.syncHistory(me))).toMatchObject({ count: 3000, complete: true })
+  }, 20_000)
+
+  it('a one-at-a-time queue gets no windows', async () => {
+    chain = uneven(1000, 3)
+    await engine.syncHistory(account(0x63))
+    expect(requests.filter((r) => r.min !== undefined).length).toBe(0)
   })
 })

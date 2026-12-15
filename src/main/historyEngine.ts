@@ -56,7 +56,8 @@ import {
 } from '../shared/historyColumns'
 import type { CounterpartyResult, CounterpartySort } from '../shared/types'
 import { CSV_HEADER, historyCsvLine } from '../shared/historyCsv'
-import { runPool } from '../shared/pool'
+import { limiter, runPool } from '../shared/pool'
+import { PART_PAGES, advanced, msPerPage, newPart, planParts, storedPrefix, type Part } from '../shared/backfill'
 import { runYielding, sortStable, type Steps } from '../shared/chunked'
 import { ANOMALY_CAP, DEFAULT_ANOMALY_PARAMS, capAnomalies, detectAnomaliesAscSteps, severityCounts, type Anomaly, type AnomalyParams, type AnomalyResult } from '../shared/anomaly'
 import { buildAccounting, neededDays, rowsCsv, summaryCsv, type PriceMap } from '../shared/accounting'
@@ -86,8 +87,8 @@ export interface EngineHost {
   own(): Set<string>
   /** senders a recent check found blacklisted on `contract` (cache only, never fetches; intel.ts) */
   knownBlacklisted(network: string, contract: string, addresses: string[]): string[]
-  /** one raw TronGrid v1 page as response text (main: node rate-limit queue, API key) */
-  fetchPage(network: string, address: string, feed: Feed, q: { fingerprint?: string; min?: number; max?: number }): Promise<{ text: string; source: string; fallback: boolean }>
+  /** one raw TronGrid v1 page as response text (main: node rate-limit queue, API key); `parallel` = the queue's concurrency */
+  fetchPage(network: string, address: string, feed: Feed, q: { fingerprint?: string; min?: number; max?: number }): Promise<{ text: string; source: string; fallback: boolean; parallel?: number }>
   /** `gettransactioninfobyid` on the current node (undefined when the network changed) */
   txInfo(network: string, txid: string): Promise<any>
   /** check senders against the USDT blacklist (intel.ts, budgeted); stops when the sync of `caller` is stopped */
@@ -320,7 +321,13 @@ interface SyncJob {
   stop: boolean
   /** the account's cache was cleared: rows and state of this run must not be written any more */
   cleared?: boolean
+  /** backfill page requests of all feeds together: a keyed node's queue keeps slots for the selected account */
+  limit: ReturnType<typeof limiter>
 }
+/** windows of one feed read side by side, and page requests in flight per sync (ADR 0051) */
+const FEED_PARALLEL = 4
+const SYNC_PARALLEL = 6
+const PAGE_ROWS = 200
 const running = new Map<string, SyncJob & { done: Promise<HistoryFeedStatus[]> }>()
 let lastSource: { host: string; fallback: boolean } | undefined
 
@@ -334,10 +341,10 @@ async function fetchRaw(
   address: string,
   feed: Feed,
   q: { fingerprint?: string; min?: number; max?: number }
-): Promise<{ rows: any[]; next?: string; source: string; fallback: boolean }> {
+): Promise<{ rows: any[]; next?: string; source: string; fallback: boolean; parallel: number }> {
   const page = await host().fetchPage(network, address, feed, q)
   const { rows, fingerprint } = parsePage(feed, page.text)
-  return { rows, next: fingerprint, source: page.source, fallback: page.fallback }
+  return { rows, next: fingerprint, source: page.source, fallback: page.fallback, parallel: page.parallel ?? 1 }
 }
 
 async function syncFeed(network: string, address: string, feed: Feed, job: SyncJob): Promise<void> {
@@ -367,31 +374,76 @@ async function syncFeed(network: string, address: string, feed: Feed, job: SyncJ
   }
 
   // 2) backfill: older rows, up to the budget; the rest continues next time
-  if (!s.complete && !job.stop) {
-    let fp: string | undefined
-    let fetched = 0
-    let added = 0
-    const max = s.oldest // undefined on the very first sync = start from now
-    do {
-      const page = await fetchRaw(network, address, feed, { fingerprint: fp, max })
-      if (job.cleared) return
-      lastSource = { host: page.source, fallback: page.fallback }
-      const r = await insert(network, address, feed, page.rows)
-      fetched += page.rows.length
-      added += r.added
-      if (r.min !== undefined) s.oldest = s.oldest === undefined ? r.min : Math.min(s.oldest, r.min)
-      if (r.max !== undefined) s.newest = s.newest === undefined ? r.max : Math.max(s.newest, r.max)
-      if (r.added) progress(address, network, feed, added, 'older')
-      fp = page.next
-      if (!fp) s.complete = true // reached the account's first tx
-      // the stored range has no holes at this point: a later failure resumes here instead of reading it all again
-      else if (!job.stop) saveState(network, address, s)
-    } while (fp && !job.stop && fetched < BUDGET[feed])
-  }
+  if (!s.complete && !job.stop) await backfill(network, address, feed, job, s)
 
   if (job.cleared) return
   s.syncedAt = Date.now()
   saveState(network, address, s)
+}
+
+/**
+ * Read older rows in rounds (ADR 0051). The first round is one page: it tells how much time a page covers and how
+ * parallel the node's queue is. Later rounds read several adjacent time windows side by side, or, on a one-at-a-time
+ * queue, follow a single one to the end of the budget (windows cost extra requests). After every page the state moves
+ * to the end of the part stored without a hole. A failed parallel round goes on one request at a time.
+ */
+async function backfill(network: string, address: string, feed: Feed, job: SyncJob, s: HistoryFeedStatus): Promise<void> {
+  let fetched = 0
+  let added = 0
+  let parallel = 0 // unknown before the first page
+  let pace: number | undefined
+
+  const round = async (parts: Part[], maxPages: (p: Part) => number): Promise<void> => {
+    let failed = false
+    const read = async (p: Part): Promise<void> => {
+      let fp: string | undefined
+      do {
+        const page = await job.limit(() => fetchRaw(network, address, feed, { fingerprint: fp, min: p.min, max: p.max }))
+        if (job.cleared) return
+        lastSource = { host: page.source, fallback: page.fallback }
+        if (!parallel) parallel = Math.min(FEED_PARALLEL, page.parallel)
+        const r = await insert(network, address, feed, page.rows)
+        if (job.cleared) return
+        fetched += page.rows.length
+        added += r.added
+        p.pages++
+        if (r.min !== undefined) p.oldest = Math.min(p.oldest ?? r.min, r.min)
+        if (r.max !== undefined) p.newest = Math.max(p.newest ?? r.max, r.max)
+        fp = page.next
+        p.done = !fp
+        const stored = storedPrefix(parts)
+        if (stored.oldest !== undefined) s.oldest = Math.min(s.oldest ?? stored.oldest, stored.oldest)
+        // the very first page of an account sets `newest`; everything later is older
+        if (parts[0].newest !== undefined) s.newest = Math.max(s.newest ?? parts[0].newest, parts[0].newest)
+        s.complete = stored.complete
+        saveState(network, address, s)
+        if (r.added) progress(address, network, feed, added, 'older')
+      } while (fp && !job.stop && !failed && ((p.pages < maxPages(p) && (parts.length > 1 || fetched < BUDGET[feed])) || !advanced(p)))
+    }
+    await runPool(parts, parts.length, (p) =>
+      read(p).catch((e) => {
+        failed = true
+        throw e
+      })
+    )
+  }
+
+  do {
+    const pagesLeft = Math.ceil((BUDGET[feed] - fetched) / PAGE_ROWS)
+    const count = Math.min(parallel, Math.ceil(pagesLeft / PART_PAGES))
+    const split = count > 1 && pace !== undefined && s.oldest !== undefined
+    const single = parallel ? Infinity : 1 // read before the round: its first page sets `parallel`
+    const parts = split ? planParts(s.oldest!, pace!, count) : [newPart(s.oldest)]
+    try {
+      // a window much denser than estimated is cut off: the next round starts there with its density
+      await round(parts, (p) => (split ? (p.min === undefined ? PART_PAGES : PART_PAGES * 3) : single))
+    } catch (e) {
+      if (!split || job.stop) throw e
+      parallel = 1
+    }
+    if (job.cleared) return
+    pace = msPerPage(storedPrefix(parts).last) ?? pace
+  } while (!s.complete && !job.stop && fetched < BUDGET[feed])
 }
 
 /** a sync that finished this recently is reused: History, Insights and Checkup open one after another (ADR 0043) */
@@ -414,7 +466,7 @@ export function syncHistory(address: string, opts?: { allReceipts?: boolean }): 
     host().saved('history-sync')
     return Promise.resolve(FEEDS.map((f) => state(network, address, f)))
   }
-  const job: SyncJob & { done: Promise<HistoryFeedStatus[]> } = { stop: false, done: undefined as unknown as Promise<HistoryFeedStatus[]> }
+  const job: SyncJob & { done: Promise<HistoryFeedStatus[]> } = { stop: false, limit: limiter(SYNC_PARALLEL), done: undefined as unknown as Promise<HistoryFeedStatus[]> }
   job.done = (async () => {
     try {
       // the feeds are independent: side by side (the host queue paces them). A failed one doesn't cut the others short

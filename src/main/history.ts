@@ -53,7 +53,7 @@ export async function fetchPageText(
   address: string,
   feed: Feed,
   q: { fingerprint?: string; min?: number; max?: number } = {}
-): Promise<{ text: string; source: string; fallback: boolean }> {
+): Promise<{ text: string; source: string; fallback: boolean; parallel: number }> {
   if (!TronWeb.isAddress(address)) throw new Error('Invalid address')
   const { node, fallback } = source()
   const url = new URL(`${nodeUrl(node)}/v1/accounts/${address}/transactions${feed === 'all' ? '' : '/trc20'}`)
@@ -69,7 +69,7 @@ export async function fetchPageText(
     if (!res.ok) throw new Error(`History request failed: HTTP ${res.status}${await errorDetail(res)}`)
     return res.text()
   })
-  return { text, source: new URL(node.fullHost.replace('{key}', 'k')).host, fallback }
+  return { text, source: new URL(node.fullHost.replace('{key}', 'k')).host, fallback, parallel: nodePolicy(node).concurrency }
 }
 
 /** TronGrid's own error text (`{"error": "..."}`), shortened, for the sync error line */
