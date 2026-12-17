@@ -9,7 +9,7 @@ const channels = [
   'getNetwork', 'setNetwork', 'balances', 'stateCache', 'listSRs', 'srRewards', 'getPermissions',
   'sendTrx', 'sendToken', 'listTokens', 'addToken', 'removeToken', 'stake', 'unstake', 'withdrawUnfrozen', 'vote', 'cancelUnstakes', 'delegationInfo', 'stakeRatios', 'getMemoFee', 'estimateTx', 'rewardInfo', 'claimRewards', 'liveSet', 'alertsConfigure', 'remindersFor', 'prices', 'historyQuery', 'historyAnomalies', 'counterparties', 'historyExport', 'portfolioHistory', 'accountingPreview', 'accountingExport', 'advice', 'historySync', 'historyStop', 'historyClear', 'balanceHistory', 'txReceipt', 'inspectTx', 'getOffline', 'diagnostics', 'resetDiagnostics', 'setOffline', 'buildUnsigned', 'saveTxFile', 'openTxFile', 'signTx', 'broadcastTx', 'inboxList', 'inboxAdd', 'inboxRemove', 'delegate', 'undelegate',
   'updatePermissions', 'explorerUrl', 'contractRead', 'contractCall', 'contractAbi', 'approvals', 'governance', 'checkup', 'policyStatus', 'policySave', 'policyCancelPending', 'policyCheck', 'signMessage', 'verifyMessage', 'accountInfo', 'lookupTx', 'setAccountName', 'activateAccount',
-  'listContacts', 'saveContact', 'deleteContact', 'contactsExport', 'contactsImportPick', 'contactsImportApply', 'recurringList', 'recurringSave', 'recurringDelete', 'recurringSettle', 'checkRecipient', 'intelConfigure', 'historyLabels',
+  'listContacts', 'saveContact', 'deleteContact', 'contactsExport', 'contactsImportPick', 'contactsImportApply', 'recurringList', 'recurringSave', 'recurringDelete', 'recurringSettle', 'autoSweepState', 'autoSweepSave', 'autoSweepDelete', 'autoSweepArm', 'autoSweepDisarm', 'autoSweepScan', 'autoSweepReclaim', 'checkRecipient', 'intelConfigure', 'historyLabels',
   'invoiceList', 'invoiceSave', 'invoiceDelete', 'invoiceAttach', 'invoiceMarkPaid', 'invoiceExport',
   'nftCollections', 'nftAddCollection', 'nftRemoveCollection', 'nftSetIds', 'nftHoldings', 'nftMetadata', 'nftImage', 'nftConfigure', 'sendNft', 'rentEnergy', 'returnEnergy', 'rentalInfo',
 ]
@@ -47,5 +47,6 @@ api.onLiveAlert = subscribe('live-alert')
 api.onLiveAlertOpen = subscribe('live-alert-open')
 api.onLedgerPrompt = subscribe('ledger-prompt')
 api.onHistoryEngine = subscribe('history-engine')
+api.onAutoSweep = subscribe('autosweep-status')
 
 contextBridge.exposeInMainWorld('api', api)

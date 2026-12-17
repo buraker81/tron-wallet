@@ -17,6 +17,7 @@ import type { YearSummary } from './accounting'
 import type { Policy, PolicyReason, PolicyState } from './policies'
 import type { RentalInfo } from './rental'
 import type { PortfolioSeries } from './portfolioHistory'
+import type { AutoProfile, AutoSweepState } from './autoSweep'
 
 /** W32: an asset a policy limit can be set for */
 export interface PolicyUnit {
@@ -901,6 +902,16 @@ export interface Api {
   /** one native approval for a run of transfers on mainnet; rejects when refused or cancelled */
   approveTxSet(req: TxApprovalRequest): Promise<TxApprovalResult>
   revokeTxSet(id: string): Promise<void>
+  /** ADR 0052: auto-sweep profiles (autosweep.json) and the engine's state */
+  autoSweepState(): Promise<AutoSweepState>
+  autoSweepSave(profile: AutoProfile): Promise<AutoSweepState>
+  autoSweepDelete(id: string): Promise<AutoSweepState>
+  /** one native dialog on mainnet, then the engine signs matching txs without asking until disarmed */
+  autoSweepArm(id: string): Promise<AutoSweepState>
+  autoSweepDisarm(id: string): Promise<AutoSweepState>
+  autoSweepScan(id: string): Promise<AutoSweepState>
+  /** reclaim delegations from the payer to the group still out */
+  autoSweepReclaim(id: string): Promise<AutoSweepState>
   deleteKey(id: number): Promise<void>
   revealPrivateKey(id: number, password: string): Promise<string>
   revealMnemonic(id: string, password: string): Promise<{ phrase: string; passphrase?: string }>
@@ -957,6 +968,7 @@ export interface Api {
   onHistoryProgress(cb: (p: HistoryProgress) => void): () => void
   /** ADR 0047: the history engine process started / died and is restarting / is ready again */
   onHistoryEngine(cb: (e: HistoryEngineEvent) => void): () => void
+  onAutoSweep(cb: (s: AutoSweepState) => void): () => void
   liveSet(on: boolean, addresses: string[]): Promise<LiveStatus>
   onLiveStatus(cb: (s: LiveStatus) => void): () => void
   onLiveActivity(cb: (hits: LiveActivity[]) => void): () => void

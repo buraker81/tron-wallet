@@ -289,6 +289,24 @@ const recurringInput = obj({
   startDate: date
 })
 
+// auto sweeper (ADR 0052)
+const autoProfile = obj({
+  network,
+  group: str({ min: 1, max: 200 }),
+  destination: typedAddress,
+  assets: arr(str({ min: 1, max: 200 }), { min: 1, max: 50 }),
+  min: record(str({ max: 200 }), decimalAmount, { max: 50 }),
+  settleSec: num({ min: 0, max: 3600 }),
+  gas: oneOf('trx', 'zero-trx'),
+  payerId: keyId,
+  lend: bool,
+  waitTimeoutMin: num({ min: 1, max: 10_080 }),
+  onTimeout: oneOf('alert', 'topup'),
+  caps: obj({ topupTrx: num({ min: 0, max: 1e7 }), activations: num({ int: true, min: 0, max: 10_000 }), lendTrx: num({ min: 0, max: 1e9 }) }),
+  scanMin: num({ min: 1, max: 1440 })
+})
+const autoId = str({ min: 1, max: 220 })
+
 const invoiceInput = obj({
   label: str({ min: 1, max: 200 }),
   network,
@@ -495,6 +513,14 @@ export const IPC_SCHEMAS: Record<string, ArgsSchema> = {
   recurringSave: [recurringInput],
   recurringDelete: [id],
   recurringSettle: [id, date, oneOf('paid', 'skipped', 'open')],
+  // auto sweeper (ADR 0052)
+  autoSweepState: none,
+  autoSweepSave: [autoProfile],
+  autoSweepDelete: [autoId],
+  autoSweepArm: [autoId],
+  autoSweepDisarm: [autoId],
+  autoSweepScan: [autoId],
+  autoSweepReclaim: [autoId],
   // invoices (W39)
   invoiceList: none,
   invoiceSave: [invoiceInput],

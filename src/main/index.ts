@@ -34,6 +34,7 @@ import { checkup } from './checkup'
 import * as policies from './policies'
 import { onNetworkChange, tw } from './client'
 import { approveTxSet } from './confirm'
+import * as autoSweep from './autoSweep'
 import { clearApprovals, revokeApproval } from './txApproval'
 import { governance } from './governance'
 import * as messages from './messages'
@@ -299,6 +300,13 @@ app.whenReady().then(() => {
   handle('setKeysGroup', groups.setKeysGroup)
   handle('approveTxSet', approveTxSet)
   handle('revokeTxSet', revokeApproval)
+  handle('autoSweepState', autoSweep.autoSweepState)
+  handle('autoSweepSave', autoSweep.autoSweepSave)
+  handle('autoSweepDelete', autoSweep.autoSweepDelete)
+  handle('autoSweepArm', autoSweep.autoSweepArm)
+  handle('autoSweepDisarm', autoSweep.autoSweepDisarm)
+  handle('autoSweepScan', autoSweep.autoSweepScan)
+  handle('autoSweepReclaim', autoSweep.autoSweepReclaim)
   handle('deleteKey', vault.deleteKey)
   handle('revealPrivateKey', vault.revealPrivateKey)
   handle('revealMnemonic', vault.revealMnemonic)

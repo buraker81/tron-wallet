@@ -11,6 +11,7 @@
  * The core is pure (context passed in) so it can be unit tested; confirm.ts owns the dialog.
  */
 import { randomBytes } from 'node:crypto'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { TronWeb } from 'tronweb'
 import { toRawUnits, fromRawUnits, trc10Id } from '../shared/units'
 import type { NetworkId, PublicKey, TokenConfig, TxApprovalItem, TxApprovalRequest } from '../shared/types'
@@ -140,7 +141,10 @@ export function storeApproval(p: PreparedApproval, ctx: Pick<ApprovalContext, 'n
 }
 
 export const revokeApproval = (id: string): void => void approvals.delete(id)
-export const clearApprovals = (): void => approvals.clear()
+export const clearApprovals = (): void => {
+  approvals.clear()
+  standing.clear()
+}
 export const activeApprovals = (now = Date.now()): number => [...approvals.values()].filter((a) => a.expiresAt > now).length
 
 const toB58 = (hex: unknown): string | undefined => {
@@ -206,9 +210,72 @@ export function transferOf(tx: any, ctx: Pick<ApprovalContext, 'network' | 'toke
   return undefined
 }
 
+// ---------- standing approval of an armed auto sweeper (ADR 0052) ----------
+
+/**
+ * What an armed auto-sweep profile may sign without a dialog. Only consulted for txs signed inside the engine's
+ * async context (`withStanding`): a renderer-initiated tx of the same shape still asks.
+ */
+export interface StandingApproval {
+  network: NetworkId
+  /** member addresses (signable keys of the group) */
+  members: Set<string>
+  destination: string
+  payer: string
+  /** 'trx' and / or token ids swept */
+  assets: Set<string>
+  /** most stake per delegation, sun */
+  lendMax: bigint
+  /** top-ups per UTC day, sun */
+  topupPerDay: bigint
+  activationsPerDay: number
+  usage: { day: string; topup: bigint; activations: number }
+}
+
+const standing = new Map<string, StandingApproval>()
+const standingCtx = new AsyncLocalStorage<string>()
+
+export function storeStanding(s: Omit<StandingApproval, 'usage'>): string {
+  const id = randomBytes(9).toString('base64url')
+  standing.set(id, { ...s, usage: { day: '', topup: 0n, activations: 0 } })
+  return id
+}
+export const revokeStanding = (id: string): void => void standing.delete(id)
+export const hasStanding = (id: string): boolean => standing.has(id)
+/** Run `fn` as the engine of a standing approval: txs signed inside may use it. */
+export const withStanding = <T>(id: string, fn: () => Promise<T>): Promise<T> => standingCtx.run(id, fn)
+
+/** Does a standing approval cover this tx? Counts top-ups and activations against the daily caps when it does. */
+export function standingCovers(s: StandingApproval, t: NonNullable<ReturnType<typeof transferOf>>, now: number): boolean {
+  const day = new Date(now).toISOString().slice(0, 10)
+  if (s.usage.day !== day) s.usage = { day, topup: 0n, activations: 0 }
+  // member → destination: the swept assets only
+  if (s.members.has(t.from)) return t.to === s.destination && s.assets.has(t.asset) && t.raw > 0n
+  if (t.from !== s.payer || !s.members.has(t.to)) return false
+  if (t.asset === 'activate') {
+    if (s.usage.activations + 1 > s.activationsPerDay) return false
+    s.usage.activations++
+    return true
+  }
+  if (t.asset === 'delegate:energy' || t.asset === 'delegate:bandwidth') return t.raw > 0n && t.raw <= s.lendMax
+  if (t.asset === 'reclaim:energy' || t.asset === 'reclaim:bandwidth') return t.raw > 0n
+  if (t.asset === 'trx') {
+    if (t.raw <= 0n || s.usage.topup + t.raw > s.topupPerDay) return false
+    s.usage.topup += t.raw
+    return true
+  }
+  return false
+}
+
 /** Use one matching approval item for this tx. True when the tx is covered (and the item is now spent). */
 export function consumeApproval(tx: any, ctx: Pick<ApprovalContext, 'network' | 'tokens' | 'now'>): boolean {
   let t: ReturnType<typeof transferOf>
+  const sid = standingCtx.getStore()
+  const st = sid ? standing.get(sid) : undefined
+  if (st && st.network === ctx.network) {
+    t = transferOf(tx, ctx)
+    if (t && standingCovers(st, t, ctx.now)) return true
+  }
   for (const [id, a] of approvals) {
     if (a.expiresAt <= ctx.now) {
       approvals.delete(id)

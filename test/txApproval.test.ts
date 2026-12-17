@@ -9,7 +9,9 @@ import {
   prepareApproval,
   revokeApproval,
   storeApproval,
+  storeStanding,
   transferOf,
+  withStanding,
   type ApprovalContext
 } from '../src/main/txApproval'
 import type { PublicKey, TokenConfig } from '../src/shared/types'
@@ -197,5 +199,52 @@ describe('resource actions (ADR 0050)', () => {
     expect(consumeApproval(activateTx(M1), c)).toBe(false)
     expect(consumeApproval(delegateTx(M1, 715), c)).toBe(true)
     expect(consumeApproval(reclaimTx(M1, 715), c)).toBe(true)
+  })
+})
+
+describe('standing approval (ADR 0052)', () => {
+  const DEST = OUT
+  const make = () => storeStanding({
+    network: 'mainnet', members: new Set([M1, M2]), destination: DEST, payer: FUNDER, assets: new Set(['trx', USDT.id]),
+    lendMax: 5000n * 1_000_000n, topupPerDay: 20n * 1_000_000n, activationsPerDay: 1
+  })
+  const deleg = (to: string, sun: number, o: object = {}) => ({ raw_data: { contract: [{ type: 'DelegateResourceContract', parameter: { value: { owner_address: hex(FUNDER), receiver_address: hex(to), balance: sun, resource: 'ENERGY', ...o } } }] } })
+  const create = (to: string) => ({ raw_data: { contract: [{ type: 'AccountCreateContract', parameter: { value: { owner_address: hex(FUNDER), account_address: hex(to) } } }] } })
+  const c = { network: 'mainnet' as const, tokens: [USDT, T10], now }
+
+  it('only applies inside the engine context', async () => {
+    const id = make()
+    expect(consumeApproval(trc20Tx(M1, DEST, 5n), c)).toBe(false)
+    expect(await withStanding(id, async () => consumeApproval(trc20Tx(M1, DEST, 5n), c))).toBe(true)
+  })
+
+  it('covers member → destination sweeps of the profile assets, many times', async () => {
+    const id = make()
+    const ok = (tx: any) => withStanding(id, async () => consumeApproval(tx, c))
+    expect(await ok(trc20Tx(M1, DEST, 5n))).toBe(true)
+    expect(await ok(trc20Tx(M2, DEST, 9n))).toBe(true)
+    expect(await ok(trxTx(M1, DEST, 3))).toBe(true)
+    expect(await ok(trc20Tx(M1, OUT === DEST ? FUNDER : OUT, 5n))).toBe(false) // another recipient
+    expect(await ok(trc10Tx(M1, DEST, 5))).toBe(false) // asset not swept
+  })
+
+  it('covers payer resources within the caps', async () => {
+    const id = make()
+    const ok = (tx: any) => withStanding(id, async () => consumeApproval(tx, c))
+    expect(await ok(deleg(M1, 5000 * 1_000_000))).toBe(true)
+    expect(await ok(deleg(M1, 5001 * 1_000_000))).toBe(false)
+    expect(await ok(deleg(M1, 10, { lock: true }))).toBe(false)
+    expect(await ok(deleg(OUT, 10))).toBe(false) // not a member
+    expect(await ok(create(M1))).toBe(true)
+    expect(await ok(create(M2))).toBe(false) // one activation a day
+    expect(await ok(trxTx(FUNDER, M1, 15_000_000))).toBe(true)
+    expect(await ok(trxTx(FUNDER, M2, 6_000_000))).toBe(false) // 21 > 20 TRX a day
+    expect(await withStanding(id, async () => consumeApproval(trxTx(FUNDER, M2, 5_000_000), { ...c, now: now + 86_400_000 }))).toBe(true)
+  })
+
+  it('is cleared with the other approvals', async () => {
+    const id = make()
+    clearApprovals()
+    expect(await withStanding(id, async () => consumeApproval(trc20Tx(M1, DEST, 5n), c))).toBe(false)
   })
 })

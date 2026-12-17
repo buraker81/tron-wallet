@@ -24,6 +24,7 @@ recurring.json
 policies-hint.json
 invoices.json
 groups.json
+autosweep.json
 ci-out/
 state-cache.json
 state-cache.json.tmp

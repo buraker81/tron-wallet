@@ -1200,6 +1200,7 @@ export default function App() {
                   { id: 'receive', group: 'action', title: 'receive: show qr code', keywords: 'qr deposit', run: () => setShowReceive(true) },
                   { id: 'groups:distribute', group: 'action', title: `distribute from #${selected.id} to a group`, keywords: 'fund random airdrop many addresses', run: () => openGroups('distribute') },
                   { id: 'groups:sweep', group: 'action', title: 'sweep a group', keywords: 'collect consolidate many addresses', run: () => openGroups('sweep') },
+                  { id: 'groups:auto', group: 'action', title: 'auto sweep a group', keywords: 'automatic sweeper deposit addresses collect', run: () => openGroups('auto') },
                   { id: 'groups:new', group: 'action', title: 'new address group', keywords: 'generate create many hd addresses', run: () => openGroups('new') }
                 ]
               : []),

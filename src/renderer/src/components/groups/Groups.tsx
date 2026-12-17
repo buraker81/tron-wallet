@@ -8,8 +8,9 @@ import { Count } from './parts'
 import { Distribute } from './Distribute'
 import { Members } from './Members'
 import { Sweep } from './Sweep'
+import { AutoSweep } from './AutoSweep'
 
-export type GroupsPanel = 'members' | 'distribute' | 'sweep' | 'new'
+export type GroupsPanel = 'members' | 'distribute' | 'sweep' | 'auto' | 'new'
 
 interface Props {
   from: PublicKey
@@ -65,7 +66,7 @@ export function Groups({ from, keys, tokens, balances, network, runTx, busy, vau
         )}
         {names.length > 0 && (
           <div className="seg" role="group" aria-label="group panel">
-            {(['members', 'distribute', 'sweep'] as const).map((p) => (
+            {(['members', 'distribute', 'sweep', 'auto'] as const).map((p) => (
               <button key={p} className={panel === p ? 'on' : ''} aria-pressed={panel === p} onClick={() => setPanel(p)}>{p}</button>
             ))}
           </div>
@@ -112,6 +113,8 @@ export function Groups({ from, keys, tokens, balances, network, runTx, busy, vau
         />
       ) : panel === 'distribute' ? (
         <Distribute key={`${current}|${from.id}|${network}`} from={from} group={current} members={members} tokens={tokens} balances={balances} network={network} runTx={runTx} busy={busy} onRefresh={onRefresh} />
+      ) : panel === 'auto' ? (
+        <AutoSweep key={`${current}|${network}`} from={from} group={current} members={members} keys={keys} tokens={tokens} network={network} busy={busy} />
       ) : (
         <Sweep key={`${current}|${network}`} from={from} group={current} members={members} keys={keys} tokens={tokens} balances={balances} network={network} runTx={runTx} busy={busy} onRefresh={onRefresh} />
       )}

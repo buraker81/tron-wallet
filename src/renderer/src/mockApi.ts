@@ -15,6 +15,7 @@ import {
 } from '../../shared/policies'
 import { toRawUnits } from '../../shared/units'
 import { nextLabelNumber, numberedLabels } from '../../shared/fleet'
+import { emptyUsage, profileError, profileId, type AutoProfile, type AutoProfileView, type AutoSweepState } from '../../shared/autoSweep'
 import { runCheckup, type AccountFacts, type CheckupResult } from '../../shared/checkup'
 import { computeReminders, sortReminders } from '../../shared/reminders'
 import { changedStates, describeEval, evaluateAll, validateInvoice, type Invoice, type InvoiceInput, type InvoiceView, type Payment } from '../../shared/invoices'
@@ -797,6 +798,52 @@ const saveMockContact = (c: ContactInput): ContactState => {
   return (contactState = { ...contactState, contacts: list })
 }
 
+// ---------- auto sweeper (ADR 0052): profiles in memory, armed members get a canned state ----------
+let autoProfiles: AutoProfile[] = []
+const autoArmed = new Set<string>()
+const autoListeners = new Set<(s: AutoSweepState) => void>()
+function autoState(): AutoSweepState {
+  const now = Date.now()
+  const profiles: AutoProfileView[] = autoProfiles.map((p) => {
+    const id = profileId(p)
+    const on = autoArmed.has(id)
+    const members = keys().filter((k) => k.group === p.group)
+    return {
+      id,
+      profile: p,
+      status: !on ? 'off' : p.network !== network ? 'paused' : 'armed',
+      reason: on && p.network !== network ? `network is ${network}, profile is for ${p.network}` : undefined,
+      usage: on ? { ...emptyUsage(now), topupTrx: 32.1, activations: 1, swept: { [p.assets.find((a) => a !== 'trx') ?? 'trx']: 125 }, feesTrx: 1.6 } : emptyUsage(now),
+      lastScan: on ? now - 60_000 : undefined,
+      nextScan: on ? now + p.scanMin * 60_000 : undefined,
+      members: on
+        ? members.map((k, i) => {
+            const st = (['swept', 'idle', p.gas === 'zero-trx' ? 'wait' : 'settle', 'failed', 'idle'] as const)[i % 5]
+            return {
+              id: k.id,
+              address: k.address,
+              label: k.label,
+              state: st,
+              reason: st === 'wait' ? 'waiting for energy' : st === 'settle' ? 'deposit seen, settling' : st === 'failed' ? 'send USDT: not in a block yet' : undefined,
+              nextCheck: st === 'idle' || st === 'swept' ? undefined : now + 90_000,
+              lastAt: st === 'swept' || st === 'failed' ? now - 300_000 : undefined,
+              lastText: st === 'swept' ? 'swept 25 USDT, 1.2 TRX' : st === 'failed' ? 'send USDT: not in a block yet' : undefined
+            }
+          })
+        : []
+    }
+  })
+  return {
+    profiles,
+    log: profiles.filter((p) => p.status !== 'off').map((p) => ({ at: now - 300_000, profile: p.id, text: `armed: ${p.members.length} addresses → ${p.profile.destination}`, level: 'info' as const }))
+  }
+}
+const autoEmit = () => {
+  const st = autoState()
+  autoListeners.forEach((l) => l(st))
+  return st
+}
+
 export function installMockApi() {
   const api: Record<string, any> = {
     listKeys: () => wait({ keys: keys(), path: '/Users/you/projects/tron_wallet/keys.json' }),
@@ -834,6 +881,22 @@ export function installMockApi() {
     approveTxSet: (req: { items: unknown[] }) =>
       network === 'mainnet' ? wait({ id: 'mock-approval', prompted: true, expiresAt: Date.now() + 30 * 60e3 }, 300) : wait({ id: '', prompted: false, expiresAt: 0 }, 50 + 0 * req.items.length),
     revokeTxSet: () => wait(undefined),
+    autoSweepState: () => wait(autoState()),
+    autoSweepSave: (p: AutoProfile) => {
+      const e = profileError(p)
+      if (e) return Promise.reject(new Error(e))
+      if (!keys().some((k) => k.group === p.group)) return Promise.reject(new Error(`Group ${p.group} has no addresses (is the vault unlocked?)`))
+      const id = profileId(p)
+      autoProfiles = [...autoProfiles.filter((x) => profileId(x) !== id), p]
+      autoArmed.delete(id)
+      return wait(autoEmit())
+    },
+    autoSweepDelete: (id: string) => ((autoProfiles = autoProfiles.filter((x) => profileId(x) !== id)), autoArmed.delete(id), wait(autoEmit())),
+    autoSweepArm: (id: string) => (autoArmed.add(id), wait(autoEmit(), network === 'mainnet' ? 400 : 150)),
+    autoSweepDisarm: (id: string) => (autoArmed.delete(id), wait(autoEmit())),
+    autoSweepScan: () => wait(autoEmit()),
+    autoSweepReclaim: () => wait(autoEmit(), 300),
+    onAutoSweep: (cb: (s: AutoSweepState) => void) => (autoListeners.add(cb), () => autoListeners.delete(cb)),
     importMnemonic: () => wait(seedView()),
     deriveAt: (id: string, index: number, label?: string) => {
       const s = seeds.find((x) => x.id === id)!

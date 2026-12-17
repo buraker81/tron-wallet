@@ -63,6 +63,14 @@ const VALID: Record<string, unknown[][]> = {
     [{ label: 'w', network: 'nile', from: A, to: B, token: '1000655', amount: '1', memo: '', schedule: { type: 'weekly', weekday: 3 }, startDate: '2026-01-01' }]
   ],
   recurringDelete: [['r1']], recurringSettle: [['r1', '2026-02-01', 'paid']],
+  autoSweepState: [[]],
+  autoSweepSave: [[{
+    network: 'shasta', group: 'deposits', destination: A, assets: ['trx', 'shasta:trc20:usdt'], min: { trx: '1', 'shasta:trc20:usdt': '0.5' },
+    settleSec: 120, gas: 'zero-trx', payerId: 1, lend: true, waitTimeoutMin: 60, onTimeout: 'alert',
+    caps: { topupTrx: 200, activations: 20, lendTrx: 20000 }, scanMin: 5
+  }]],
+  autoSweepDelete: [['shasta:deposits']], autoSweepArm: [['shasta:my group']], autoSweepDisarm: [['shasta:deposits']],
+  autoSweepScan: [['shasta:deposits']], autoSweepReclaim: [['shasta:deposits']],
   invoiceList: [[]], invoiceExport: [[]], invoiceDelete: [['inv_1']], invoiceMarkPaid: [['inv_1', true]],
   invoiceAttach: [['inv_1', 'a'.repeat(64), true]],
   invoiceSave: [[{ label: 'order', network: 'shasta', address: A, token: 'trx', amount: '12.5', memo: 'INV-1', expireMinutes: 60 }]],

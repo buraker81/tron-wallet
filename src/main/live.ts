@@ -28,6 +28,10 @@ let timer: NodeJS.Timeout | undefined
 let watched = new Map<string, string>() // hex (lower case, 41…) → base58
 let last: { network: NetworkId; block: number } | undefined
 let status: LiveStatus = { enabled: false, ok: true }
+const hitListeners: ((hits: LiveActivity[]) => void)[] = []
+
+/** Called with every batch of hits (the auto sweeper, ADR 0052). */
+export const onLiveHits = (fn: (hits: LiveActivity[]) => void): void => void hitListeners.push(fn)
 
 const toHex = (a: string) => TronWeb.address.toHex(a).toLowerCase()
 const b58 = (hex: string) => TronWeb.address.fromHex(hex)
@@ -143,6 +147,13 @@ async function tick(): Promise<void> {
       send('live-activity', hits)
       void evaluateHits(hits)
       void invoiceLive(hits)
+      for (const l of hitListeners) {
+        try {
+          l(hits)
+        } catch (e) {
+          console.warn('[live] listener failed', e)
+        }
+      }
     }
     setStatus({ ok: true, network, block: n, blockTime: Number(head.block_header.raw_data.timestamp), error: undefined })
   } catch (e: any) {
