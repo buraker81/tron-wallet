@@ -23,10 +23,11 @@ millions of rows. Tronscan answers daily totals of any address from its own inde
 3. **Frozen day sums.** Before deleting, the account's day sums (ADR 0053) are brought up to date, and the sums of
    days below the floor are kept when their rows go (also across a processing-context change, which drops only the
    days that still have rows). Range totals add the frozen days in range to the days summed from rows.
-4. **Tronscan days.** For range days that have neither rows nor a frozen sum (older than anything synced), the summary
-   shows Tronscan's daily totals: tx count, energy and bandwidth used, TRX burned for them (bandwidth burned × 1,000 sun,
-   energy burned × the current energy price). The source is shown. Only after the user's choice of public data
-   (ADR 0015 public-labels switch is not required: this is the history tab of a watched address and was approved for it).
+4. **Tronscan days.** When the range reaches past the oldest day the cache knows (`firstDay` in the query result: oldest
+   frozen day sum or row) and the account isn't complete, the tab shows an "older days" panel from Tronscan's daily
+   totals (IPC `chainDays`): tx count, energy and bandwidth used, TRX burned for them (bandwidth burned × the current
+   bandwidth price, energy burned × the current energy price). The source and the pricing are shown. This sends the
+   address to Tronscan, as the daily balance chart of the same tab already does.
 
 ## Consequences
 

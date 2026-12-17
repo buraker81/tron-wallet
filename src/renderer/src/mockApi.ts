@@ -1182,7 +1182,7 @@ export function installMockApi() {
           )
         ),
         anomalyCounts: severityCounts(mockAnomalies(q.anomaly).filter((x) => x.time >= Date.now() - q.days * 864e5)),
-        page, pageSize: q.pageSize, total: filtered.length, rangeTotal: ranged.length, cachedTotal: merged.length,
+        page, pageSize: q.pageSize, total: filtered.length, rangeTotal: ranged.length, cachedTotal: merged.length, firstDay: merged.length ? Math.floor(Math.min(...merged.map((x: any) => x.time)) / 864e5) * 864e5 : undefined,
         counts: [...kindCounts(ranged)], totals: totals(filtered), buckets: feeBuckets(filtered, days), weekly: days.length > 120,
         tokens: series,
         status: feeds,
@@ -1309,6 +1309,17 @@ export function installMockApi() {
           if (x.direction === 'in' && !x.receipt) Object.assign(x, { receipt: true, feeTrx: 13.39, fees: { ...ZERO_FEES, energy: 13.045, bandwidth: 0.345 }, energy: 64285, bandwidth: 345 })
       return wait([], opts?.allReceipts ? 2000 : 1200)
     },
+    // ADR 0054: Tronscan daily totals (older days than the cache has)
+    chainDays: (_a: string, days: number) =>
+      wait({
+        days: Array.from({ length: Math.min(days, 365) }, (_, i) => {
+          const day = new Date(Date.now() - (Math.min(days, 365) - 1 - i) * 864e5).toISOString().slice(0, 10)
+          return { day, txs: 40 + (i % 7) * 5, energy: 130_000 + (i % 5) * 64_000, energyBurn: (i % 3) * 64_285, bandwidth: 14_000, bandwidthBurn: (i % 4) * 345 }
+        }),
+        source: network === 'mainnet' ? 'apilist.tronscanapi.com' : 'shastapi.tronscan.org',
+        energySun: 100,
+        bandwidthSun: 1000
+      }, 300),
     historyStop: () => wait(undefined),
     historyClear: () => wait(undefined),
     onHistoryProgress: () => () => {},
@@ -1671,7 +1682,7 @@ export function installMockApi() {
   const NEEDS_NETWORK = [
     'balances', 'listSRs', 'getPermissions', 'sendTrx', 'sendToken', 'stake', 'unstake', 'withdrawUnfrozen', 'vote',
     'cancelUnstakes', 'delegate', 'undelegate', 'claimRewards', 'updatePermissions', 'delegationInfo', 'stakeRatios', 'rewardInfo',
-    'getMemoFee', 'estimateTx', 'prices', 'historySync', 'balanceHistory', 'portfolioHistory', 'txReceipt', 'approvals', 'governance', 'advice', 'checkup',
+    'getMemoFee', 'estimateTx', 'prices', 'historySync', 'balanceHistory', 'chainDays', 'portfolioHistory', 'txReceipt', 'approvals', 'governance', 'advice', 'checkup',
     'checkRecipient', 'historyLabels', 'broadcastTx', 'testNode', 'checkNode', 'contractRead', 'contractCall', 'liveSet', 'setAccountName', 'activateAccount', 'accountInfo',
     'sendNft', 'rentEnergy', 'returnEnergy', 'rentalInfo', 'nftHoldings', 'nftAddCollection', 'nftMetadata', 'nftImage', 'lookupTx'
   ]

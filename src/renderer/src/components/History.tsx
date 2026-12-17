@@ -7,6 +7,7 @@ import { HISTORY_SYNC_DELAYS_MS } from '../../../shared/txWait'
 import type {
   Balances,
   BalancePoint,
+  ChainDays,
   HistoryFeedStatus,
   HistoryItem,
   HistoryKind,
@@ -304,6 +305,22 @@ export function History({ from, keys, network, balances, onLookup, request }: {
     window.api.explorerUrl('').then(setExplorer)
   }, [network])
 
+  // ADR 0054: range days older than anything cached (no rows, no saved day sum) come from Tronscan's daily totals
+  const firstDay = res?.firstDay
+  const olderMissing = !!res && firstDay !== undefined && !res.status.every((x) => x.complete) && Date.now() - days * 86_400_000 < firstDay
+  const [chain, setChain] = useState<ChainDays | { error: string }>()
+  useEffect(() => {
+    if (!olderMissing) return setChain(undefined)
+    let alive = true
+    window.api
+      .chainDays(from.address, days)
+      .then((c) => alive && setChain(c))
+      .catch((e) => alive && setChain({ error: e.message }))
+    return () => {
+      alive = false
+    }
+  }, [from.address, network, days, olderMissing])
+
   // daily TRX balance from Tronscan for the selected range
   useEffect(() => {
     let alive = true
@@ -500,6 +517,7 @@ export function History({ from, keys, network, balances, onLookup, request }: {
 
       {/* totals */}
       <FeesPanel t={t} />
+      {olderMissing && firstDay !== undefined && <OlderDays chain={chain} before={firstDay} />}
       <Deposits
         inc={t.incoming}
         labels={labels}
@@ -818,6 +836,49 @@ function feeLines(f: FeeSplit): [string, number][] {
 }
 
 /** Fees burned by cause: resource shortage (bandwidth, energy) vs fixed fees (account creation, memo, …). */
+/** ADR 0054: Tronscan's daily totals of the range days the cache has nothing of */
+function OlderDays({ chain, before }: { chain?: ChainDays | { error: string }; before: number }) {
+  const until = new Date(before).toISOString().slice(0, 10)
+  if (!chain) return <Status kind="loading">loading older days before {until}…</Status>
+  if ('error' in chain) return <div className="panel muted small">older days before {until}: {chain.error}</div>
+  const list = chain.days.filter((d) => d.day < until)
+  if (!list.length) return null
+  const sum = (k: 'txs' | 'energy' | 'energyBurn' | 'bandwidth' | 'bandwidthBurn') => list.reduce((a, d) => a + d[k], 0)
+  const energyTrx = (sum('energyBurn') * chain.energySun) / 1e6
+  const bandwidthTrx = (sum('bandwidthBurn') * chain.bandwidthSun) / 1e6
+  return (
+    <div className="panel fees-panel" aria-label="older days">
+      <div className="panel-head">
+        <span className="panel-title">older days</span>
+        <span className="big">≈ {fmt(energyTrx + bandwidthTrx, 4)} trx</span>
+        <span className="spacer" />
+        <span className="muted small">
+          {list[0].day} – {list[list.length - 1].day} · {fmt(sum('txs'), 0)} txs · {chain.source}
+        </span>
+      </div>
+      <div className="fee-row indent">
+        <span className="fee-label">bandwidth</span>
+        <span className="fee-value">≈ {fmt(bandwidthTrx, 4)} trx</span>
+        <span className="fee-count muted">
+          {fmt(sum('bandwidthBurn'), 0)} of {fmt(sum('bandwidth'), 0)} bytes burned
+        </span>
+      </div>
+      <div className="fee-row indent">
+        <span className="fee-label">energy</span>
+        <span className="fee-value">≈ {fmt(energyTrx, 4)} trx</span>
+        <span className="fee-count muted">
+          {fmt(sum('energyBurn'), 0)} of {fmt(sum('energy'), 0)} energy burned
+        </span>
+      </div>
+      <div className="muted small">
+        days without cached txs, from Tronscan's daily totals of this address; burned resources valued at today's prices
+        ({chain.energySun} sun / energy, {chain.bandwidthSun} sun / byte). Fixed fees and deposits of these days are not
+        included.
+      </div>
+    </div>
+  )
+}
+
 function FeesPanel({ t }: { t: Totals }) {
   const row = (key: keyof FeeSplit, indent = false) => {
     const part = FEE_PARTS.find((p) => p.key === key)!

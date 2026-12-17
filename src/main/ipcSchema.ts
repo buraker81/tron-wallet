@@ -492,6 +492,7 @@ export const IPC_SCHEMAS: Record<string, ArgsSchema> = {
   historyStop: [A],
   historyClear: [A],
   balanceHistory: [A, num({ int: true, min: 1, max: 36500 })],
+  chainDays: [A, num({ int: true, min: 1, max: 36500 })],
   historyLabels: [arr(str({ max: 128 }), { max: 500 })],
   // live, alerts, reminders, settings pushed from the renderer
   liveSet: [bool, arr(A, { max: 500 })],

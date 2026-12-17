@@ -12,7 +12,7 @@ import { SUN, getNetwork, tw } from './client'
 import { NETWORKS } from './networks'
 import { tokensFor } from './tokens'
 import { parsePage, setRowsEnv, type Feed } from './historyRows'
-import type { BalanceHistory, BalancePoint, NodeConfig, TxReceipt } from '../shared/types'
+import type { BalanceHistory, BalancePoint, ChainDay, ChainDays, NodeConfig, TxReceipt } from '../shared/types'
 
 export {
   feeParams,
@@ -117,6 +117,59 @@ export async function balanceHistory(address: string, days: number): Promise<Bal
     .filter((x: BalancePoint) => /^\d{4}-\d{2}-\d{2}$/.test(x.day))
     .sort((a: BalancePoint, b: BalancePoint) => a.day.localeCompare(b.day))
   return { points, source: new URL(host).host }
+}
+
+/**
+ * ADR 0054: daily totals of an address from Tronscan's account analysis (type 2 energy, 3 bandwidth, 4 tx count), for
+ * days the local cache has no rows of. Testnet hosts ignore the range of types 2 / 3 (they answer ~61 days): cut here.
+ */
+export async function chainDays(address: string, days: number): Promise<ChainDays> {
+  if (!TronWeb.isAddress(address)) throw new Error('Invalid address')
+  const host = NETWORKS[getNetwork()].tronscanApi
+  const end = Date.now()
+  const start = end - Math.max(1, days) * 86_400_000
+  const read = async (type: number): Promise<any[]> => {
+    const url = new URL(`${host}/api/account/analysis`)
+    url.searchParams.set('address', address)
+    url.searchParams.set('type', String(type))
+    url.searchParams.set('start_timestamp', String(start))
+    url.searchParams.set('end_timestamp', String(end))
+    const res = await throttled(`tronscan:${new URL(host).host}`, { concurrency: 2, minIntervalMs: 200 }, () =>
+      checkedFetch(url, { signal: AbortSignal.timeout(20000) })
+    )
+    if (!res.ok) throw new Error(`Tronscan daily totals failed: HTTP ${res.status}`)
+    const body: any = await res.json()
+    return Array.isArray(body?.data) ? body.data : []
+  }
+  const [energy, net, txs, params] = await Promise.all([read(2), read(3), read(4), tw().trx.getChainParameters().catch(() => [] as any[])])
+  const from = new Date(start).toISOString().slice(0, 10)
+  const map = new Map<string, ChainDay>()
+  const at = (day: unknown): ChainDay | undefined => {
+    const d = String(day)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d < from) return undefined
+    let x = map.get(d)
+    if (!x) map.set(d, (x = { day: d, txs: 0, energy: 0, energyBurn: 0, bandwidth: 0, bandwidthBurn: 0 }))
+    return x
+  }
+  for (const r of energy) {
+    const x = at(r.day)
+    if (x) Object.assign(x, { energy: Number(r.energy_usage_total ?? 0), energyBurn: Number(r.energy_burn ?? 0) })
+  }
+  for (const r of net) {
+    const x = at(r.day)
+    if (x) Object.assign(x, { bandwidth: Number(r.net_usage_total ?? 0), bandwidthBurn: Number(r.net_burn ?? 0) })
+  }
+  for (const r of txs) {
+    const x = at(r.day)
+    if (x) x.txs = Number(r.transaction_count ?? 0)
+  }
+  const p = (k: string, d: number) => Number((params as any[]).find((x) => x.key === k)?.value ?? d)
+  return {
+    days: [...map.values()].sort((a, b) => a.day.localeCompare(b.day)),
+    source: new URL(host).host,
+    energySun: p('getEnergyFee', 100),
+    bandwidthSun: p('getTransactionFee', 1000)
+  }
 }
 
 /** Receipt of a mined tx (fee, energy, bandwidth). found=false while it is not in a block yet. */

@@ -49,7 +49,7 @@ const VALID: Record<string, unknown[][]> = {
   historyAnomalies: [[A, 30], [A, 30, anomaly]], counterparties: [[A, { days: 0, by: 'count', limit: 25 }], [A, { days: 90, by: 'usdt', limit: 100 }]], historyExport: [[A, { days: 30, filters, anomaly }], [A, { days: 30, filters }]],
   portfolioHistory: [['90d', true]],
   accountingPreview: [[A, { from: '2025-01-01', to: '2025-12-31' }]], accountingExport: [[A, { from: '2025-01-01', to: '2025-12-31' }]],
-  historySync: [[A], [A, { allReceipts: true }]], historyStop: [[A]], historyClear: [[A]], balanceHistory: [[A, 30]], historyLabels: [[[A, B]]],
+  historySync: [[A], [A, { allReceipts: true }]], historyStop: [[A]], historyClear: [[A]], balanceHistory: [[A, 30]], chainDays: [[A, 30]], historyLabels: [[[A, B]]],
   liveSet: [[true, [A, B]], [false, []]], alertsConfigure: [[{ rules: { dust: false, sweep: true }, quiet: false }]],
   remindersFor: [[[A], true], [[A]]], intelConfigure: [[{ publicLabels: true }]],
   policyStatus: [[A]], policySave: [[A, policy, PW]], policyCancelPending: [[A]],

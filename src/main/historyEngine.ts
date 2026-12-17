@@ -1121,6 +1121,7 @@ export async function historyQuery(address: string, q: HistoryQuery): Promise<Hi
     total: s.total,
     rangeTotal: s.rangeTotal,
     cachedTotal: view.order.length,
+    firstDay: firstDayOf(acc, view),
     counts: s.counts,
     totals: s.totals,
     buckets: s.buckets,
@@ -1131,6 +1132,15 @@ export async function historyQuery(address: string, q: HistoryQuery): Promise<Hi
     source: lastSource,
     path: cachePath()
   }
+}
+
+/** ADR 0054: start of the oldest UTC day with a saved day sum or a row (undefined = nothing cached) */
+function firstDayOf(acc: Account, view: MergedView): number | undefined {
+  let day = Infinity
+  for (const k of acc.days?.map.keys() ?? []) day = Math.min(day, k)
+  const o = view.order
+  if (o.length) day = Math.min(day, Math.floor(acc.cols.time[o[o.length - 1]] / DAY_MS))
+  return Number.isFinite(day) ? day * DAY_MS : undefined
 }
 
 /** Forget an account's cached history on the current network (next sync starts from scratch). */

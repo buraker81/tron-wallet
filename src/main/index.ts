@@ -373,6 +373,7 @@ app.whenReady().then(() => {
   handle('historyStop', historyCache.stopHistorySync)
   handle('historyClear', historyCache.clearHistory)
   handle('balanceHistory', historyCache.balanceHistoryCached)
+  handle('chainDays', hist.chainDays)
   handle('txReceipt', hist.txReceipt)
   handle('lookupTx', lookupTx)
   handle('inspectTx', multisig.inspectTx)

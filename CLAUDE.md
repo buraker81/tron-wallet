@@ -218,7 +218,8 @@ addresses per step, distribute random amounts, sweep with gas top-ups or lent st
 CSV export with a column picker, one-dialog mainnet approval; ADR 0049), live receipts / history at the latest block,
 deposit fee summary (history: fees burned by senders per sender / asset / day, `incomingBreakdown` shared by both
 totals implementations; `historySync(addr, { allReceipts })` reads every pending receipt), auto sweeper (ADR 0052:
-armed group profiles sweep deposits to one own key / contact with TRX top-ups or resources only).
+armed group profiles sweep deposits to one own key / contact with TRX top-ups or resources only), history row cap (ADR 0054: ~100k rows per feed, older
+whole days dropped after their day sums are stored; frozen sums still count; Tronscan daily totals for older days).
 
 ## Goals / open items
 

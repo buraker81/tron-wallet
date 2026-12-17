@@ -444,6 +444,26 @@ export interface BalanceHistory {
   source: string
 }
 
+/** ADR 0054: one UTC day of an address from Tronscan's own index (no rows needed) */
+export interface ChainDay {
+  /** YYYY-MM-DD */
+  day: string
+  txs: number
+  /** energy used / of it paid by burning TRX (energy units) */
+  energy: number
+  energyBurn: number
+  /** bandwidth used / of it paid by burning TRX (bytes) */
+  bandwidth: number
+  bandwidthBurn: number
+}
+export interface ChainDays {
+  days: ChainDay[]
+  source: string
+  /** current prices the burned resources are valued at (sun per unit) */
+  energySun: number
+  bandwidthSun: number
+}
+
 /** W44: portfolio over time (ADR 0041) */
 export type PortfolioRange = '30d' | '90d' | '1y'
 export interface PortfolioHistory {
@@ -537,6 +557,8 @@ export interface HistoryQueryResult {
   rangeTotal: number
   /** rows cached for the account */
   cachedTotal: number
+  /** ADR 0054: start (ms, UTC day) of the oldest day with rows or a saved day sum; older range days have no data here */
+  firstDay?: number
   /** tx type counts in the range (for the filter chips) */
   counts: [string, number][]
   totals: Totals
@@ -994,6 +1016,7 @@ export interface Api {
   /** W6: USD prices of TRX / listed tokens on the current network (mainnet only) */
   prices(): Promise<PriceResult>
   balanceHistory(address: string, days: number): Promise<BalanceHistory>
+  chainDays(address: string, days: number): Promise<ChainDays>
   txReceipt(txid: string): Promise<TxReceipt>
   /** W30: decode any tx of the selected network (txid or Tronscan link), read-only (docs/decisions/0028-tx-lookup.md) */
   lookupTx(input: string): Promise<TxLookup>
