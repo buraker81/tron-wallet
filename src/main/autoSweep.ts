@@ -27,6 +27,7 @@ import { toRawUnits } from '../shared/units'
 import { sendAllAmount } from '../shared/feeRun'
 import { BANDWIDTH, TRX, balanceString, sweepTrxAmount, type SweepStep } from '../shared/fleet'
 import {
+  TRX_BYTES,
   addSwept,
   addUsage,
   backoffMs,
@@ -81,7 +82,7 @@ interface Runtime {
 const MAX_LOG = 500
 const TICK_MS = 5_000
 const COSTS_TTL_MS = 10 * 60_000
-const DEFAULT_COSTS: AutoCosts = { tokenEnergy: 65_000, tokenBytes: 345, tokenFeeTrx: 15, trxFeeTrx: 0.3 }
+const DEFAULT_COSTS: AutoCosts = { tokenEnergy: 65_000, tokenBytes: 345, tokenFeeTrx: 15, trxFeeTrx: 0.3, trxBytes: TRX_BYTES }
 
 let stored: Stored[] | null = null
 const armed = new Map<string, Runtime>()
@@ -203,6 +204,9 @@ export async function autoSweepArm(id: string): Promise<AutoSweepState> {
   const members = groupMembers(p).filter((k) => k.canSign && !k.ledger)
   const payer = listKeys().find((k) => k.id === p.payerId)!
   let approval = ''
+  // what the payer may do at all: zero-trx without lending (and no top-up on timeout) leaves it out entirely
+  const lending = p.gas === 'zero-trx' && p.lend
+  const topups = p.gas === 'trx' || p.onTimeout === 'topup'
   if (p.network === 'mainnet') {
     const tokens = tokensFor(p.network)
     const sym = (a: string) => (a === TRX ? 'TRX' : tokens.find((t) => t.id === a)?.symbol ?? a)
@@ -211,10 +215,11 @@ export async function autoSweepArm(id: string): Promise<AutoSweepState> {
       `group: ${p.group} (${members.length} signable addresses)`,
       `sweep to: ${p.destination}`,
       `assets: ${p.assets.map(sym).join(', ')}`,
-      `gas: ${p.gas === 'trx' ? 'TRX top-ups from the payer' : `resources only${p.lend ? ', lends the payer’s staked energy (reclaimed after use)' : ', waits for energy'}`}`,
+      `gas: ${p.gas === 'trx' ? 'TRX top-ups from the payer' : p.lend ? 'resources only; the payer activates members and lends its staked energy (reclaimed after use)' : 'resources only; nothing is sent, activated or delegated to members: they wait for their own energy and bandwidth'}`,
       `gas payer: ${payer.address} (#${payer.id}${payer.label ? ` ${payer.label}` : ''})`,
-      `per day at most: ${p.caps.topupTrx} TRX of top-ups, ${p.caps.activations} activations (1 TRX each)`,
-      `per delegation at most: ${p.caps.lendTrx} TRX of stake, no lock`,
+      ...(topups ? [`top-ups per day at most: ${p.caps.topupTrx} TRX`] : []),
+      ...(lending ? [`activations per day at most: ${p.caps.activations} (1 TRX each)`, `per delegation at most: ${p.caps.lendTrx} TRX of stake, no lock`] : []),
+      ...(!topups && !lending ? ['the gas payer signs nothing'] : []),
       '',
       'Until you disarm it, lock the vault, switch the network or quit, these transactions are signed',
       'without asking again. Spending policies still apply. Any other transaction still asks.'
@@ -238,9 +243,9 @@ export async function autoSweepArm(id: string): Promise<AutoSweepState> {
       destination: p.destination,
       payer: payer.address,
       assets: new Set(p.assets),
-      lendMax: toRawUnits(String(p.caps.lendTrx), 6),
-      topupPerDay: toRawUnits(String(p.caps.topupTrx), 6),
-      activationsPerDay: p.caps.activations
+      lendMax: lending ? toRawUnits(String(p.caps.lendTrx), 6) : 0n,
+      topupPerDay: topups ? toRawUnits(String(p.caps.topupTrx), 6) : 0n,
+      activationsPerDay: lending ? p.caps.activations : 0
     })
   }
   const rt: Runtime = {
@@ -444,7 +449,8 @@ async function costsFor(rt: Runtime, p: AutoProfile, sample?: AutoMemberFacts): 
       tokenEnergy: e.energy.required > 0 ? e.energy.required : DEFAULT_COSTS.tokenEnergy,
       tokenBytes: e.bytes > 0 ? e.bytes : DEFAULT_COSTS.tokenBytes,
       tokenFeeTrx: fee > 0 ? Math.ceil(fee * 100) / 100 : DEFAULT_COSTS.tokenFeeTrx,
-      trxFeeTrx: DEFAULT_COSTS.trxFeeTrx
+      trxFeeTrx: DEFAULT_COSTS.trxFeeTrx,
+      trxBytes: TRX_BYTES
     }
     rt.costs = { at: Date.now(), costs }
     return costs
@@ -643,6 +649,11 @@ async function execute(rt: Runtime, p: AutoProfile, f: AutoMemberFacts, steps: S
       // TRX last: what is there now minus the fee of this very transfer (shared/feeRun.ts)
       const probe = Math.max(0.000001, Math.floor((b.trx - 1.2) * 1e6) / 1e6)
       const est = await withPriority('high', () => estimateTx('sendTrx', f.id, [p.destination, probe])).catch(() => undefined)
+      // zero-trx burns nothing: leave the TRX for a later scan when the transfer would burn bandwidth
+      if (p.gas === 'zero-trx' && (!est || est.totalTrx > 0)) {
+        note(rt.id, `${label}: TRX left for later (no bandwidth to send it without a fee)`, { address: f.address })
+        continue
+      }
       const amount = est ? sendAllAmount(b.trx, est, probe) : sweepTrxAmount(b.trx, DEFAULT_COSTS.trxFeeTrx)
       if (!(amount > 0)) continue
       const r = await sign(() => tron.sendTrx(f.id, p.destination, amount))

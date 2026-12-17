@@ -40,7 +40,7 @@ const payer = (over: Partial<AutoPayerFacts> = {}): AutoPayerFacts => ({
 const ctx = (over: Partial<DecideContext> = {}): DecideContext => ({
   now: NOW,
   payer: payer(),
-  costs: { tokenEnergy: 65_000, tokenBytes: 345, tokenFeeTrx: 13.5, trxFeeTrx: 0.3 },
+  costs: { tokenEnergy: 65_000, tokenBytes: 345, tokenFeeTrx: 13.5, trxFeeTrx: 0.3, trxBytes: 270 },
   usage: emptyUsage(NOW),
   memo: {},
   ...over
@@ -62,9 +62,16 @@ describe('auto sweep decision', () => {
   })
 
   it('uses the member\'s own resources when they cover the transfers', () => {
+    // 600 free bandwidth − 345 for the token = 255: too little for the TRX transfer, so zero-trx leaves the TRX
     const d = decideMember(member({ energyLeft: 80_000, trx: 3 }), profile({ gas: 'zero-trx' }), ctx())
     expect(d.kind === 'sweep' && d.gas).toBe('own')
-    expect(kinds(d)).toEqual(['token:usdt', 'trx:trx'])
+    expect(kinds(d)).toEqual(['token:usdt'])
+    // enough bandwidth for both: all of the TRX goes, nothing burned
+    const both = decideMember(member({ energyLeft: 80_000, bandwidthLeft: 700, trx: 3 }), profile({ gas: 'zero-trx' }), ctx())
+    expect(kinds(both)).toEqual(['token:usdt', 'trx:trx'])
+    expect(both.kind === 'sweep' && both.steps[1].amount).toBe('3')
+    // trx mode may burn the member's own TRX for the TRX transfer
+    expect(kinds(decideMember(member({ energyLeft: 80_000, trx: 3 }), profile(), ctx()))).toEqual(['token:usdt', 'trx:trx'])
   })
 
   it('trx mode tops up, then sweeps tokens and the TRX left', () => {
@@ -111,14 +118,28 @@ describe('auto sweep decision', () => {
     expect(kinds(d)).toEqual(['activate:trx', 'lend:energy', 'lend:bandwidth', 'token:usdt', 'token:kk', 'reclaim:bandwidth', 'reclaim:energy'])
   })
 
-  it('zero-trx without lending activates first, then waits; times out to alert or top-up', () => {
+  it('zero-trx without lending: the payer does nothing, the member burns no TRX, it waits for its own resources', () => {
     const p = profile({ gas: 'zero-trx', lend: false, waitTimeoutMin: 30 })
-    expect(kinds(decideMember(member({ activated: false }), p, ctx()))).toEqual(['activate:trx'])
+    // not activated: no activation from the payer
+    expect(decideMember(member({ activated: false }), p, ctx())).toEqual({ kind: 'wait', reason: 'not activated: waiting (zero trx sends nothing to it)', stuck: undefined })
     expect(decideMember(member(), p, ctx())).toEqual({ kind: 'wait', reason: 'waiting for energy', stuck: undefined })
+    // energy there but no bandwidth: its TRX is not burned for the bytes
+    expect(decideMember(member({ energyLeft: 80_000, bandwidthLeft: 0, trx: 50 }), p, ctx())).toEqual({ kind: 'wait', reason: 'waiting for bandwidth', stuck: undefined })
+    // its own energy and bandwidth are used
+    const d = decideMember(member({ energyLeft: 80_000 }), p, ctx())
+    expect(d.kind === 'sweep' && d.gas).toBe('own')
+    expect(d.kind === 'sweep' && d.steps.every((s) => s.signerId === 7)).toBe(true)
     const late = ctx({ memo: { waitingSince: NOW - 31 * 60_000 } })
     expect(decideMember(member(), p, late)).toEqual({ kind: 'wait', reason: 'waiting for energy: timed out', stuck: true })
-    const d = decideMember(member(), { ...p, onTimeout: 'topup' }, late)
-    expect(d.kind === 'sweep' && d.gas).toBe('topup')
+    const t = decideMember(member(), { ...p, onTimeout: 'topup' }, late)
+    expect(t.kind === 'sweep' && t.gas).toBe('topup')
+  })
+
+  it('zero-trx sweeps TRX alone only when bandwidth covers it', () => {
+    const p = profile({ gas: 'zero-trx', lend: false })
+    expect(decideMember(member({ tokens: [], trx: 12, bandwidthLeft: 100 }), p, ctx())).toEqual({ kind: 'wait', reason: 'waiting for bandwidth (free bandwidth refills daily)', stuck: undefined })
+    const d = decideMember(member({ tokens: [], trx: 12 }), p, ctx())
+    expect(d.kind === 'sweep' && d.steps.map((s) => `${s.kind}:${s.amount}`)).toEqual(['trx:12'])
   })
 
   it('zero-trx waits when the payer cannot lend enough', () => {

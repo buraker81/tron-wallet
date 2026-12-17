@@ -258,7 +258,8 @@ export function standingCovers(s: StandingApproval, t: NonNullable<ReturnType<ty
     return true
   }
   if (t.asset === 'delegate:energy' || t.asset === 'delegate:bandwidth') return t.raw > 0n && t.raw <= s.lendMax
-  if (t.asset === 'reclaim:energy' || t.asset === 'reclaim:bandwidth') return t.raw > 0n
+  // reclaims only when this approval could lend at all
+  if (t.asset === 'reclaim:energy' || t.asset === 'reclaim:bandwidth') return t.raw > 0n && s.lendMax > 0n
   if (t.asset === 'trx') {
     if (t.raw <= 0n || s.usage.topup + t.raw > s.topupPerDay) return false
     s.usage.topup += t.raw

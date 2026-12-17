@@ -13,8 +13,11 @@ move it to the destination, paying the gas either with TRX or with resources onl
 
 1. **Destination** must be a signable key of this app or a saved contact. Never an arbitrary pasted address.
 2. **Vault locked → the sweeper pauses** (queue kept, nothing signed). Auto-lock is not postponed.
-3. **Activation is allowed in `zero-trx` mode**: the payer pays `createAccount` (1 TRX fee) for a member that does
-   not exist yet. Capped per day.
+3. **`zero-trx` never burns a member's TRX.** Its own bandwidth (free 600 a day, staked) and energy may be used up; when
+   they do not cover a transfer it waits instead of burning. **Without lending the payer does nothing at all**: no
+   activation, no delegation, no TRX (corrected by the user the same day; the first version activated). With lending
+   the payer activates a member that does not exist yet (`createAccount`, 1 TRX, capped per day), since an account
+   must exist to receive a delegation.
 4. **`wait` reads the member's own resources**, whatever brings them (its own stake, an outside delegation, the
    payer's budget the next day). On timeout the default is `alert` (flag it, keep checking); `topup` is the other
    choice.
@@ -48,12 +51,16 @@ Per member with something above `min` and settled:
 - **`trx`**: otherwise the payer sends `topUpFor(trx, n, tokenFee)` TRX (ADR 0049; activates a new member). A member
   that already holds enough TRX burns its own. Daily top-up and activation caps; over the cap → waits until the next
   UTC day (`cap reached`).
-- **`zero-trx`**: never sends TRX to a member, and does not burn the member's TRX for energy.
-  1. not activated → payer `createAccount` (activation cap);
-  2. `lend` on and the payer can delegate the shortfall (`stakeFor(energy short)`, bandwidth when the transfers do not
-     fit) within `caps.lendTrx` → activate / lend, transfers, **reclaim always** (cleanup also after a failure);
-  3. else **wait**: re-check at every scan / live hit; after `waitTimeoutMin` → `alert` (flagged as stuck, still
-     checked) or `topup` (the `trx` path, with its caps).
+- **`zero-trx`**: never sends TRX to a member and never burns the member's TRX (bandwidth / energy shortfalls wait).
+  1. lending off → the payer signs nothing; not activated → wait (a TRX deposit or anyone else activates it), short of
+     energy or bandwidth → wait;
+  2. lending on and the payer can delegate the shortfall (`stakeFor(energy short)`, bandwidth when the transfers do
+     not fit) within `caps.lendTrx` → activate if needed (activation cap) / lend, transfers, **reclaim always**
+     (cleanup also after a failure); else wait;
+  3. after `waitTimeoutMin` → `alert` (flagged as stuck, still checked) or `topup` (the `trx` path, with its caps:
+     the user's explicit choice to spend TRX).
+  The TRX is swept only when the bandwidth left after the token transfers covers that transfer (`trxBytes`); the
+  engine checks again at send time (estimate `totalTrx > 0` → left for a later scan).
 - TRX is swept last (`sendAllAmount`, ADR 0049) when `trx` is in `assets`.
 
 The decision is a pure function (`src/shared/autoSweep.ts`: member facts + profile + payer facts + usage + time →
@@ -83,8 +90,9 @@ Signing without a dialog is new; it is narrow:
 - The standing approval is only consulted for txs signed **inside the engine's async context**
   (`AsyncLocalStorage`): a renderer-initiated tx of the same shape still gets its own dialog.
 - It matches only: member → destination transfers of the profile's assets; payer → member `activate`,
-  `delegate:*` without lock (≤ `caps.lendTrx`), `reclaim:*`; payer → member TRX top-ups (daily cap enforced by the
-  engine *and* by the approval's own counter).
+  `delegate:*` without lock (≤ `caps.lendTrx`), `reclaim:*` — only when lending is on; payer → member TRX top-ups
+  (daily cap enforced by the engine *and* by the approval's own counter) — only in `trx` mode or with `topup` on
+  timeout. `zero-trx` without lending covers no payer tx at all.
 - Cleared on disarm, vault lock (the engine re-arms only after a new dialog on mainnet), network change, app quit.
 - Spending policies (ADR 0030) still run on every tx, before the approval check.
 

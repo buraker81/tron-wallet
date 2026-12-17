@@ -242,6 +242,20 @@ describe('standing approval (ADR 0052)', () => {
     expect(await withStanding(id, async () => consumeApproval(trxTx(FUNDER, M2, 5_000_000), { ...c, now: now + 86_400_000 }))).toBe(true)
   })
 
+  it('zero-trx without lending: the payer signs nothing', async () => {
+    const id = storeStanding({
+      network: 'mainnet', members: new Set([M1]), destination: DEST, payer: FUNDER, assets: new Set([USDT.id]),
+      lendMax: 0n, topupPerDay: 0n, activationsPerDay: 0
+    })
+    const ok = (tx: any) => withStanding(id, async () => consumeApproval(tx, c))
+    expect(await ok(trc20Tx(M1, DEST, 5n))).toBe(true)
+    expect(await ok(create(M1))).toBe(false)
+    expect(await ok(deleg(M1, 1_000_000))).toBe(false)
+    expect(await ok(trxTx(FUNDER, M1, 1))).toBe(false)
+    const reclaim = { raw_data: { contract: [{ type: 'UnDelegateResourceContract', parameter: { value: { owner_address: hex(FUNDER), receiver_address: hex(M1), balance: 1_000_000, resource: 'ENERGY' } } }] } }
+    expect(await ok(reclaim)).toBe(false)
+  })
+
   it('is cleared with the other approvals', async () => {
     const id = make()
     clearApprovals()

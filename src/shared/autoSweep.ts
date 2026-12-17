@@ -5,8 +5,10 @@
  * Gas modes:
  * - both: a member whose own energy / bandwidth cover its token transfers is swept with them;
  * - `trx`: otherwise the payer sends a TRX top-up (ADR 0049), within the daily caps;
- * - `zero-trx`: otherwise activate (payer pays createAccount), lend the payer's stake for the shortfall (ADR 0050) or
- *   wait for resources; after the timeout `alert` (stuck, still checked) or `topup` (the trx path).
+ * - `zero-trx`: nothing is burned and nothing reaches the member unless lending is on. Without lending the member is
+ *   swept only once its own energy / bandwidth cover the transfers (no activation, no delegation, no TRX); with
+ *   lending the payer activates it if needed and lends the shortfall (ADR 0050). The TRX goes only when bandwidth
+ *   covers it. After the wait timeout `alert` (stuck, still checked) or `topup` (the trx path, if chosen).
  */
 import {
   ACTIVATE_FEE_TRX,
@@ -145,7 +147,12 @@ export interface AutoCosts {
   tokenFeeTrx: number
   /** TRX the final TRX transfer burns (planning) */
   trxFeeTrx: number
+  /** bytes of a TRX transfer (zero-trx: swept only when bandwidth covers it) */
+  trxBytes: number
 }
+
+/** a TRX transfer is ~267 bytes */
+export const TRX_BYTES = 270
 
 export interface AutoUsage {
   /** UTC day, YYYY-MM-DD */
@@ -222,15 +229,25 @@ export function decideMember(m: AutoMemberFacts, p: AutoProfile, ctx: DecideCont
   const sweep = (gas: AutoGasUsed, steps: SweepStep[], extra: Partial<Extract<AutoDecision, { kind: 'sweep' }>> = {}): AutoDecision =>
     ({ kind: 'sweep', gas, steps, topUp: 0, activate: false, lendEnergy: 0, lendBandwidth: 0, ...extra })
 
-  // TRX only: a TRX transfer fits the free bandwidth (or burns a little of the TRX it sends)
-  if (!toks.length) return sweep('own', trxStep(m.trx - costs.trxFeeTrx))
+  const zero = p.gas === 'zero-trx'
+  const timedOut = zero && ctx.memo.waitingSince !== undefined && now - ctx.memo.waitingSince >= p.waitTimeoutMin * 60_000
+  const waitRes = (why: string): AutoDecision => ({ kind: 'wait', reason: timedOut ? `${why}: timed out` : why, stuck: timedOut || undefined })
+  /** zero-trx: the TRX goes only when bandwidth left after the token transfers covers it (nothing burned) */
+  const zeroTrxStep = (bandwidthAfter: number): SweepStep[] => (bandwidthAfter >= costs.trxBytes ? trxStep(m.trx) : [])
+
+  // TRX only: a TRX transfer fits the free bandwidth (trx mode: or burns a little of the TRX it sends)
+  if (!toks.length) {
+    if (!zero) return sweep('own', trxStep(m.trx - costs.trxFeeTrx))
+    return m.bandwidthLeft >= costs.trxBytes ? sweep('own', trxStep(m.trx)) : waitRes('waiting for bandwidth (free bandwidth refills daily)')
+  }
 
   const n = toks.length
   const energyNeed = n * costs.tokenEnergy * LEND_MARGIN
   const bytesNeed = n * costs.tokenBytes
-  const bwOk = m.bandwidthLeft >= bytesNeed || m.trx >= (bytesNeed / 1000) * 1.2 + 0.1
+  // zero-trx burns nothing: its own bandwidth must cover the bytes; trx mode may burn a little of the member's TRX
+  const bwOk = m.bandwidthLeft >= bytesNeed || (!zero && m.trx >= (bytesNeed / 1000) * 1.2 + 0.1)
   if (m.activated && m.energyLeft >= energyNeed && bwOk) {
-    return sweep('own', [...tokenSteps(), ...trxStep(m.trx - costs.trxFeeTrx)])
+    return sweep('own', [...tokenSteps(), ...(zero ? zeroTrxStep(m.bandwidthLeft - bytesNeed) : trxStep(m.trx - costs.trxFeeTrx))])
   }
 
   const capWait = (what: string): AutoDecision => ({ kind: 'wait', reason: `daily ${what} cap reached`, until: nextUtcDay(now) })
@@ -254,12 +271,20 @@ export function decideMember(m: AutoMemberFacts, p: AutoProfile, ctx: DecideCont
   if (p.gas === 'trx') return viaTopUp()
 
   // ---- zero-trx ----
-  const timedOut = ctx.memo.waitingSince !== undefined && now - ctx.memo.waitingSince >= p.waitTimeoutMin * 60_000
   if (timedOut && p.onTimeout === 'topup') return viaTopUp()
+
+  // without lending the payer does nothing at all: no activation, no delegation, no TRX. The member is swept once
+  // it has its own energy and bandwidth (its own stake, an outside delegation, a TRX deposit that activated it).
+  if (!p.lend) {
+    if (!m.activated) return waitRes('not activated: waiting (zero trx sends nothing to it)')
+    const missing = [m.energyLeft < energyNeed && 'energy', m.bandwidthLeft < bytesNeed && 'bandwidth'].filter(Boolean).join(' and ')
+    return waitRes(`waiting for ${missing}`)
+  }
+
+  // lending (ADR 0050): an account that does not exist cannot receive a delegation, so the payer activates it
   const needsActivation = !m.activated
   if (needsActivation && usage.activations + 1 > p.caps.activations) return capWait('activation')
-
-  if (p.lend && payer && payer.energyPerTrx > 0) {
+  if (payer && payer.energyPerTrx > 0) {
     const energyShort = Math.max(0, energyNeed - (m.activated ? m.energyLeft : 0))
     const eStake = energyShort > 0 ? stakeFor(energyShort, payer.energyPerTrx, 1) : 0
     const freeBw = m.activated ? m.bandwidthLeft : FREE_BANDWIDTH
@@ -274,23 +299,19 @@ export function decideMember(m: AutoMemberFacts, p: AutoProfile, ctx: DecideCont
       if (needsActivation) steps.push(step('activate', TRX, 'TRX', String(ACTIVATE_FEE_TRX), payer.address, m.address, payer.id))
       if (eStake) steps.push(step('lend', ENERGY, 'TRX of energy', String(eStake), payer.address, m.address, payer.id))
       if (bStake) steps.push(step('lend', BANDWIDTH, 'TRX of bandwidth', String(bStake), payer.address, m.address, payer.id))
-      steps.push(...tokenSteps(), ...trxStep(m.trx - costs.trxFeeTrx))
+      // lent bandwidth is used first: the member's own is left for the TRX transfer
+      steps.push(...tokenSteps(), ...zeroTrxStep(bStake ? freeBw : freeBw - bytesNeed))
       if (bStake) steps.push(step('reclaim', BANDWIDTH, 'TRX of bandwidth', String(bStake), payer.address, m.address, payer.id))
       if (eStake) steps.push(step('reclaim', ENERGY, 'TRX of energy', String(eStake), payer.address, m.address, payer.id))
       return sweep(eStake || bStake ? 'lend' : 'own', steps, { activate: needsActivation, lendEnergy: eStake, lendBandwidth: bStake })
     }
   }
-
-  // wait for resources; an account that does not exist cannot receive any, so activate it first
   if (needsActivation) {
     if (!payer) return { kind: 'skip', reason: 'not activated: no gas payer' }
     if (payer.trx < ACTIVATION_TRX) return { kind: 'wait', reason: `gas payer holds ${floor6(payer.trx)} TRX, needs ${ACTIVATION_TRX} to activate` }
     return { kind: 'activate', steps: [step('activate', TRX, 'TRX', String(ACTIVATE_FEE_TRX), payer.address, m.address, payer.id)] }
   }
-  const why = p.lend
-    ? !payer || !(payer.energyPerTrx > 0) ? 'waiting for energy (payer stake unknown)' : 'waiting for energy (payer cannot lend enough now)'
-    : 'waiting for energy'
-  return { kind: 'wait', reason: timedOut ? `${why}: timed out` : why, stuck: timedOut || undefined }
+  return waitRes(!payer || !(payer.energyPerTrx > 0) ? 'waiting for energy (payer stake unknown)' : 'waiting for energy (payer cannot lend enough now)')
 }
 
 /** Usage after a sweep / activation went out (counted when sent, not when planned). */

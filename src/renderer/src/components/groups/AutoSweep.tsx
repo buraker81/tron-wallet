@@ -164,7 +164,7 @@ export function AutoSweep({ from, group, members, keys, tokens, network, busy }:
           <div className="row center">
             <label className="check">
               <input type="checkbox" checked={draft.lend} onChange={(e) => set({ lend: e.target.checked })} />
-              <span>lend the payer's staked energy (reclaimed after each member)</span>
+              <span>lend the payer's staked energy (activates members if needed, reclaimed after each member)</span>
             </label>
             <Field label="wait for energy (min)">
               <input className="w-xs" inputMode="numeric" value={draft.waitTimeoutMin} onChange={(e) => set({ waitTimeoutMin: Number(e.target.value.replace(/\D/g, '')) || 0 })} />
@@ -177,15 +177,24 @@ export function AutoSweep({ from, group, members, keys, tokens, network, busy }:
             </Field>
           </div>
         )}
+        {draft.gas === 'zero-trx' && !draft.lend && (
+          <div className="muted small">
+            Nothing is sent, activated or delegated to members and none of their TRX is burned: a member is swept once its
+            own energy and bandwidth cover the transfers (its stake, an outside delegation; a TRX deposit activates it).
+            Its TRX goes only when bandwidth covers that transfer too.
+          </div>
+        )}
         <div className="row">
           {(draft.gas === 'trx' || draft.onTimeout === 'topup') && (
             <Field label="top-ups per day (trx)">
               <input className="w-xs" inputMode="decimal" value={draft.caps.topupTrx} onChange={(e) => set({ caps: { ...draft.caps, topupTrx: Number(e.target.value.replace(/[^0-9.]/g, '')) || 0 } })} />
             </Field>
           )}
-          <Field label="activations per day">
-            <input className="w-xs" inputMode="numeric" value={draft.caps.activations} onChange={(e) => set({ caps: { ...draft.caps, activations: Number(e.target.value.replace(/\D/g, '')) || 0 } })} />
-          </Field>
+          {(draft.gas === 'trx' || draft.lend || draft.onTimeout === 'topup') && (
+            <Field label="activations per day">
+              <input className="w-xs" inputMode="numeric" value={draft.caps.activations} onChange={(e) => set({ caps: { ...draft.caps, activations: Number(e.target.value.replace(/\D/g, '')) || 0 } })} />
+            </Field>
+          )}
           {draft.gas === 'zero-trx' && draft.lend && (
             <Field label="max stake per delegation (trx)">
               <input className="w-s" inputMode="numeric" value={draft.caps.lendTrx} onChange={(e) => set({ caps: { ...draft.caps, lendTrx: Number(e.target.value.replace(/\D/g, '')) || 0 } })} />
