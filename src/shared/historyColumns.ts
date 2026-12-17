@@ -14,7 +14,7 @@
  */
 import type { Counterparty, CounterpartyFlow, CounterpartySort, HistoryItem } from './types'
 import { ZERO_FEES, type FeeSplit } from './txtypes'
-import { OTHER_TOKENS, DAY, emptyIncoming, incomingAsset, incomingBreakdown, type FeeBucket, type Filters, type Totals, type TokenFlow, type SeriesPoint } from './historyData'
+import { OTHER_TOKENS, DAY, emptyIncoming, incomingAsset, incomingBreakdown, type FeeBucket, type Filters, type IncomingParts, type Totals, type TokenFlow, type SeriesPoint } from './historyData'
 import type { AnomalyInput } from './anomaly'
 import type { Steps } from './chunked'
 
@@ -723,7 +723,7 @@ export interface ScanResult {
   buckets: FeeBucket[]
 }
 
-const filtersActive = (f: Filters): boolean =>
+export const filtersActive = (f: Filters): boolean =>
   f.kinds.length > 0 || !!f.token || f.direction !== 'all' || f.result !== 'all' || f.search.trim() !== ''
 
 /** A filter predicate over merged rows (base row b, overlay o; transfer fields come from o when set). */
@@ -845,7 +845,12 @@ const emptyTotals = (): Totals => ({
  * Totals accumulator over merged rows (same numbers and order of additions as totalsBuilder). `add` returns the
  * sender fee when the row counts as an incoming tx with a known fee (once per txid), else -1 (for the fee buckets).
  */
-export function totalsAcc(c: HistoryColumns): { add(b: number, o: number): number; result(): Totals } {
+export function totalsAcc(c: HistoryColumns): {
+  add(b: number, o: number): number
+  result(): Totals
+  /** the unfinished totals (incoming lists empty, `tokens` = flows so far) and the incoming parts (day summaries) */
+  partial(): { totals: Totals; parts: IncomingParts }
+} {
   const t = emptyTotals()
   const flows = new Map<string, TokenFlow>()
   const seenIn = new Uint8Array(c.txids.n)
@@ -937,6 +942,10 @@ export function totalsAcc(c: HistoryColumns): { add(b: number, o: number): numbe
       t.tokens = [...flows.values()]
       breakdown.finish(inc)
       return t
+    },
+    partial() {
+      t.tokens = [...flows.values()]
+      return { totals: t, parts: breakdown.parts() }
     }
   }
 }
@@ -1015,6 +1024,161 @@ export function* rangeTotalsSteps(c: HistoryColumns, v: MergedView, from: number
     if (i % slice === slice - 1) yield
   }
   return tot.result()
+}
+
+// ---------- day summaries (ADR 0053) ----------
+
+/**
+ * What a stored day summary was computed from: merged rows of the day, overlays, rows with a receipt, and the sum of
+ * their times in seconds. Rows or receipts added to a day change it, so a summary that no longer matches is computed
+ * again (also catches rows the sync stored while the account wasn't loaded).
+ */
+export interface DayFingerprint {
+  n: number
+  ov: number
+  rc: number
+  ts: number
+}
+
+/** The unfiltered totals of one UTC day of the merged view, in a form days can be added together with. */
+export interface DaySum extends DayFingerprint {
+  /** UTC day number (time / DAY) */
+  day: number
+  kinds: [string, number][]
+  /** incoming sender / asset lists empty (they are in `parts`), `tokens` = flows in first-seen order */
+  totals: Totals
+  parts: IncomingParts
+  bucket: { fee: number; fees: FeeSplit; txs: number; inFee: number; inTxs: number }
+}
+
+/** positions [lo, hi) into `view.order` of one UTC day */
+export interface DaySpan {
+  day: number
+  lo: number
+  hi: number
+}
+
+/** The days of the merged view, newest first (the order is sorted by time, so each day is one run). */
+export function daySpans(c: HistoryColumns, v: MergedView): DaySpan[] {
+  const out: DaySpan[] = []
+  const o = v.order
+  let lo = 0
+  while (lo < o.length) {
+    const day = Math.floor(c.time[o[lo]] / DAY)
+    const start = day * DAY
+    let hi = lo + 1
+    while (hi < o.length && c.time[o[hi]] >= start) hi++
+    out.push({ day, lo, hi })
+    lo = hi
+  }
+  return out
+}
+
+export function dayFingerprint(c: HistoryColumns, v: MergedView, lo: number, hi: number): DayFingerprint {
+  let ov = 0
+  let rc = 0
+  let ts = 0
+  for (let i = lo; i < hi; i++) {
+    const b = v.order[i]
+    const o = v.overlay[b]
+    if (o >= 0) {
+      ov++
+      if (c.flags[o] & F_RECEIPT) rc++
+    }
+    if (c.flags[b] & F_RECEIPT) rc++
+    ts += Math.floor(c.time[b] / 1000)
+  }
+  return { n: hi - lo, ov, rc, ts }
+}
+
+export const sameFingerprint = (a: DayFingerprint, b: DayFingerprint): boolean =>
+  a.n === b.n && a.ov === b.ov && a.rc === b.rc && a.ts === b.ts
+
+/** The summary of merged positions [lo, hi) (one day, or the part of the oldest day inside a range). Sliced. */
+export function* daySumSteps(c: HistoryColumns, v: MergedView, day: number, lo: number, hi: number, slice = 16384): Steps<DaySum> {
+  // taken first: a receipt patched while this yields then makes the stored summary mismatch (computed again)
+  const fp = dayFingerprint(c, v, lo, hi)
+  const tot = totalsAcc(c)
+  const kindN = new Map<number, number>()
+  const bucket = { fee: 0, fees: { ...ZERO_FEES }, txs: 0, inFee: 0, inTxs: 0 }
+  const bf = bucket.fees as unknown as Record<string, number>
+  for (let i = lo; i < hi; i++) {
+    const b = v.order[i]
+    const o = v.overlay[b]
+    const k = o >= 0 ? TRC20 : c.kind[b]
+    kindN.set(k, (kindN.get(k) ?? 0) + 1)
+    const inFee = tot.add(b, o)
+    if (inFee >= 0) {
+      bucket.inFee += inFee
+      bucket.inTxs++
+    }
+    if (c.flags[b] & F_PAID) {
+      const ref = c.feeRef[b]
+      if (ref >= 0) {
+        const off = ref * 8
+        bucket.fee += c.fees[off]
+        for (let q = 0; q < NF; q++) bf[FEE_KEYS[q]] += c.fees[off + 1 + q]
+      }
+      bucket.txs++
+    }
+    if ((i - lo) % slice === slice - 1) yield
+  }
+  const { totals, parts } = tot.partial()
+  return { day, ...fp, kinds: [...kindN].map(([k, n]) => [KINDS.list[k], n]), totals, parts, bucket }
+}
+
+const SUM_KEYS = ['txs', 'paid', 'fee', 'accountsCreated', 'energy', 'bandwidth', 'trxIn', 'trxOut', 'usdtIn', 'usdtOut', 'failed'] as const
+const INC_KEYS = ['txs', 'fee', 'energy', 'bandwidth', 'activations', 'unknown'] as const
+
+/**
+ * Range results from day summaries, newest day first (the oldest one may be a partial day): what `scanQuerySteps`
+ * gives without filters (range count, kind counts, totals, fee buckets), up to float rounding of the sums.
+ */
+export function combineDays(sums: DaySum[], days: string[], dayNums: number[]): Pick<ScanResult, 'rangeTotal' | 'counts' | 'totals' | 'buckets'> {
+  const t = emptyTotals()
+  const flows = new Map<string, TokenFlow>()
+  const breakdown = incomingBreakdown()
+  const kindN = new Map<string, number>()
+  const { buckets, index } = bucketsFor(days, dayNums)
+  const fees = t.fees as unknown as Record<string, number>
+  const feeTxs = t.feeTxs as unknown as Record<string, number>
+  const inc = t.incoming
+  const incFees = inc.fees as unknown as Record<string, number>
+  let rangeTotal = 0
+  for (const s of sums) {
+    rangeTotal += s.n
+    for (const [k, n] of s.kinds) kindN.set(k, (kindN.get(k) ?? 0) + n)
+    const st = s.totals
+    for (const k of SUM_KEYS) t[k] += st[k]
+    for (const k of FEE_KEYS) {
+      fees[k] += st.fees[k]
+      feeTxs[k] += st.feeTxs[k]
+      incFees[k] += st.incoming.fees[k]
+    }
+    for (const k of INC_KEYS) inc[k] += st.incoming[k]
+    for (const f of st.tokens) {
+      const fl = flows.get(f.contract)
+      if (!fl) flows.set(f.contract, { ...f })
+      else {
+        fl.in += f.in
+        fl.out += f.out
+      }
+    }
+    breakdown.addParts(s.parts)
+    const bi = index.get(s.day)
+    if (bi !== undefined) {
+      const bk = buckets[bi]
+      const bkf = bk.fees as unknown as Record<string, number>
+      bk.fee += s.bucket.fee
+      for (const k of FEE_KEYS) bkf[k] += s.bucket.fees[k]
+      bk.txs += s.bucket.txs
+      bk.inFee += s.bucket.inFee
+      bk.inTxs += s.bucket.inTxs
+    }
+  }
+  t.tokens = [...flows.values()]
+  breakdown.finish(inc)
+  return { rangeTotal, counts: [...kindN], totals: t, buckets }
 }
 
 const round6 = (n: number) => Math.round(n * 1e6) / 1e6

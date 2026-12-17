@@ -78,6 +78,9 @@ async function measure(name: string, fn: (i: number) => Promise<unknown>, reps =
 }
 
 
+// ADR 0053: totals straight from the stored day summaries, before the index is loaded (none on a fresh cache)
+await measure('historySummary 1000d (stored day sums)', () => hc.historySummary(GENESIS, 1000), 1)
+
 // cold account load: first query of the process (SQLite pages -> items, merge, anomalies)
 await measure('cold load: historyQuery 30d', () => hc.historyQuery(GENESIS, q({})), 1)
 

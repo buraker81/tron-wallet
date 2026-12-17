@@ -39,6 +39,7 @@ const handlers: Record<string, RpcHandler> = {
   stopHistorySync: call(engine.stopHistorySync),
   historyAnomalies: call(engine.historyAnomalies),
   historyQuery: call(engine.historyQuery),
+  historySummary: call(engine.historySummary),
   clearHistory: call(engine.clearHistory),
   balanceHistoryCached: call(engine.balanceHistoryCached),
   windowTotals: call(engine.windowTotals),

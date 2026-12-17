@@ -511,6 +511,15 @@ export interface HistoryQuery {
   anomaly?: Partial<AnomalyParams>
 }
 
+/** ADR 0053: the history tab's totals read straight from the stored day summaries (before the index is loaded) */
+export interface HistorySummary {
+  totals: Totals
+  buckets: FeeBucket[]
+  counts: [string, number][]
+  rangeTotal: number
+  weekly: boolean
+}
+
 export interface HistoryQueryResult {
   /** the requested page of the filtered rows, newest first */
   rows: HistoryItem[]
@@ -960,6 +969,8 @@ export interface Api {
   claimRewards(id: number, opts?: TxOptions): Promise<TxResult>
   /** one page of cached history plus totals / chart data for the range and filters (instant, from the cache) */
   historyQuery(address: string, q: HistoryQuery): Promise<HistoryQueryResult>
+  /** totals of the range from the stored day summaries, while the history index loads (undefined: none / loaded) */
+  historySummary(address: string, days: number): Promise<HistorySummary | undefined>
   /** fetch new txs and continue loading older ones; resolves when done */
   /** `allReceipts`: read every pending incoming-transfer receipt, not one batch (deposit fee summary) */
   historySync(address: string, opts?: { allReceipts?: boolean }): Promise<HistoryFeedStatus[]>

@@ -17,6 +17,7 @@
  * with a host wired straight to the main-process modules (historyHost.ts `localHost`).
  */
 import { DatabaseSync } from 'node:sqlite'
+import { createHash } from 'node:crypto'
 import { processContext, processRows, rowTime, rowUid, setFeeStore, parsePage, type Feed } from './historyRows'
 import {
   bumpRowCount,
@@ -42,11 +43,19 @@ import {
   anomalyView,
   ascendingOrder,
   buildMergedSteps,
+  combineDays,
   counterpartiesSteps,
+  dayFingerprint,
   dayNumbers,
+  daySpans,
+  daySumSteps,
+  filtersActive,
+  rangeCount,
+  sameFingerprint,
+  type DaySpan,
+  type DaySum,
   itemOf,
   mergedItem,
-  rangeTotalsSteps,
   scanQuerySteps,
   sourceRows,
   tokenSeriesSteps,
@@ -68,6 +77,7 @@ import type {
   HistoryItem,
   HistoryQuery,
   HistoryQueryResult,
+  HistorySummary,
   NetworkId,
   TokenConfig,
   TokenSeries
@@ -156,6 +166,11 @@ function open(): DatabaseSync {
     );
   `)
   createItemTables(db)
+  // ADR 0053: unfiltered totals per UTC day (fees, resources, deposits, kind counts, fee chart), JSON per day
+  db.exec(`CREATE TABLE IF NOT EXISTS day_sums (
+      network TEXT NOT NULL, address TEXT NOT NULL, day INTEGER NOT NULL, ctx TEXT NOT NULL, data TEXT NOT NULL,
+      PRIMARY KEY (network, address, day)
+    ) WITHOUT ROWID`)
   db.exec('CREATE TABLE IF NOT EXISTS fee_params (network TEXT PRIMARY KEY, json TEXT NOT NULL)')
   const d = db
   setFeeStore({
@@ -513,6 +528,11 @@ interface Account {
   senders?: { version: number; list: string[] }
   /** per feed: the processing context the stored items are valid for (absent = do not write new items) */
   storeCtx: Partial<Record<Feed, string>>
+  /** ADR 0053: day summaries (loaded from `day_sums`, checked against the index), valid for one `cols.version` */
+  days?: { version: number; view: MergedView; spans: DaySpan[]; map: Map<number, DaySum> }
+  daysPending?: Promise<{ spans: DaySpan[]; map: Map<number, DaySum> }>
+  /** summaries read from `day_sums` at the first use (not yet checked) */
+  daysLoaded?: boolean
 }
 /** memory for loaded indexes (a 100k-row account takes ~10 MB); the least recently used ones beyond it are dropped */
 const INDEX_BUDGET = 96 * 1024 * 1024
@@ -797,6 +817,138 @@ export async function historyAnomalies(address: string, days: number, params?: P
 /** Address -> label text for filters and the CSV: own key > contact > watch-only (shared/labels.ts, ADR 0032). */
 const keyLabels = (network: NetworkId = getNetwork()): Map<string, string> => host().labels(network)
 
+// ---------- day summaries (ADR 0053) ----------
+
+/** bump when `daySumSteps` output changes: stored summaries of another version are computed again */
+const DAY_SUM_SCHEMA = 1
+
+/** what stored summaries are valid for: the processing contexts of the loaded items (none = keep them in memory only) */
+function sumsCtx(acc: Account): string | undefined {
+  const parts = FEEDS.map((f) => acc.storeCtx[f])
+  if (parts.some((x) => !x)) return undefined
+  return createHash('sha1').update(JSON.stringify([DAY_SUM_SCHEMA, ...parts])).digest('hex')
+}
+
+/**
+ * The account's day summaries, current for the index: stored ones are read once, every day of the merged view is
+ * checked against its fingerprint (one pass, no strings), and only new or changed days are summed (and stored).
+ * Concurrent callers share one run.
+ */
+async function daySums(network: string, address: string, acc: Account, view: MergedView): Promise<{ spans: DaySpan[]; map: Map<number, DaySum> }> {
+  const c = acc.cols
+  const cur = acc.days
+  if (cur && cur.version === c.version && cur.view === view) return cur
+  if (acc.daysPending) return acc.daysPending
+  const p = (async () => {
+    const version = c.version
+    const ctx = sumsCtx(acc)
+    const map = cur?.map ?? new Map<number, DaySum>()
+    if (!acc.daysLoaded) {
+      acc.daysLoaded = true
+      if (ctx) {
+        try {
+          const d = open()
+          d.prepare('DELETE FROM day_sums WHERE network=? AND address=? AND ctx<>?').run(network, address, ctx)
+          for (const r of d.prepare('SELECT day, data FROM day_sums WHERE network=? AND address=?').all(network, address) as any[]) {
+            map.set(Number(r.day), JSON.parse(String(r.data)))
+          }
+        } catch {
+          // a cache: summed again below
+        }
+      }
+    }
+    const spans = daySpans(c, view)
+    const changed: DaySum[] = []
+    const live = new Set<number>()
+    let work = 0
+    for (const s of spans) {
+      live.add(s.day)
+      const have = map.get(s.day)
+      if (!have || !sameFingerprint(have, dayFingerprint(c, view, s.lo, s.hi))) {
+        const sum = await sliced(daySumSteps(c, view, s.day, s.lo, s.hi))
+        map.set(s.day, sum)
+        changed.push(sum)
+        work += s.hi - s.lo
+      } else work += (s.hi - s.lo) >> 4
+      if (work >= 20_000) {
+        work = 0
+        await yieldNow()
+      }
+    }
+    const gone = [...map.keys()].filter((d) => !live.has(d))
+    for (const d of gone) map.delete(d)
+    // stored only while this index is still the account's (a cleared account must not get them back)
+    if (ctx && (changed.length || gone.length) && accounts.get(`${network}:${address}`) === acc) {
+      try {
+        const d = open()
+        const up = d.prepare('INSERT OR REPLACE INTO day_sums (network, address, day, ctx, data) VALUES (?, ?, ?, ?, ?)')
+        await chunkedWrites(changed.length, (from, to) => {
+          for (const x of changed.slice(from, to)) up.run(network, address, x.day, ctx, JSON.stringify(x))
+        })
+        const del = d.prepare('DELETE FROM day_sums WHERE network=? AND address=? AND day=?')
+        for (const day of gone) del.run(network, address, day)
+      } catch {
+        // a cache: the next query sums the days again
+      }
+    }
+    const res = { spans, map }
+    // rows or receipts that arrived meanwhile: the result is handed out, the next call checks again
+    if (c.version === version) acc.days = { version, view, ...res }
+    return res
+  })().finally(() => {
+    acc.daysPending = undefined
+  })
+  acc.daysPending = p
+  return p
+}
+
+/**
+ * Unfiltered range results (counts, totals, fee buckets) from the day summaries: the whole days in range as they are,
+ * the oldest (partial) day summed for its part inside the range.
+ */
+async function rangeFromDays(
+  network: string,
+  address: string,
+  acc: Account,
+  view: MergedView,
+  from: number,
+  days: string[],
+  dayNums: number[]
+): Promise<ReturnType<typeof combineDays>> {
+  const { spans, map } = await daySums(network, address, acc, view)
+  const c = acc.cols
+  const cut = rangeCount(view, c.time, from)
+  const parts: DaySum[] = []
+  for (const s of spans) {
+    if (s.lo >= cut) break
+    const whole = s.hi <= cut && map.get(s.day)
+    parts.push(whole || (await sliced(daySumSteps(c, view, s.day, s.lo, Math.min(s.hi, cut)))))
+  }
+  return combineDays(parts, days, dayNums)
+}
+
+/**
+ * The history tab's totals straight from `day_sums`, before the account's index is loaded (a cold load of a big
+ * account takes seconds): whole days in range only, no check against the rows. `undefined` when the index is already
+ * loaded (the query answers quickly) or nothing is stored.
+ */
+export async function historySummary(address: string, days: number): Promise<HistorySummary | undefined> {
+  const network = getNetwork()
+  if (accounts.has(`${network}:${address}`)) return undefined
+  const list = dayList(days)
+  const fromDay = Math.floor((Date.now() - days * 86_400_000) / 86_400_000) + 1
+  let rows: any[]
+  try {
+    rows = open().prepare('SELECT data FROM day_sums WHERE network=? AND address=? AND day>=? ORDER BY day DESC').all(network, address, fromDay) as any[]
+  } catch {
+    return undefined
+  }
+  if (!rows.length) return undefined
+  const sums: DaySum[] = rows.map((r) => JSON.parse(String(r.data)))
+  const r = combineDays(sums, list, dayNumbers(list))
+  return { totals: r.totals, buckets: r.buckets, counts: r.counts, rangeTotal: r.rangeTotal, weekly: list.length > 120 }
+}
+
 /** Range + filters over the merged view (one pass over the columns). */
 async function scan(acc: Account, view: MergedView, network: NetworkId, days: number, filters: Filters, labels: Map<string, string>): Promise<ScanResult> {
   const list = dayList(days)
@@ -813,9 +965,12 @@ export async function historyQuery(address: string, q: HistoryQuery): Promise<Hi
   const c = acc.cols
   // local reference: a sync may add rows (and replace acc.view) while this query yields
   const view = await viewOf(acc)
-  const s = await scan(acc, view, network, q.days, q.filters, keyLabels(network))
   const days = dayList(q.days)
   const dayNums = dayNumbers(days)
+  // ADR 0053: no filters = everything comes from the day summaries (only new / changed days are summed)
+  const s: Omit<ScanResult, 'filtered'> & { filtered?: Int32Array } = filtersActive(q.filters)
+    ? await scan(acc, view, network, q.days, q.filters, keyLabels(network))
+    : await rangeFromDays(network, address, acc, view, Date.now() - q.days * 86_400_000, days, dayNums).then((r) => ({ ...r, total: r.rangeTotal }))
   const pageSize = Math.max(10, Math.min(500, Math.floor(q.pageSize) || 100))
   const pages = Math.max(1, Math.ceil(s.total / pageSize))
   const page = Math.max(0, Math.min(pages - 1, Math.floor(q.page) || 0))
@@ -836,7 +991,9 @@ export async function historyQuery(address: string, q: HistoryQuery): Promise<Hi
     series.push({ contract, points: cut.points, count: t.count, cutFrom: cut.cutFrom })
   }
 
-  const positions = s.filtered.subarray(page * pageSize, (page + 1) * pageSize)
+  const positions = s.filtered
+    ? s.filtered.subarray(page * pageSize, (page + 1) * pageSize)
+    : Int32Array.from({ length: Math.max(0, Math.min(s.total, (page + 1) * pageSize) - page * pageSize) }, (_, i) => page * pageSize + i)
   const rows = await itemsOf(positions, (i) => mergedItem(c, view, view.order[i]))
   await yieldNow()
   const anomalies = await accountAnomalies(network, address, acc, { ...DEFAULT_ANOMALY_PARAMS, ...q.anomaly })
@@ -877,7 +1034,7 @@ export function clearHistory(address: string): void {
   const network = getNetwork()
   accounts.delete(`${network}:${address}`)
   const d = open()
-  for (const t of ['rows', 'sync', 'balance_days', 'balance_sync']) {
+  for (const t of ['rows', 'sync', 'balance_days', 'balance_sync', 'day_sums']) {
     d.prepare(`DELETE FROM ${t} WHERE network=? AND address=?`).run(network, address)
   }
   clearItems(d, network, address)
@@ -927,9 +1084,10 @@ export async function balanceHistoryCached(address: string, days: number): Promi
 
 /** Totals of the last `days` days over the whole cached history (no filters); used by the advisor. */
 export async function windowTotals(address: string, days: number): Promise<Totals> {
-  const acc = await account(getNetwork(), address)
+  const network = getNetwork()
+  const acc = await account(network, address)
   const view = await viewOf(acc)
-  return sliced(rangeTotalsSteps(acc.cols, view, Date.now() - days * 86_400_000))
+  return (await rangeFromDays(network, address, acc, view, Date.now() - days * 86_400_000, [], [])).totals
 }
 
 /**

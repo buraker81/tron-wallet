@@ -6,7 +6,13 @@ import {
   anomalyView,
   ascendingOrder,
   buildMergedSteps,
+  combineDays,
+  dayFingerprint,
   dayNumbers,
+  daySpans,
+  daySumSteps,
+  rangeCount,
+  sameFingerprint,
   hash32,
   itemOf,
   mergedItem,
@@ -219,6 +225,10 @@ function build(seed: number, n: number): Model {
   return m
 }
 
+/** numbers rounded to 6 decimals (sums added in another order differ in the last bits) */
+const round = (x: unknown): unknown =>
+  typeof x === 'number' ? Math.round(x * 1e6) / 1e6 : Array.isArray(x) ? x.map(round) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, y]) => [k, round(y)])) : x
+
 const merged = (m: Model) => mergeFeeds([...m.all.values()], [...m.tokens.values()])
 const viewOf = (m: Model): MergedView => runSync(buildMergedSteps(m.cols, 64))
 
@@ -294,6 +304,41 @@ describe('columnar history index', () => {
         }
       })
     }
+
+    it(`day summaries add up to the unfiltered scan (seed ${seed})`, () => {
+      // ADR 0053: full days from summaries (as stored), the oldest day of the range computed for its part in range
+      const spans = daySpans(m.cols, v)
+      expect(spans.reduce((n, d) => n + d.hi - d.lo, 0)).toBe(v.order.length)
+      // as read back from SQLite (JSON)
+      const sums = JSON.parse(JSON.stringify(spans.map((d) => runSync(daySumSteps(m.cols, v, d.day, d.lo, d.hi, 50)))))
+      for (const days of [1, 30, 200, 1000]) {
+        const from = NOW - days * DAY
+        const list = dayList(days, NOW)
+        const cut = rangeCount(v, m.cols.time, from)
+        const parts = []
+        for (let i = 0; i < spans.length; i++) {
+          const d = spans[i]
+          if (d.lo >= cut) break
+          parts.push(d.hi <= cut ? sums[i] : runSync(daySumSteps(m.cols, v, d.day, d.lo, cut)))
+        }
+        const got = combineDays(parts, list, dayNumbers(list))
+        const want = runSync(scanQuerySteps(m.cols, v, { from, filters: EMPTY_FILTERS, labels, listed, days: list, dayNums: dayNumbers(list) }))
+        expect(got.rangeTotal).toBe(want.rangeTotal)
+        expect(got.counts).toEqual(want.counts)
+        expect(round(got.totals)).toEqual(round(want.totals))
+        expect(round(got.buckets)).toEqual(round(want.buckets))
+      }
+    })
+
+    it(`day fingerprint changes with a receipt (seed ${seed})`, () => {
+      const c = new HistoryColumns()
+      const t = NOW - DAY
+      c.set('trc20', 'u1', { ...ref.find((x) => x.kind === 'trc20' && x.direction === 'in')!, txid: 'aa'.repeat(32), time: t, paidByMe: false, receipt: undefined })
+      const v1 = runSync(buildMergedSteps(c))
+      const before = dayFingerprint(c, v1, 0, 1)
+      for (const r of c.tokenRows(c.txids.find('aa'.repeat(32)))) c.patchReceipt(r, { fee: 1e6, net_fee: 0, energy_fee: 1e6, energy: 10, bandwidth: 300 })
+      expect(sameFingerprint(before, dayFingerprint(c, v1, 0, 1))).toBe(false)
+    })
 
     it(`token series (seed ${seed})`, () => {
       const list = dayList(400, NOW)

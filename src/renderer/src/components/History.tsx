@@ -11,6 +11,7 @@ import type {
   HistoryKind,
   HistoryQuery,
   HistoryQueryResult,
+  HistorySummary,
   NetworkId,
   PublicKey
 } from '../../../shared/types'
@@ -48,6 +49,8 @@ function useHistory(
   query: { days: number; filters: Filters; page: number; tokens: HistoryQuery['tokens'] }
 ) {
   const [res, setRes] = useState<HistoryQueryResult>()
+  /** ADR 0053: totals read from the stored day summaries while the index of a big account loads (no filters) */
+  const [pre, setPre] = useState<HistorySummary>()
   const [syncing, setSyncing] = useState(false)
   const [added, setAdded] = useState({ new: 0, older: 0 })
   /** "load all receipts" running, and receipts read so far */
@@ -88,9 +91,20 @@ function useHistory(
     }
   }
 
-  // new account / network: show the cache, then sync
+  // new account / network: show the cache, then sync. The stored day summaries fill the totals first (the query
+  // waits for the account's index, seconds on a big account)
   useEffect(() => {
     setRes(undefined)
+    setPre(undefined)
+    const key = `${network}:${address}`
+    const q = queryRef.current
+    const f = q.filters
+    if (!f.kinds.length && !f.token && f.direction === 'all' && f.result === 'all' && !f.search.trim()) {
+      window.api
+        .historySummary(address, q.days)
+        .then((p) => current.current === key && setPre(p))
+        .catch(() => undefined)
+    }
     load().then(() => sync())
   }, [address, network])
 
@@ -179,6 +193,7 @@ function useHistory(
 
   return {
     res,
+    pre: res ? undefined : pre,
     syncing,
     added,
     receipts,
@@ -247,11 +262,11 @@ export function History({ from, keys, network, balances, onLookup, request }: {
   const h = useHistory(from.address, network, { days, filters, page, tokens: tokenBalances })
   const res = h.res
   const allStatus = res?.status.find((x) => x.feed === 'all')
-  const t: Totals = res?.totals ?? EMPTY_TOTALS
-  const buckets = res?.buckets ?? []
-  const weekly = res?.weekly ?? days > 120
-  const counts = useMemo(() => new Map(res?.counts ?? []), [res])
-  const rangeTotal = res?.rangeTotal ?? 0
+  const t: Totals = res?.totals ?? h.pre?.totals ?? EMPTY_TOTALS
+  const buckets = res?.buckets ?? h.pre?.buckets ?? []
+  const weekly = res?.weekly ?? h.pre?.weekly ?? days > 120
+  const counts = useMemo(() => new Map(res?.counts ?? h.pre?.counts ?? []), [res, h.pre])
+  const rangeTotal = res?.rangeTotal ?? h.pre?.rangeTotal ?? 0
   const total = res?.total ?? 0
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 

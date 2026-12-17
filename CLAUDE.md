@@ -45,6 +45,9 @@ plain CSS (`src/renderer/src/styles.css`, CSS variables, light/dark themes). No 
     SQLite writes are not the bottleneck (~3 ms per 200-row page, network ~600 ms on Shasta)
   - `historyColumns.ts` (shared) columnar history index per account: typed arrays + string tables, no `HistoryItem`
     objects kept; items are rebuilt only for rows leaving main (page, export batches). ADR 0042
+  - `day_sums` table (ADR 0053): unfiltered totals per UTC day (`DaySum`, `daySumSteps` / `combineDays` in
+    `historyColumns.ts`), fingerprint-checked so only changed days are summed; `historySummary` serves them before
+    the index loads. Bump `DAY_SUM_SCHEMA` (historyEngine.ts) when the summary output changes
   - `historyStore.ts` processed history items persisted (`items` table, `ITEMS_SCHEMA` + context hash per feed:
     bump the schema when `processRows` output changes)
   - `live.ts` live mode: polls latest block, scans blocks for watched addresses

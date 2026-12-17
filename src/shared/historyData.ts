@@ -218,12 +218,53 @@ export const emptyIncoming = (): IncomingFees => ({
  * the same numbers: rows come in the same order and are added the same way. Totals and the fee split stay with the
  * callers (they already add them).
  */
-export function incomingBreakdown(): { add(r: IncomingRow): void; finish(inc: IncomingFees): void } {
+/**
+ * The unfinished state of an `incomingBreakdown` (every sender, not just the top list): what a day summary keeps
+ * (ADR 0053), so days can be added together and finished once.
+ */
+export interface IncomingParts {
+  senders: SenderFees[]
+  assets: AssetFees[]
+  zeroFee: number
+  max?: IncomingFees['max']
+}
+
+export function incomingBreakdown(): {
+  add(r: IncomingRow): void
+  /** add a day's parts; days come newest first, like rows (the largest deposit keeps the first one on ties) */
+  addParts(p: IncomingParts): void
+  parts(): IncomingParts
+  finish(inc: IncomingFees): void
+} {
   const senders = new Map<string, SenderFees>()
   const assets = new Map<string, AssetFees>()
   let zeroFee = 0
   let max: IncomingFees['max']
   return {
+    addParts(p) {
+      zeroFee += p.zeroFee
+      if (p.max && (!max || p.max.fee > max.fee)) max = { ...p.max }
+      for (const x of p.senders) {
+        const s = senders.get(x.address)
+        if (!s) senders.set(x.address, { ...x })
+        else {
+          s.txs += x.txs
+          s.fee += x.fee
+          s.energy += x.energy
+          s.bandwidth += x.bandwidth
+        }
+      }
+      for (const x of p.assets) {
+        const a = assets.get(x.asset)
+        if (!a) assets.set(x.asset, { ...x })
+        else {
+          a.txs += x.txs
+          a.fee += x.fee
+          a.amount += x.amount
+        }
+      }
+    },
+    parts: () => ({ senders: [...senders.values()], assets: [...assets.values()], zeroFee, max }),
     add(r) {
       if (!(r.fee > 0)) zeroFee++
       if (r.fee > 0 && (!max || r.fee > max.fee)) max = { txid: r.txid, fee: r.fee, time: r.time }

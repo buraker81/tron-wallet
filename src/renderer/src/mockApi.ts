@@ -1189,6 +1189,8 @@ export function installMockApi() {
         syncing: false, source: { host: 'api.shasta.trongrid.io', fallback: false }, path: '/Users/you/projects/tron_wallet/cache.sqlite'
       }, 80)
     },
+    // the mock answers queries quickly: no stored day summaries to show first
+    historySummary: () => wait(undefined, 10),
     historyAnomalies: (_a: string, days: number, params: any) =>
       wait(capAnomalies(mockAnomalies(params).filter((a) => a.time >= Date.now() - days * 864e5)), 120),
     counterparties: (a: string, q: { days: number; by: any; limit: number }) => {

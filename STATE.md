@@ -7,6 +7,7 @@ merge. Agents working in parallel do **not** edit this file (they report back; t
 
 | Item | Commit |
 |---|---|
+| W56 history day summaries in SQLite: unfiltered totals / deposits / fee chart read per-day summaries (only changed days summed), panels filled from the DB before the index loads (ADR 0053) | (this commit) |
 | W55 auto sweeper: armed group profiles sweep deposits to one own key / contact (trx top-ups or resources only: own energy, lend + reclaim, wait), standing mainnet approval scoped to the engine (ADR 0052) | 08708a8 |
 | W54 group sweep lends staked energy (activate, delegate, reclaim; ADR 0050), members CSV export, live receipts and history at the latest block, README as product docs with screenshots | d16b4b3, 96912e0, b5d0f30, 969b0c8 |
 | W53 address groups: create many HD addresses, distribute random amounts, sweep with gas top-ups, one-dialog mainnet approval (ADR 0049) | 127c169 |

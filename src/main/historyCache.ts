@@ -29,7 +29,8 @@ import type {
   HistoryFeedStatus,
   HistoryItem,
   HistoryQuery,
-  HistoryQueryResult
+  HistoryQueryResult,
+  HistorySummary
 } from '../shared/types'
 import type * as Engine from './historyEngine'
 
@@ -178,6 +179,8 @@ export const historyAnomalies = (address: string, days: number, params?: Partial
   call('historyAnomalies', [address, days, params], true)
 
 export const historyQuery = (address: string, q: HistoryQuery): Promise<HistoryQueryResult> => call('historyQuery', [address, q], true)
+
+export const historySummary = (address: string, days: number): Promise<HistorySummary | undefined> => call('historySummary', [address, days])
 
 export const clearHistory = (address: string): Promise<void> => {
   markStopped(getNetwork(), address)

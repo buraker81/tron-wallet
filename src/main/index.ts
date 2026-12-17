@@ -353,6 +353,7 @@ app.whenReady().then(() => {
   handle('remindersFor', reminders.remindersFor)
   handle('prices', () => prices.getPrices())
   handle('historyQuery', historyCache.historyQuery)
+  handle('historySummary', historyCache.historySummary)
   handle('historyAnomalies', historyCache.historyAnomalies)
   handle('counterparties', historyCache.counterparties)
   handle('historyExport', historyCache.historyExport)
