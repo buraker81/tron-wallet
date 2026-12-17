@@ -42,7 +42,14 @@ const EMPTY_TOTALS = totals([])
  * History from the local SQLite cache. The main process keeps the processed history and answers queries
  * (range + filters + one page + totals / chart data), so the renderer only ever holds one page.
  * After showing the cache it syncs in the background (new txs + older ones) and re-queries as rows arrive.
+ * While the tab is open it keeps going: older rows run after run until the account is complete, then new ones every
+ * FOLLOW_MS. "stop" ends that until "sync" / "load older" is pressed.
  */
+/** pause between runs while older rows are left (longer than the engine's 5 s reuse of a finished sync) */
+const CONTINUE_MS = 6_000
+/** pause between runs once the account is complete, or after a failed run */
+const FOLLOW_MS = 30_000
+
 function useHistory(
   address: string,
   network: NetworkId,
@@ -56,6 +63,8 @@ function useHistory(
   /** "load all receipts" running, and receipts read so far */
   const [receipts, setReceipts] = useState({ running: false, done: 0 })
   const [error, setError] = useState<string>()
+  /** keep syncing while the tab is open; "stop" turns it off */
+  const [auto, setAuto] = useState(true)
   const current = useRef(`${network}:${address}`)
   current.current = `${network}:${address}`
   const queryRef = useRef(query)
@@ -105,6 +114,7 @@ function useHistory(
         .then((p) => current.current === key && setPre(p))
         .catch(() => undefined)
     }
+    setAuto(true)
     load().then(() => sync())
   }, [address, network])
 
@@ -191,17 +201,33 @@ function useHistory(
     }
   }, [address, network])
 
+  // keep going: the next run starts a moment after the last one ended
+  useEffect(() => {
+    if (syncing || !auto || !res) return
+    const more = !res.status.every((x) => x.complete)
+    const t = setTimeout(() => void syncRef.current(), more && !error ? CONTINUE_MS : FOLLOW_MS)
+    return () => clearTimeout(t)
+  }, [syncing, auto, res, error, address, network])
+
   return {
     res,
+    auto,
     pre: res ? undefined : pre,
     syncing,
     added,
     receipts,
     error,
     reloading,
-    sync: () => sync(),
+    sync: () => {
+      setAuto(true)
+      return sync()
+    },
+    pause: () => setAuto(false),
     loadAllReceipts: () => sync({ allReceipts: true }),
-    stop: () => window.api.historyStop(address),
+    stop: () => {
+      setAuto(false)
+      return window.api.historyStop(address)
+    },
     clear: async () => {
       await window.api.historyClear(address)
       setRes(undefined)
@@ -355,6 +381,7 @@ export function History({ from, keys, network, balances, onLookup, request }: {
           {h.syncing
             ? ` · syncing${h.added.new ? ` +${fmt(h.added.new, 0)} new` : ''}${h.added.older ? ` +${fmt(h.added.older, 0)} older` : ''}…`
             : allStatus?.syncedAt && ` · synced ${new Date(allStatus.syncedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`}
+          {!h.syncing && h.auto && res && (res.status.every((x) => x.complete) ? ' · following' : ' · continuing')}
           {res?.source && ` · ${res.source.host}`}
           {res?.source?.fallback && ' (active node has no history API)'}
         </span>
@@ -364,6 +391,11 @@ export function History({ from, keys, network, balances, onLookup, request }: {
           </button>
         ) : (
           <>
+            {h.auto && (
+              <button className="ghost" onClick={h.pause} title="Stop syncing in the background while this tab is open">
+                pause
+              </button>
+            )}
             {res && !res.status.every((x) => x.complete) && (
               <button className="ghost" onClick={h.sync} title="Continue loading older transactions">
                 load older

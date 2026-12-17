@@ -34,3 +34,8 @@ A watched exchange hot wallet on keyed mainnet (~1.4 tx/s, 200 rows ≈ 2.5 min,
 seconds. Now keyed `*.trongrid.io` is paced at 16 in flight / one start per 66 ms (`nodePolicy`), a sync uses all of
 the queue but 4 slots (learned from its first page; `limiter` takes a size function), windows per feed go up to 8, and
 a queue of 12+ reads 10× the row budget per run. Keyless and custom nodes are unchanged.
+
+While the history tab is open it keeps syncing: the next run starts 6 s after the last one while older rows are left
+(past the engine's 5 s reuse of a finished sync), 30 s once every feed is complete or after a failed run. "stop" /
+"pause" end it; "sync" / "load older" turn it back on. Status shows `continuing` / `following`. Nothing caps the
+rows of a very busy address: pause it when enough is loaded.
