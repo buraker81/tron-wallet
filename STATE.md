@@ -7,6 +7,7 @@ merge. Agents working in parallel do **not** edit this file (they report back; t
 
 | Item | Commit |
 |---|---|
+| W55 auto sweeper: armed group profiles sweep deposits to one own key / contact (trx top-ups or resources only: own energy, lend + reclaim, wait), standing mainnet approval scoped to the engine (ADR 0052) | 08708a8 |
 | W54 group sweep lends staked energy (activate, delegate, reclaim; ADR 0050), members CSV export, live receipts and history at the latest block, README as product docs with screenshots | d16b4b3, 96912e0, b5d0f30, 969b0c8 |
 | W53 address groups: create many HD addresses, distribute random amounts, sweep with gas top-ups, one-dialog mainnet approval (ADR 0049) | 127c169 |
 | Generic tokens: TRC20 / TRC10 list, balances, send-token, live / history / sign-tx labels | dde4feb |
@@ -81,6 +82,9 @@ Nothing (phase 7 merged).
 - Contract tab extras: tuples / nested arrays, ABI fetch from chain, raw tx JSON builder.
 
 ## Needs the user
+
+- Auto sweeper end to end on Shasta with funded keys: trx mode (top-up), zero-trx with lending (payer staked for
+  energy), zero-trx wait + timeout, then mainnet arming dialog.
 
 - End-to-end broadcasts on Shasta with funded keys: moved owner send, 2-of-N multisig via sign-tx,
   delegate / reclaim, claim, non-USDT TRC20 + TRC10 sends, contract-tab send, HD derive-at in the real app.
