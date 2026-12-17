@@ -288,3 +288,41 @@ describe('parallel backfill (ADR 0051)', () => {
     expect(requests.filter((r) => r.min !== undefined).length).toBe(0)
   })
 })
+
+describe('row cap (ADR 0054)', () => {
+  it('drops whole old days past the cap, keeps their day sums and never reads below the floor again', async () => {
+    const { EMPTY_FILTERS } = await import('../src/shared/historyData')
+    const me = account(0x7a)
+    const DAY = 86_400_000
+    const day0 = Math.floor(Date.now() / DAY) * DAY - 6 * DAY
+    // 5 days of 100 txs each, the newest day yesterday
+    chain = []
+    for (let k = 0; k < 5; k++) for (let i = 0; i < 100; i++) chain.push(tx(10_000 + k * 100 + i, day0 + k * DAY + 3_600_000 + i * 1000))
+    const q = { days: 30, filters: EMPTY_FILTERS, page: 0, pageSize: 50, tokens: [] }
+    // known fee parameters: the processing context (and so stored day sums) exists, as in the app
+    setRowsEnv({ network: () => 'shasta', tokens: () => [], chainParameters: async () => [{ key: 'getMemoFee', value: 1_000_000 }] })
+    engine.setRowCap(150)
+    try {
+      const st = allFeed(await engine.syncHistory(me))
+      // the 150th newest row lies in the second newest day: everything before that day is gone
+      const cut = day0 + 3 * DAY
+      expect(st).toMatchObject({ count: 200, oldest: cut, complete: false })
+      expect((st as any).floor).toBe(cut)
+      const r = await engine.historyQuery(me, q)
+      expect(r.total).toBe(200) // rows that can be paged
+      expect(r.rangeTotal).toBe(500) // totals still cover the dropped days
+      expect(r.totals.txs).toBe(500)
+      // nothing below the floor is requested again
+      await new Promise((res) => setTimeout(res, 5100))
+      requests.length = 0
+      const again = allFeed(await engine.syncHistory(me))
+      expect(requests.every((x) => x.max === undefined || x.max >= cut)).toBe(true)
+      expect(again.count).toBe(200)
+      // a cold start (index rebuilt from the database) still has the frozen days
+      const s = await engine.historySummary(me, 30)
+      if (s) expect(s.rangeTotal).toBe(500)
+    } finally {
+      engine.setRowCap(100_000)
+    }
+  }, 20_000)
+})

@@ -57,6 +57,20 @@ export function storedPrefix(parts: readonly Part[]): { oldest?: number; complet
   return { oldest, complete: last.min === undefined, last }
 }
 
+/**
+ * ADR 0054: where to cut a capped account, or undefined when no feed is over `cap` × 1.25. `kth` = per feed the
+ * time of its `cap`-th newest row (undefined = the feed has fewer). The cut is the start of the UTC day holding the
+ * newest of those times (the densest feed keeps ~cap rows, the others fewer, every kept day whole), never today.
+ */
+export function capCutoff(counts: readonly number[], kth: readonly (number | undefined)[], cap: number, now: number): number | undefined {
+  if (!counts.some((n) => n > cap * 1.25)) return undefined
+  const times = kth.filter((t): t is number => t !== undefined)
+  if (!times.length) return undefined
+  const day = 86_400_000
+  const cut = Math.floor(Math.max(...times) / day) * day
+  return Math.min(cut, Math.floor(now / day) * day)
+}
+
 /** time covered per page of a window, for the next round's windows; undefined = nothing to go by */
 export function msPerPage(p: Part): number | undefined {
   const top = p.max ?? p.newest

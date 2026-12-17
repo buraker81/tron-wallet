@@ -66,7 +66,7 @@ import {
 import type { CounterpartyResult, CounterpartySort } from '../shared/types'
 import { CSV_HEADER, historyCsvLine } from '../shared/historyCsv'
 import { limiter, runPool } from '../shared/pool'
-import { PART_PAGES, advanced, msPerPage, newPart, planParts, storedPrefix, type Part } from '../shared/backfill'
+import { PART_PAGES, advanced, capCutoff, msPerPage, newPart, planParts, storedPrefix, type Part } from '../shared/backfill'
 import { runYielding, sortStable, type Steps } from '../shared/chunked'
 import { ANOMALY_CAP, DEFAULT_ANOMALY_PARAMS, capAnomalies, detectAnomaliesAscSteps, severityCounts, type Anomaly, type AnomalyParams, type AnomalyResult } from '../shared/anomaly'
 import { buildAccounting, neededDays, rowsCsv, summaryCsv, type PriceMap } from '../shared/accounting'
@@ -171,6 +171,12 @@ function open(): DatabaseSync {
     );
   `)
   createItemTables(db)
+  // ADR 0054: rows below the floor were dropped by the row cap (older databases get the column here)
+  try {
+    db.exec('ALTER TABLE sync ADD COLUMN floor INTEGER')
+  } catch {
+    // already there
+  }
   // ADR 0053: unfiltered totals per UTC day (fees, resources, deposits, kind counts, fee chart), JSON per day
   db.exec(`CREATE TABLE IF NOT EXISTS day_sums (
       network TEXT NOT NULL, address TEXT NOT NULL, day INTEGER NOT NULL, ctx TEXT NOT NULL, data TEXT NOT NULL,
@@ -242,14 +248,15 @@ function knownCount(network: string, address: string, feed: Feed): Promise<numbe
 
 function state(network: string, address: string, feed: Feed): HistoryFeedStatus {
   const d = open()
-  const s: any = d.prepare('SELECT newest, oldest, complete, synced_at FROM sync WHERE network=? AND address=? AND feed=?').get(network, address, feed)
+  const s: any = d.prepare('SELECT newest, oldest, complete, synced_at, floor FROM sync WHERE network=? AND address=? AND feed=?').get(network, address, feed)
   return {
     feed,
     count: rowCount(network, address, feed),
     newest: s?.newest ?? undefined,
     oldest: s?.oldest ?? undefined,
     complete: !!s?.complete,
-    syncedAt: s?.synced_at ?? undefined
+    syncedAt: s?.synced_at ?? undefined,
+    floor: s?.floor ?? undefined
   }
 }
 
@@ -259,11 +266,12 @@ function saveState(network: string, address: string, s: HistoryFeedStatus): void
   moveRowCount(d, network, address, s.feed, prev?.synced_at ?? null, s.syncedAt ?? null)
   d
     .prepare(
-      `INSERT INTO sync (network, address, feed, newest, oldest, complete, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO sync (network, address, feed, newest, oldest, complete, synced_at, floor) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (network, address, feed) DO UPDATE SET
-         newest = excluded.newest, oldest = excluded.oldest, complete = excluded.complete, synced_at = excluded.synced_at`
+         newest = excluded.newest, oldest = excluded.oldest, complete = excluded.complete, synced_at = excluded.synced_at,
+         floor = excluded.floor`
     )
-    .run(network, address, s.feed, s.newest ?? null, s.oldest ?? null, s.complete ? 1 : 0, s.syncedAt ?? null)
+    .run(network, address, s.feed, s.newest ?? null, s.oldest ?? null, s.complete ? 1 : 0, s.syncedAt ?? null, s.floor ?? null)
 }
 
 /** rows per write transaction; the event loop gets a turn whenever WRITE_SLICE_MS of writing has passed */
@@ -397,8 +405,8 @@ async function syncFeed(network: string, address: string, feed: Feed, job: SyncJ
     if (!fp) s.newest = newest
   }
 
-  // 2) backfill: older rows, up to the budget; the rest continues next time
-  if (!s.complete && !job.stop) await backfill(network, address, feed, job, s)
+  // 2) backfill: older rows, up to the budget; the rest continues next time. Never below the row cap's floor
+  if (!s.complete && !atFloor(s) && !job.stop) await backfill(network, address, feed, job, s)
 
   if (job.cleared) return
   s.syncedAt = Date.now()
@@ -504,6 +512,7 @@ export function syncHistory(address: string, opts?: { allReceipts?: boolean }): 
       const failed = feeds.find((f) => f.status === 'rejected')
       if (failed) throw failed.reason
       if (!job.stop) await enrichIncoming(network, address, job, all).catch(() => undefined)
+      if (!job.stop) await capRows(network, address)
       if (!job.stop) await enrichBlacklist(network, address, job).catch(() => undefined)
       if (!job.stop) finished.set(key, Date.now())
       return FEEDS.map((f) => state(network, address, f))
@@ -513,6 +522,80 @@ export function syncHistory(address: string, opts?: { allReceipts?: boolean }): 
   })()
   running.set(key, job)
   return job.done
+}
+
+// ---------- row cap (ADR 0054) ----------
+
+/** rows kept per feed; a feed over 1.25 × this is cut at a day boundary */
+let ROW_CAP = 100_000
+/** tests: a small cap */
+export const setRowCap = (n: number): void => {
+  ROW_CAP = n
+}
+const DAY_MS = 86_400_000
+/** the feed reached the row cap's floor: nothing older is read again */
+export const atFloor = (s: HistoryFeedStatus): boolean => s.floor !== undefined && s.oldest !== undefined && s.oldest <= s.floor
+
+/** lowest floor of the account's feeds (they share one), undefined = never capped */
+function accountFloor(network: string, address: string): number | undefined {
+  try {
+    const r: any = open().prepare('SELECT MAX(floor) AS f FROM sync WHERE network=? AND address=?').get(network, address)
+    return r?.f ?? undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Keep the account within ROW_CAP rows per feed: bring its day sums up to date (they outlive the rows), then drop
+ * every row, stored item and count older than one common day boundary, and set each feed's floor there.
+ */
+async function capRows(network: string, address: string): Promise<void> {
+  const d = open()
+  const counts = await Promise.all(FEEDS.map((f) => knownCount(network, address, f)))
+  const kth = FEEDS.map((f) => {
+    const r: any = d.prepare('SELECT time FROM rows WHERE network=? AND address=? AND feed=? ORDER BY time DESC LIMIT 1 OFFSET ?').get(network, address, f, ROW_CAP - 1)
+    return r ? Number(r.time) : undefined
+  })
+  const cut = capCutoff(counts, kth, ROW_CAP, Date.now())
+  if (cut === undefined) return
+  const key = `${network}:${address}`
+  // the day sums of the days about to lose their rows are computed (and stored) now
+  const acc = await account(network, address)
+  // no processing context (fee parameters unknown): day sums are not stored, so nothing may lose its rows yet
+  if (!sumsCtx(acc)) return
+  await daySums(network, address, acc, await viewOf(acc))
+  const pick = d.prepare('SELECT uid FROM rows WHERE network=? AND address=? AND feed=? AND time<? LIMIT 1000')
+  const delRow = d.prepare('DELETE FROM rows WHERE network=? AND address=? AND feed=? AND uid=?')
+  const delItem = d.prepare('DELETE FROM items WHERE network=? AND address=? AND feed=? AND uid=?')
+  for (const feed of FEEDS) {
+    for (;;) {
+      const uids = (pick.all(network, address, feed, cut) as any[]).map((r) => String(r.uid))
+      if (!uids.length) break
+      d.exec('BEGIN')
+      try {
+        for (const uid of uids) {
+          delRow.run(network, address, feed, uid)
+          delItem.run(network, address, feed, uid)
+        }
+        bumpRowCount(d, network, address, feed, -uids.length)
+        d.exec('COMMIT')
+      } catch (e) {
+        d.exec('ROLLBACK')
+        throw e
+      }
+      const k = countKey(network, address, feed)
+      countEpoch.set(k, (countEpoch.get(k) ?? 0) + 1)
+      await yieldNow()
+    }
+    const s = state(network, address, feed)
+    s.floor = Math.max(s.floor ?? cut, cut)
+    if (s.oldest === undefined || s.oldest < cut) s.oldest = cut
+    s.complete = false
+    saveState(network, address, s)
+  }
+  // the index is rebuilt from what is left at its next use (day sums included, frozen days read back)
+  accounts.delete(key)
 }
 
 export function stopHistorySync(address: string): void {
@@ -857,13 +940,17 @@ async function daySums(network: string, address: string, acc: Account, view: Mer
   const p = (async () => {
     const version = c.version
     const ctx = sumsCtx(acc)
+    const floor = accountFloor(network, address)
+    /** day numbers below this are frozen (ADR 0054) */
+    const frozenBelow = floor === undefined ? -Infinity : Math.floor(floor / DAY_MS)
     const map = cur?.map ?? new Map<number, DaySum>()
     if (!acc.daysLoaded) {
       acc.daysLoaded = true
       if (ctx) {
         try {
           const d = open()
-          d.prepare('DELETE FROM day_sums WHERE network=? AND address=? AND ctx<>?').run(network, address, ctx)
+          // ADR 0054: days below the floor have no rows to sum again: they stay whatever their context
+          d.prepare('DELETE FROM day_sums WHERE network=? AND address=? AND ctx<>? AND day>=?').run(network, address, ctx, frozenBelow)
           for (const r of d.prepare('SELECT day, data FROM day_sums WHERE network=? AND address=?').all(network, address) as any[]) {
             map.set(Number(r.day), JSON.parse(String(r.data)))
           }
@@ -890,7 +977,7 @@ async function daySums(network: string, address: string, acc: Account, view: Mer
         await yieldNow()
       }
     }
-    const gone = [...map.keys()].filter((d) => !live.has(d))
+    const gone = [...map.keys()].filter((d) => !live.has(d) && d >= frozenBelow)
     for (const d of gone) map.delete(d)
     // stored only while this index is still the account's (a cleared account must not get them back)
     if (ctx && (changed.length || gone.length) && accounts.get(`${network}:${address}`) === acc) {
@@ -929,7 +1016,7 @@ async function rangeFromDays(
   from: number,
   days: string[],
   dayNums: number[]
-): Promise<ReturnType<typeof combineDays>> {
+): Promise<ReturnType<typeof combineDays> & { rowsTotal: number }> {
   const { spans, map } = await daySums(network, address, acc, view)
   const c = acc.cols
   const cut = rangeCount(view, c.time, from)
@@ -939,7 +1026,13 @@ async function rangeFromDays(
     const whole = s.hi <= cut && map.get(s.day)
     parts.push(whole || (await sliced(daySumSteps(c, view, s.day, s.lo, Math.min(s.hi, cut)))))
   }
-  return combineDays(parts, days, dayNums)
+  const rows = combineDays(parts, days, dayNums)
+  // ADR 0054: days whose rows the row cap dropped count with their stored sums (whole days in range)
+  const live = new Set(spans.map((s) => s.day))
+  const fromDay = Math.floor(from / DAY_MS) + 1
+  const frozen = [...map.values()].filter((x) => x.day >= fromDay && !live.has(x.day))
+  if (!frozen.length) return { ...rows, rowsTotal: rows.rangeTotal }
+  return { ...combineDays([...parts, ...frozen], days, dayNums), rowsTotal: rows.rangeTotal }
 }
 
 /**
@@ -985,7 +1078,7 @@ export async function historyQuery(address: string, q: HistoryQuery): Promise<Hi
   // ADR 0053: no filters = everything comes from the day summaries (only new / changed days are summed)
   const s: Omit<ScanResult, 'filtered'> & { filtered?: Int32Array } = filtersActive(q.filters)
     ? await scan(acc, view, network, q.days, q.filters, keyLabels(network))
-    : await rangeFromDays(network, address, acc, view, Date.now() - q.days * 86_400_000, days, dayNums).then((r) => ({ ...r, total: r.rangeTotal }))
+    : await rangeFromDays(network, address, acc, view, Date.now() - q.days * 86_400_000, days, dayNums).then((r) => ({ ...r, total: r.rowsTotal }))
   const pageSize = Math.max(10, Math.min(500, Math.floor(q.pageSize) || 100))
   const pages = Math.max(1, Math.ceil(s.total / pageSize))
   const page = Math.max(0, Math.min(pages - 1, Math.floor(q.page) || 0))

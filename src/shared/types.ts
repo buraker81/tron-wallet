@@ -497,6 +497,8 @@ export interface HistoryFeedStatus {
   /** backfill reached the account's first tx */
   complete: boolean
   syncedAt?: number
+  /** ADR 0054: rows older than this were dropped (row cap) and are never read again; their day sums are kept */
+  floor?: number
 }
 
 /** What the history tab asks for: range, filters and one page. Everything is computed in the main process. */

@@ -7,6 +7,7 @@ import { HISTORY_SYNC_DELAYS_MS } from '../../../shared/txWait'
 import type {
   Balances,
   BalancePoint,
+  HistoryFeedStatus,
   HistoryItem,
   HistoryKind,
   HistoryQuery,
@@ -49,6 +50,9 @@ const EMPTY_TOTALS = totals([])
 const CONTINUE_MS = 6_000
 /** pause between runs once the account is complete, or after a failed run */
 const FOLLOW_MS = 30_000
+
+/** nothing older to read: the first tx was reached, or the row cap's floor (ADR 0054) */
+const settled = (x: HistoryFeedStatus): boolean => x.complete || (x.floor !== undefined && x.oldest !== undefined && x.oldest <= x.floor)
 
 function useHistory(
   address: string,
@@ -204,7 +208,7 @@ function useHistory(
   // keep going: the next run starts a moment after the last one ended
   useEffect(() => {
     if (syncing || !auto || !res) return
-    const more = !res.status.every((x) => x.complete)
+    const more = !res.status.every(settled)
     const t = setTimeout(() => void syncRef.current(), more && !error ? CONTINUE_MS : FOLLOW_MS)
     return () => clearTimeout(t)
   }, [syncing, auto, res, error, address, network])
@@ -375,13 +379,15 @@ export function History({ from, keys, network, balances, onLookup, request }: {
         <span className="spacer" />
         <span className="muted small">
           {fmt(res?.cachedTotal ?? 0, 0)} txs cached
-          {allStatus?.complete
+          {allStatus?.floor !== undefined
+            ? ` · rows from ${dayKey(allStatus.floor)}, older days as saved totals`
+            : allStatus?.complete
             ? ' · complete'
             : allStatus?.oldest !== undefined && ` · back to ${dayKey(allStatus.oldest)}`}
           {h.syncing
             ? ` · syncing${h.added.new ? ` +${fmt(h.added.new, 0)} new` : ''}${h.added.older ? ` +${fmt(h.added.older, 0)} older` : ''}…`
             : allStatus?.syncedAt && ` · synced ${new Date(allStatus.syncedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`}
-          {!h.syncing && h.auto && res && (res.status.every((x) => x.complete) ? ' · following' : ' · continuing')}
+          {!h.syncing && h.auto && res && (res.status.every(settled) ? ' · following' : ' · continuing')}
           {res?.source && ` · ${res.source.host}`}
           {res?.source?.fallback && ' (active node has no history API)'}
         </span>
@@ -396,7 +402,7 @@ export function History({ from, keys, network, balances, onLookup, request }: {
                 pause
               </button>
             )}
-            {res && !res.status.every((x) => x.complete) && (
+            {res && !res.status.every(settled) && (
               <button className="ghost" onClick={h.sync} title="Continue loading older transactions">
                 load older
               </button>
