@@ -89,13 +89,15 @@ export function nodeUrl(node: NodeConfig): string {
 
 /**
  * Request pacing for a node. Public TronGrid mainnet without a key allows ~3 req/s and suspends for 5 s when
- * exceeded, so requests go one at a time with spacing. Everything else gets a generous parallel queue.
+ * exceeded, so requests go one at a time with spacing. TronGrid with a key allows ~15 req/s per account (a 429
+ * pauses the whole host for seconds, user actions included): up to 16 in flight, started ~15 per second. Everything
+ * else gets a generous parallel queue.
  */
 export function nodePolicy(node: NodeConfig): Policy {
   const host = new URL(node.fullHost.replace('{key}', 'k')).hostname
   const keyless = !effectiveKey(node)
   if (keyless && host === 'api.trongrid.io') return { concurrency: 1, minIntervalMs: 400 }
-  if (keyless && /(^|\.)trongrid\.io$/.test(host)) return { concurrency: 3, minIntervalMs: 100 }
+  if (/(^|\.)trongrid\.io$/.test(host)) return keyless ? { concurrency: 3, minIntervalMs: 100 } : { concurrency: 16, minIntervalMs: 66 }
   return { concurrency: 8, minIntervalMs: 0 }
 }
 

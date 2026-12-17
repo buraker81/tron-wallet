@@ -126,6 +126,11 @@ const DIR_IN = DIRS.indexOf('in')
 const DIR_OUT = DIRS.indexOf('out')
 /** rows fetched per backfill run and feed (the USDT feed gets more: the USDT chart needs its whole range) */
 const BUDGET: Record<Feed, number> = { all: 5000, trc20: 5000, usdt: 20000 }
+/** a fast queue (keyed TronGrid: 16) reads this many times the budget per run: a busy address (an exchange hot
+ * wallet: 5,000 rows ≈ one hour) would otherwise stop after a few seconds */
+const FAST_QUEUE = 12
+const FAST_BUDGET_X = 10
+const budgetOf = (feed: Feed, parallel: number): number => BUDGET[feed] * (parallel >= FAST_QUEUE ? FAST_BUDGET_X : 1)
 /** re-read this much before `newest` on forward sync, in case rows with the same timestamp arrived late */
 const OVERLAP_MS = 120_000
 
@@ -338,10 +343,14 @@ interface SyncJob {
   cleared?: boolean
   /** backfill page requests of all feeds together: a keyed node's queue keeps slots for the selected account */
   limit: ReturnType<typeof limiter>
+  /** size of `limit`: SYNC_PARALLEL until a page tells the queue's concurrency */
+  slots: number
 }
-/** windows of one feed read side by side, and page requests in flight per sync (ADR 0051) */
-const FEED_PARALLEL = 4
+/** windows of one feed read side by side, and page requests in flight per sync (ADR 0051): at least SYNC_PARALLEL,
+ * on a bigger queue all of it but FREE_SLOTS, kept for the selected account and user actions */
+const FEED_PARALLEL = 8
 const SYNC_PARALLEL = 6
+const FREE_SLOTS = 4
 const PAGE_ROWS = 200
 const running = new Map<string, SyncJob & { done: Promise<HistoryFeedStatus[]> }>()
 let lastSource: { host: string; fallback: boolean } | undefined
@@ -406,6 +415,7 @@ async function backfill(network: string, address: string, feed: Feed, job: SyncJ
   let fetched = 0
   let added = 0
   let parallel = 0 // unknown before the first page
+  let budget = BUDGET[feed]
   let pace: number | undefined
 
   const round = async (parts: Part[], maxPages: (p: Part) => number): Promise<void> => {
@@ -416,7 +426,11 @@ async function backfill(network: string, address: string, feed: Feed, job: SyncJ
         const page = await job.limit(() => fetchRaw(network, address, feed, { fingerprint: fp, min: p.min, max: p.max }))
         if (job.cleared) return
         lastSource = { host: page.source, fallback: page.fallback }
-        if (!parallel) parallel = Math.min(FEED_PARALLEL, page.parallel)
+        if (!parallel) {
+          parallel = Math.min(FEED_PARALLEL, page.parallel)
+          budget = budgetOf(feed, page.parallel)
+          job.slots = Math.max(job.slots, page.parallel - FREE_SLOTS)
+        }
         const r = await insert(network, address, feed, page.rows)
         if (job.cleared) return
         fetched += page.rows.length
@@ -433,7 +447,7 @@ async function backfill(network: string, address: string, feed: Feed, job: SyncJ
         s.complete = stored.complete
         saveState(network, address, s)
         if (r.added) progress(address, network, feed, added, 'older')
-      } while (fp && !job.stop && !failed && ((p.pages < maxPages(p) && (parts.length > 1 || fetched < BUDGET[feed])) || !advanced(p)))
+      } while (fp && !job.stop && !failed && ((p.pages < maxPages(p) && (parts.length > 1 || fetched < budget)) || !advanced(p)))
     }
     await runPool(parts, parts.length, (p) =>
       read(p).catch((e) => {
@@ -444,7 +458,7 @@ async function backfill(network: string, address: string, feed: Feed, job: SyncJ
   }
 
   do {
-    const pagesLeft = Math.ceil((BUDGET[feed] - fetched) / PAGE_ROWS)
+    const pagesLeft = Math.ceil((budget - fetched) / PAGE_ROWS)
     const count = Math.min(parallel, Math.ceil(pagesLeft / PART_PAGES))
     const split = count > 1 && pace !== undefined && s.oldest !== undefined
     const single = parallel ? Infinity : 1 // read before the round: its first page sets `parallel`
@@ -458,7 +472,7 @@ async function backfill(network: string, address: string, feed: Feed, job: SyncJ
     }
     if (job.cleared) return
     pace = msPerPage(storedPrefix(parts).last) ?? pace
-  } while (!s.complete && !job.stop && fetched < BUDGET[feed])
+  } while (!s.complete && !job.stop && fetched < budget)
 }
 
 /** a sync that finished this recently is reused: History, Insights and Checkup open one after another (ADR 0043) */
@@ -481,7 +495,8 @@ export function syncHistory(address: string, opts?: { allReceipts?: boolean }): 
     host().saved('history-sync')
     return Promise.resolve(FEEDS.map((f) => state(network, address, f)))
   }
-  const job: SyncJob & { done: Promise<HistoryFeedStatus[]> } = { stop: false, limit: limiter(SYNC_PARALLEL), done: undefined as unknown as Promise<HistoryFeedStatus[]> }
+  const job: SyncJob & { done: Promise<HistoryFeedStatus[]> } = { stop: false, slots: SYNC_PARALLEL, limit: undefined as unknown as SyncJob['limit'], done: undefined as unknown as Promise<HistoryFeedStatus[]> }
+  job.limit = limiter(() => job.slots)
   job.done = (async () => {
     try {
       // the feeds are independent: side by side (the host queue paces them). A failed one doesn't cut the others short

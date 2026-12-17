@@ -26,3 +26,11 @@ would not help either: the app is one process tree on one machine and the writes
 
 Shasta genesis account, no key (3 at a time), 5,000 rows: ~16.8 s before, ~10.2 s after; same rows stored. The last
 round can go past the row budget a little. Not measured on keyed mainnet.
+
+## Amendment (2026-12-17): keyed TronGrid
+
+A watched exchange hot wallet on keyed mainnet (~1.4 tx/s, 200 rows ≈ 2.5 min, ~0.8 s per page) stalled: the fixed
+6 requests per sync gave ~7 req/s against a ~15 req/s key, and a run stopped after 5,000 rows (≈ one hour) within
+seconds. Now keyed `*.trongrid.io` is paced at 16 in flight / one start per 66 ms (`nodePolicy`), a sync uses all of
+the queue but 4 slots (learned from its first page; `limiter` takes a size function), windows per feed go up to 8, and
+a queue of 12+ reads 10× the row budget per run. Keyless and custom nodes are unchanged.

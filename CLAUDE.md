@@ -140,6 +140,8 @@ session merges, rebuilds, tests and updates these files. Hot shared files take a
 
 - Public TronGrid **mainnet without API key**: ~300 credits/s (~3 req/s), then 429/403 and a 5 s suspension.
   Parallel loading fails without the queue. Testnet TronGrid is far more lenient.
+  With a key ~15 req/s per account: keyed TronGrid is paced 16 in flight / 66 ms, history sync takes all but 4 slots and
+  reads 10x the row budget per run (ADR 0051 amendment).
 - Mainnet USDT is `TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t` (a typo here once broke all mainnet USDT). Shasta test USDT
   `TG3XXyExBkPp9nzdajDZsozEu4BkaSJozs`, Nile `TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf`.
 - TronWeb local alteration (`addUpdateData` / `extendExpiration` with `txLocal`) leaves `signature: undefined`, so the

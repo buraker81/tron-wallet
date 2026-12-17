@@ -53,3 +53,22 @@ it('limiter: never more than `size` at once, survives failures', async () => {
   expect(out.filter((o) => o.status === 'fulfilled').length).toBe(4)
   expect(most).toBe(2)
 })
+
+it('limiter: a size function is read when places free up, order kept', async () => {
+  let size = 1
+  const limit = limiter(() => size)
+  let active = 0
+  let most = 0
+  const order: number[] = []
+  const run = (i: number): Promise<void> =>
+    limit(async () => {
+      order.push(i)
+      most = Math.max(most, ++active)
+      if (i === 0) size = 3 // the first call learns the real size
+      await new Promise((r) => setTimeout(r, 2))
+      active--
+    })
+  await Promise.all([0, 1, 2, 3, 4, 5].map(run))
+  expect(order).toEqual([0, 1, 2, 3, 4, 5])
+  expect(most).toBe(3)
+})
